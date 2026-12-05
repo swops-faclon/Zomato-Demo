@@ -657,3 +657,11 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 
 - Asked for by the user: each zone's tag on Floor 5 shows its humidity under its temperature (for example "22.7 °C" and "65.5 %").
 - No new API call or mapping: the value is the zone's existing `humidity` reading of the dashboard data (`callouts.<zone>.humidity`), the same one the zone's info card and the main dashboard already show. A zone with no humidity reading shows the temperature only.
+
+### 3D test page: live updates, refresh button and first-load animations (2026-12-05)
+
+- Asked for by the user. Done on the 3D test page (`/test`) and the pop-ups and UPS dashboards opened from it; the main dashboard looks and behaves as before.
+- Live data: the app has no WebSocket; every part already reads IOsense by polling every 60 s (`/api/dashboard`, `/api/ups`, and each pop-up's trend API). That is kept. Added on the test page: one read at a time (a timed read is skipped while another is on its way), and an immediate catch-up read when the connection returns or the tab is looked at again. No API, device, sensor or calculation changed.
+- Refresh button (`t3-refresh`, tooltip "Refresh Dashboard"), beside the time picker: reads the dashboard data and the four UPS again, and tells the open pop-up or UPS dashboard to read its own data again (`src/components/dashboard/refresh.ts`, a window event the pop-ups listen for). The icon turns while a read is on its way, a press during a read starts nothing new, and a tick shows for 2 s when the read succeeded. Floor, selection, time range and page stay as they are.
+- Animations (CSS in `test3d.css`, this page only): panels, cards, rows and tags fade or rise in when first shown; chart lines are drawn left to right when first shown; UPS gauge arcs sweep to their reading and then glide to each new one; the three headline values count up and then glide (`useTween.ts`). A new reading does not replay an entrance animation. With "reduce motion" set on the device, none of this moves.
+- Missing readings are still shown as "--" / "N/A", never as 0; a failed read keeps the last values and shows the existing "Live refresh failed" note.

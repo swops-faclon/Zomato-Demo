@@ -147,6 +147,29 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Refresh Dashboard: reads the data again with no page load; the floor and the page stay as they are.
+  const refresh = page.getByTestId("t3-refresh");
+  await expect(refresh).toHaveAttribute("title", "Refresh Dashboard");
+  await expect(refresh).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
+  let reads = 0;
+  let pageLoads = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/dashboard") reads++;
+    if (r.isNavigationRequest()) pageLoads++;
+  });
+  await refresh.click();
+  // A second press while the first read is on its way starts nothing new.
+  await refresh.click({ force: true });
+  await expect(refresh).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  expect(reads).toBeGreaterThanOrEqual(1);
+  expect(reads).toBeLessThanOrEqual(2);
+  expect(pageLoads).toBe(0);
+  await expect(page).toHaveURL(/\/test$/);
+  await expect(root).toHaveAttribute("data-floor", "5");
+  await expect(page.getByTestId("t3-card-energy")).toContainText(/[\d,]+\.\d\d\s*kWh/);
+  await expect(refresh).toHaveAttribute("data-state", "idle", { timeout: 10_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-refresh.png` });
+
   // Reset goes back to the whole floor; Back goes to the main dashboard.
   await page.getByTestId("t3-reset").click();
   await expect(root).toHaveAttribute("data-selected", "");

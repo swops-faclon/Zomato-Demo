@@ -1,5 +1,6 @@
 "use client";
 
+import { onRefresh } from "@/components/dashboard/refresh";
 import { useEffect, useRef, useState } from "react";
 import { ENERGY_SOURCES, type EnergySource, type EnergyTrend } from "@/services/dashboard/energy";
 import { dateField, describePeriod, monthName, presetLabel, presetPeriod, siteParts, type Period } from "@/services/dashboard/period";
@@ -132,9 +133,12 @@ export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClo
     };
     void load();
     const timer = setInterval(load, REFRESH_MS);
+    // Also when the page's refresh button is pressed.
+    const off = onRefresh(() => void load());
     return () => {
       controller.abort();
       clearInterval(timer);
+      off();
     };
   }, [live, devID, source, preset, startTime, endTime, key]);
 

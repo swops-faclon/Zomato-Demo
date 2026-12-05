@@ -1,5 +1,6 @@
 "use client";
 
+import { onRefresh } from "@/components/dashboard/refresh";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AhuTrend } from "@/services/dashboard/ahu";
 import { presetPeriod, type Period } from "@/services/dashboard/period";
@@ -206,9 +207,12 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
     };
     load();
     const timer = setInterval(load, REFRESH_MS);
+    // Also when the page's refresh button is pressed.
+    const off = onRefresh(load);
     return () => {
       controller.abort();
       clearInterval(timer);
+      off();
     };
   }, [live, unit, metric.key, preset, startTime, endTime, key]);
   // Data read for another period is not shown under this one's name.

@@ -1,5 +1,6 @@
 "use client";
 
+import { onRefresh } from "@/components/dashboard/refresh";
 import { useEffect, useRef, useState } from "react";
 import { ZONE_DETAILS, type ZoneSensor } from "@/services/dashboard/config";
 import { dateField, describePeriod, monthName, presetPeriod, siteParts, type Period } from "@/services/dashboard/period";
@@ -161,9 +162,12 @@ export function ZoneDetail({ zone, live, onClose }: { zone: CalloutId; live: boo
     };
     void load();
     const timer = setInterval(load, REFRESH_MS);
+    // Also when the page's refresh button is pressed.
+    const off = onRefresh(() => void load());
     return () => {
       controller.abort();
       clearInterval(timer);
+      off();
     };
   }, [zone, live, preset, startTime, endTime]);
 

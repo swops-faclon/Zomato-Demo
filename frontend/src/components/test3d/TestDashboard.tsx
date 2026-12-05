@@ -9,6 +9,7 @@ import { fetchDashboard } from "@/components/dashboard/Dashboard";
 import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "@/components/dashboard/EnergyDetail";
 import { TimePicker, type TimeSelection } from "@/components/dashboard/TimePicker";
 import { markAppReady, resetAppReady } from "@/components/loading/ready";
+import { requestRefresh } from "@/components/dashboard/refresh";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/components/dashboard/YogaOffHistory";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
@@ -23,6 +24,7 @@ import { yogaSlug } from "@/services/dashboard/yoga";
 import { buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
 import { FLOORS, LIVE_FLOOR } from "./Building";
 import { UpsOverlay } from "./UpsOverlay";
+import { useTween } from "./useTween";
 import "./test3d.css";
 import "./test3d-dark.css";
 
@@ -178,23 +180,40 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
 
+  // The two reads of this page, kept here so the refresh button and a returning connection can run them.
+  const loadDashboard = useRef<(() => Promise<boolean>) | null>(null);
+  const loadUps = useRef<(() => Promise<boolean>) | null>(null);
+  /** How many reads are on their way: the refresh icon turns while this is above 0. */
+  const [reading, setReading] = useState(0);
+  const [refreshed, setRefreshed] = useState(false);
+
   // Same refresh as the main dashboard: every minute, and at once when the range changes.
   useEffect(() => {
     if (!live) return;
     const controller = new AbortController();
+    // One read at a time: a timed read is skipped while another is still on its way.
+    let busy = false;
     const load = async () => {
+      if (busy) return false;
+      busy = true;
+      setReading((n) => n + 1);
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
       try {
         const next = await fetchDashboard(period, controller.signal);
         shown.current = next.period;
         setData(next);
         setError("");
+        return true;
       } catch (e) {
         if (!controller.signal.aborted) setError((e as Error)?.message || "Refresh failed");
+        return false;
       } finally {
+        busy = false;
+        setReading((n) => n - 1);
         if (!controller.signal.aborted) setLoading(false);
       }
     };
+    loadDashboard.current = load;
     if (shown.current.startTime !== startTime || shown.current.endTime !== endTime) {
       setLoading(true);
       void load();
@@ -203,29 +222,77 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
     return () => {
       controller.abort();
       clearInterval(timer);
+      loadDashboard.current = null;
     };
   }, [live, preset, startTime, endTime]);
+
+  /** Reads everything on the page again, with the same requests as the timed refresh. Nothing else changes. */
+  const refreshAll = useCallback(async () => {
+    // The pop-up or UPS dashboard that is open reads its own data again too.
+    requestRefresh();
+    const results = await Promise.all([loadDashboard.current?.() ?? false, loadUps.current?.() ?? false]);
+    return results[0];
+  }, []);
+  const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (doneTimer.current) clearTimeout(doneTimer.current); }, []);
+  const onRefreshClick = async () => {
+    // A press while a read is on its way starts nothing new.
+    if (reading > 0 || !live) return;
+    setRefreshed(false);
+    if (await refreshAll()) {
+      setRefreshed(true);
+      if (doneTimer.current) clearTimeout(doneTimer.current);
+      doneTimer.current = setTimeout(() => setRefreshed(false), 2000);
+    }
+  };
+  // When the connection comes back, or the tab is looked at again, the page catches up at once.
+  useEffect(() => {
+    if (!live) return;
+    const catchUp = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) void refreshAll();
+    };
+    window.addEventListener("online", catchUp);
+    document.addEventListener("visibilitychange", catchUp);
+    return () => {
+      window.removeEventListener("online", catchUp);
+      document.removeEventListener("visibilitychange", catchUp);
+    };
+  }, [live, refreshAll]);
 
   // Each UPS's own readings (load, power, battery, alarms), from the UPS pages' API.
   useEffect(() => {
     if (!live) return;
     const controller = new AbortController();
+    // One read at a time, as for the dashboard data.
+    let busy = false;
     const load = async () => {
-      const results = await Promise.allSettled(UPS_UNITS.map((u) => fetchUpsDetail(u.id, controller.signal)));
-      if (controller.signal.aborted) return;
-      setUps((old) => {
-        const next = { ...old };
-        results.forEach((r, i) => {
-          if (r.status === "fulfilled") next[UPS_UNITS[i].id] = r.value;
+      if (busy) return false;
+      busy = true;
+      setReading((n) => n + 1);
+      try {
+        const results = await Promise.allSettled(UPS_UNITS.map((u) => fetchUpsDetail(u.id, controller.signal)));
+        if (controller.signal.aborted) return false;
+        // A UPS that did not answer keeps its last readings.
+        setUps((old) => {
+          const next = { ...old };
+          results.forEach((r, i) => {
+            if (r.status === "fulfilled") next[UPS_UNITS[i].id] = r.value;
+          });
+          return next;
         });
-        return next;
-      });
+        return results.some((r) => r.status === "fulfilled");
+      } finally {
+        busy = false;
+        setReading((n) => n - 1);
+      }
     };
+    loadUps.current = load;
     void load();
     const timer = setInterval(load, REFRESH_MS);
     return () => {
       controller.abort();
       clearInterval(timer);
+      loadUps.current = null;
     };
   }, [live]);
 
@@ -271,6 +338,10 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   });
   const upsKw = UPS_UNITS.map((u) => ups[u.id]?.outputKw).filter((v): v is number => typeof v === "number");
   const c = data.comparison;
+  // The three headline values count up when their cards come on screen, then glide to each new reading.
+  const energyShown = useTween(onFloorLive ? c.currentKwh : null);
+  const peakShown = useTween(onFloorLive ? c.peakKw.current : null);
+  const hvacShown = useTween(onFloorLive ? data.hvac.totalKwh : null);
   const status = !live ? "No data" : loading ? "Loading" : "Live";
 
   const dot = (target: Item) => <i className="t3-dot" style={{ background: target.kind === "zone" ? target.color : TONE_COLOR[target.tone] }} />;
@@ -308,6 +379,21 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
             <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
           </div>
         ) : null}
+        <button
+          type="button"
+          className="t3-btn t3-refresh"
+          title="Refresh Dashboard"
+          aria-label="Refresh Dashboard"
+          aria-busy={reading > 0}
+          aria-disabled={!live || reading > 0}
+          data-state={reading > 0 ? "busy" : refreshed ? "done" : "idle"}
+          data-testid="t3-refresh"
+          onClick={onRefreshClick}
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            {refreshed && reading === 0 ? <path d="M4.5 10.5 8.5 14.5 15.5 6" /> : <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.5v3.2h-3.2" />}
+          </svg>
+        </button>
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
           {live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
@@ -388,7 +474,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
       <aside className="t3-panel t3-right">
         <button type="button" className="t3-card" data-testid="t3-card-energy" onClick={() => { setSystem("energy"); setSelected(null); }}>
           <div className="t3-card-top"><span>Overall Energy Monitoring</span><span>{status}</span></div>
-          <div className="t3-card-value">{loading ? "--" : fmt(c.currentKwh, "", 2)} <small>kWh</small></div>
+          <div className="t3-card-value">{loading ? "--" : fmt(energyShown, "", 2)} <small>kWh</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.currentKwh, c.previousKwh, c.previousLabel)}</div>
           <div className="t3-card-rows">
             <span>Today&apos;s EB (Grid)</span><b>{fmt(data.energy.today.ebKwh.current, "kWh")}</b>
@@ -397,7 +483,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-electrical" onClick={() => { setSystem("ups"); setSelected(null); }}>
           <div className="t3-card-top"><span>Building Electrical Monitoring</span><span>{status}</span></div>
-          <div className="t3-card-value">{loading ? "--" : fmt(c.peakKw.current, "", 2)} <small>kW peak demand</small></div>
+          <div className="t3-card-value">{loading ? "--" : fmt(peakShown, "", 2)} <small>kW peak demand</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.peakKw.current, c.peakKw.previous, c.previousLabel)}</div>
           <div className="t3-card-rows">
             <span>UPS output power (sum)</span><b>{upsKw.length ? fmt(upsKw.reduce((a, b) => a + b, 0), "kW") : "--"}</b>
@@ -406,7 +492,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-hvac" onClick={() => { setSystem("hvac"); setSelected(null); }}>
           <div className="t3-card-top"><span>HVAC / Utility Monitoring</span><span>{status}</span></div>
-          <div className="t3-card-value">{loading ? "--" : fmt(data.hvac.totalKwh, "", 1)} <small>kWh HVAC</small></div>
+          <div className="t3-card-value">{loading ? "--" : fmt(hvacShown, "", 1)} <small>kWh HVAC</small></div>
           <div className="t3-card-rows">
             <span>Average temperature</span><b>{fmt(c.temperatureC.current, "°C", 2)}</b>
             {data.hvac.meters.map((m) => (

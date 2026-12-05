@@ -1,5 +1,6 @@
 "use client";
 
+import { onRefresh } from "@/components/dashboard/refresh";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AhuTrend } from "@/services/dashboard/ahu";
@@ -38,7 +39,7 @@ export function useUpsDetail(initialData: UpsDetail, live: boolean): { data: Ups
   useEffect(() => {
     if (!live) return;
     const controller = new AbortController();
-    const timer = setInterval(() => {
+    const load = () => {
       fetchUpsDetail(id, controller.signal)
         .then((next) => {
           setData(next);
@@ -47,10 +48,14 @@ export function useUpsDetail(initialData: UpsDetail, live: boolean): { data: Ups
         .catch((e) => {
           if (!controller.signal.aborted) setFailed((e as Error)?.message || "Could not read the UPS");
         });
-    }, REFRESH_MS);
+    };
+    const timer = setInterval(load, REFRESH_MS);
+    // Also when the page's refresh button is pressed.
+    const off = onRefresh(load);
     return () => {
       controller.abort();
       clearInterval(timer);
+      off();
     };
   }, [live, id]);
   return { data, failed };

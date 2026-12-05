@@ -1,5 +1,6 @@
 "use client";
 
+import { onRefresh } from "@/components/dashboard/refresh";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_PRESET, describePeriod, monthName, presetPeriod, siteParts, type Period } from "@/services/dashboard/period";
 import type { YogaOffHistory as History } from "@/services/dashboard/yoga";
@@ -177,17 +178,25 @@ export function YogaOffHistory({ label, slug, devID, purifiers, live, prefs, onP
     // Signed out: the layout only, nothing to read.
     if (!live) return;
     const controller = new AbortController();
-    // A ready-made range follows the clock ("Current Month" ends now, not when it was picked).
-    const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
-    fetchHistory(slug, view, period, controller.signal)
-      .then((data) => {
-        setLoaded({ key, data });
-        setError(null);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError({ key, message: (e as Error)?.message || "Could not read the OFF history" });
-      });
-    return () => controller.abort();
+    const load = () => {
+      // A ready-made range follows the clock ("Current Month" ends now, not when it was picked).
+      const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
+      fetchHistory(slug, view, period, controller.signal)
+        .then((data) => {
+          setLoaded({ key, data });
+          setError(null);
+        })
+        .catch((e) => {
+          if (!controller.signal.aborted) setError({ key, message: (e as Error)?.message || "Could not read the OFF history" });
+        });
+    };
+    load();
+    // Also when the page's refresh button is pressed.
+    const off = onRefresh(load);
+    return () => {
+      controller.abort();
+      off();
+    };
   }, [live, slug, view, preset, startTime, endTime, key]);
 
   useEffect(() => {

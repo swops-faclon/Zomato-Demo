@@ -76,3 +76,37 @@
 .t3-ups-tab { padding: 7px 14px; border-radius: 7px; border: 1px solid transparent; background: none; color: #9dbbc0; font-size: 14px; }
 .t3-ups-tab:hover { color: #fff; }
 .t3-ups-tab[aria-selected="true"] { background: #5ef2e4; color: #06141b; font-weight: 700; }
+
+/* ---- Refresh button, first-load animations and smooth live updates (this page only) ---- */
+.t3-refresh { display: inline-flex; align-items: center; justify-content: center; padding: 7px 9px; transition: color 0.25s ease, border-color 0.25s ease; }
+.t3-refresh[aria-disabled="true"] { cursor: default; }
+.t3-refresh[data-state="busy"] svg { animation: t3-spin 0.9s linear infinite; }
+.t3-refresh[data-state="done"] { color: #4ade80; border-color: #22c55e; }
+.t3-refresh[data-state="done"] svg { animation: t3-pop 0.35s ease-out both; }
+@keyframes t3-spin { to { transform: rotate(360deg); } }
+@keyframes t3-pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* Panels, cards, rows and chips come in once, when they are first shown. A new reading changes the text only, so it does not replay. */
+@keyframes t3-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes t3-fade { from { opacity: 0; } to { opacity: 1; } }
+.t3-panel, .t3-info { animation: t3-fade 0.45s ease-out both; }
+.t3-card { animation: t3-rise 0.5s ease-out both; }
+.t3-card:nth-of-type(2) { animation-delay: 0.08s; }
+.t3-card:nth-of-type(3) { animation-delay: 0.16s; }
+.t3-eq, .t3-li { animation: t3-fade 0.5s ease-out 0.12s both; }
+.t3-tag { animation: t3-fade 0.4s ease-out both; }
+/* Status lamps keep their own colours and change smoothly when a status changes. */
+.t3-li i, .t3-eq i, .t3-live i { transition: background-color 0.4s ease, box-shadow 0.4s ease; }
+
+/* Pop-ups and the UPS dashboards opened from this page. */
+.t3-dark [role="dialog"] { animation: t3-fade 0.3s ease-out both; }
+/* Line charts: each line is drawn from left to right when it first appears. The same line with new readings is not redrawn. */
+@keyframes t3-draw { from { clip-path: inset(-12px 100% -12px -12px); } to { clip-path: inset(-12px -12px -12px -12px); } }
+.t3-dark [data-testid^="zone-series-"] { animation: t3-draw 0.9s ease-out backwards; }
+/* Gauges: the arc sweeps from empty to its reading when first shown, then glides to each new reading. */
+@keyframes t3-sweep { from { stroke-dasharray: 0 1000; } }
+.t3-dark svg[viewBox="0 0 140 76"] path[stroke-dasharray] { animation: t3-sweep 0.9s ease-out backwards; transition: stroke-dasharray 0.6s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t3-refresh svg, .t3-panel, .t3-info, .t3-card, .t3-eq, .t3-li, .t3-tag, .t3-dark [role="dialog"], .t3-dark [data-testid^="zone-series-"], .t3-dark svg[viewBox="0 0 140 76"] path[stroke-dasharray] { animation: none; transition: none; }
+}

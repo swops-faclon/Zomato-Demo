@@ -1,5 +1,6 @@
 "use client";
 
+import { onRefresh } from "@/components/dashboard/refresh";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AhuTrend } from "@/services/dashboard/ahu";
 import { UPS_PAGE } from "@/services/dashboard/config";
@@ -227,9 +228,12 @@ function ChartCard({ unit, name, spec, live, now, id }: { id?: string; unit: str
     };
     load();
     const timer = setInterval(load, REFRESH_MS);
+    // Also when the page's refresh button is pressed.
+    const off = onRefresh(load);
     return () => {
       controller.abort();
       clearInterval(timer);
+      off();
     };
   }, [live, unit, spec.metric, preset, startTime, endTime, key]);
   // Data read for another period is not shown under this one's name.
