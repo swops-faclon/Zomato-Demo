@@ -166,6 +166,16 @@ export const CSU = {
   st3Manual: "D8",
 };
 
+/**
+ * Run status of the two AHUs and the CSU, as given by the dashboard owner
+ * (2026-12-05): the sensor reads 1 when the equipment is on and 0 when it is off.
+ */
+export const RUN_STATUS_UNITS = [
+  { label: "AHU ST-1", devID: "ZMGBMS_AC1", sensor: "D39" },
+  { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
+  { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
+];
+
 /** UPS units. D56–D58 = output load of the three phases (%). */
 export const UPS_UNITS = [
   { label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1" },

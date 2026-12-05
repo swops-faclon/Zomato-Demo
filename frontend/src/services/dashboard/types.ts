@@ -86,6 +86,19 @@ export interface StatusItem {
   tone: "good" | "warn" | "bad" | "neutral";
 }
 
+/** One equipment's run status: its own sensor's latest reading and what that reading means. */
+export interface RunStatusItem {
+  label: string;
+  devID: string;
+  sensor: string;
+  /** The reading as IOsense gave it; null when there is none. */
+  value: number | null;
+  /** ON for 1, OFF for 0, null for anything else. */
+  status: "on" | "off" | null;
+  /** ISO time of the reading; null when there is none. */
+  time: string | null;
+}
+
 export interface DashboardData {
   generatedAt: string;
   /** The range the consumption figures cover (site dates, inclusive). */
@@ -128,5 +141,7 @@ export interface DashboardData {
   vrv: VrvUnit[];
   yoga: YogaLocation[];
   ahuCsu: StatusItem[];
+  /** ON / OFF of AHU ST-1, AHU ST-3 and the CSU, each from its own run-status sensor. */
+  runStatus: RunStatusItem[];
   ups: StatusItem[];
 }

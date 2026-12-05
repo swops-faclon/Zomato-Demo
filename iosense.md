@@ -318,3 +318,17 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Drop-down "Air Purifier": "All Air Purifiers" (the comparison chart, default Current Month) and each of the six. One purifier shows its OFF events per month (default Current Year). Each choice keeps its own period; ST1 and ST3 stay apart.
 - Route: `GET /api/yoga-off-history?...&sensor=<D0|D2|D4|D6|D8|D10>`. Same IOsense call as before (`getDataByTimeRangeWithCalibration`), for that sensor only, four 10-day pieces at a time. An OFF event is counted in the month it starts in; a month with no readings shows "N/A".
 - Checked signed in on 2026-12-05: ST1 Purifier-5 in 2026 had 1 OFF event in Oct, 5 in Nov, 1 in Dec; `BMSINT_PP41` has no readings before Oct 2026.
+
+### AHU ST-1 / AHU ST-3 / CSU run status, ON / OFF (added 2026-12-05)
+- Mapping given by the user:
+
+| Equipment | Device | Sensor |
+|---|---|---|
+| AHU ST-1 | `ZMGBMS_AC1` | `D39` |
+| AHU ST-3 | `ZMGBMS_AC1` | `D55` |
+| CSU | `BMSINT_PP40` | `D9` |
+
+- Rule (`services/dashboard/runStatus.ts`): 1 = ON, 0 = OFF, anything else (missing or another value) = "Unavailable". No other threshold.
+- Read with the dashboard's existing latest-value call (functionId `getLastDPsofDevicesAndSensorCalibrated`); three pairs added to the same request. Served as `runStatus` in `/api/dashboard`; refreshed every 60 seconds with the rest.
+- Shown on the title line of the "AHU / CSU Status" card (`components/dashboard/RunStatus.tsx`): name, reading, ON / OFF image. The card's three existing boxes (AHU mode and Cafeteria CSU state from `D2`–`D8`) are unchanged.
+- Checked signed in on 2026-12-05 07:45 UTC: all three read 0 (OFF).
