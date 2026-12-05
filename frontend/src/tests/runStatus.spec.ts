@@ -17,7 +17,10 @@ test("1 is ON, 0 is OFF, anything else is neither; each equipment has its own se
   ]);
 });
 
-test("signed in, each one shows its own live reading with the ON or OFF image", async ({ page, baseURL }) => {
+/** The card's box names, in the order of RUN_STATUS_UNITS. */
+const BOX_NAMES = ["AHU(ST1)", "AHU(ST3)", "Cafeteria Csu"];
+
+test("signed in, each box shows the ON or OFF image of its own live reading, and its details", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   await page.goto("/");
@@ -25,34 +28,47 @@ test("signed in, each one shows its own live reading with the ON or OFF image", 
   // Straight from IOsense: the three sensors.
   const last = await page.request.post("/api/iosense/getLastDataPoints", { data: { devices: RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })) } });
   const rows = ((await last.json()).data ?? []) as { devID: string; sensor: string; value: number | null; time: string }[];
+  const card = page.getByTestId("ahu-card");
+  const cardBox = (await card.boundingBox())!;
+  await expect(card.locator('[data-testid^="run-status-"][data-status]')).toHaveCount(3);
 
-  for (const unit of RUN_STATUS_UNITS) {
+  for (const [i, unit] of RUN_STATUS_UNITS.entries()) {
     const row = rows.find((r) => r.devID === unit.devID && r.sensor === unit.sensor);
     const expected = runState(row?.value);
-    console.log(`${unit.label} [${unit.devID}/${unit.sensor}] ${row?.value} at ${row?.time} -> ${expected ? expected.toUpperCase() : "Unavailable"}`);
-    const chip = page.getByTestId(`run-status-${runSlug(unit.label)}`);
-    await expect(chip).toHaveAttribute("data-device", unit.devID);
-    await expect(chip).toHaveAttribute("data-sensor", unit.sensor);
-    await expect(chip).toHaveAttribute("data-status", expected ?? "unavailable");
-    await expect(chip).toContainText(unit.label);
+    console.log(`${BOX_NAMES[i]} [${unit.devID}/${unit.sensor}] ${row?.value} at ${row?.time} -> ${expected ? expected.toUpperCase() : "Unavailable"}`);
+    const slug = runSlug(unit.label);
+    const box = page.getByTestId(`run-status-${slug}`);
+    await expect(box).toHaveAttribute("data-device", unit.devID);
+    await expect(box).toHaveAttribute("data-sensor", unit.sensor);
+    await expect(box).toHaveAttribute("data-status", expected ?? "unavailable");
+    await expect(box).toContainText(BOX_NAMES[i]);
     if (expected) {
-      await expect(chip).toHaveAttribute("data-value", String(row!.value));
-      await expect(chip).toContainText(String(row!.value));
-      await expect(chip.locator("img")).toHaveAttribute("src", `/dashboard/unit-${expected}.svg`);
-      await expect(chip.locator("img")).toHaveAttribute("alt", expected.toUpperCase());
+      await expect(box).toHaveAttribute("data-value", String(row!.value));
+      await expect(box.locator("img")).toHaveAttribute("src", `/dashboard/unit-${expected}.svg`);
+      // The image comes first, then the name, as in the reference picture.
+      const image = (await box.locator("img").boundingBox())!;
+      const name = (await box.getByText(BOX_NAMES[i]).boundingBox())!;
+      expect(image.x).toBeLessThan(name.x);
     } else {
-      await expect(chip).toContainText("Unavailable");
-      await expect(chip.locator("img")).toHaveCount(0);
+      await expect(box).toContainText("N/A");
+      await expect(box.locator("img")).toHaveCount(0);
     }
+    // The arrow opens the details: the actual reading, its sensor, and the mode the box showed before.
+    await page.getByTestId(`run-status-${slug}-open`).click();
+    const details = page.getByTestId(`run-status-${slug}-details`);
+    await expect(details).toContainText(`${unit.devID} / ${unit.sensor}`);
+    await expect(page.getByTestId(`run-status-${slug}-text`)).toHaveText(expected ? expected.toUpperCase() : "Unavailable");
+    if (expected) await expect(page.getByTestId(`run-status-${slug}-reading`)).toHaveText(String(row!.value));
+    await expect(page.getByTestId(`run-status-${slug}-mode`)).not.toHaveText("");
+    const shown = (await details.boundingBox())!;
+    const view = page.viewportSize()!;
+    expect(shown.x >= 0 && shown.y >= 0 && shown.x + shown.width <= view.width && shown.y + shown.height <= view.height).toBe(true);
+    if (i === 0) await page.screenshot({ path: "test-results/screenshots/run-status-details.png" });
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
   }
-  // The card's own three boxes are still there, and everything stays inside the card.
-  const card = page.getByTestId("ahu-card");
-  await expect(card).toContainText("AHU(ST1)");
-  await expect(card).toContainText("AHU(ST3)");
-  await expect(card).toContainText("Cafeteria Csu");
-  const box = (await card.boundingBox())!;
-  const chips = (await page.getByTestId("run-status").boundingBox())!;
-  expect(chips.x >= box.x && chips.x + chips.width <= box.x + box.width && chips.y >= box.y && chips.y + chips.height <= box.y + box.height).toBe(true);
+  // The card is the size it was: the boxes sit inside it on one line.
+  expect((await card.boundingBox())!.height).toBe(cardBox.height);
   await card.screenshot({ path: "test-results/screenshots/run-status.png" });
 });
 
@@ -77,20 +93,23 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   const [st1, st3, csu] = RUN_STATUS_UNITS.map((u) => page.getByTestId(`run-status-${runSlug(u.label)}`));
   await expect(st1).toHaveAttribute("data-status", "on", { timeout: 60_000 });
   await expect(st1.locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
-  await expect(st1).toContainText("1");
   await expect(st3).toHaveAttribute("data-status", "off");
   await expect(st3.locator("img")).toHaveAttribute("src", "/dashboard/unit-off.svg");
   await expect(csu).toHaveAttribute("data-status", "unavailable");
-  await expect(csu).toContainText("Unavailable");
+  await expect(csu).toContainText("N/A");
   await expect(csu.locator("img")).toHaveCount(0);
+  await page.getByTestId("run-status-csu-open").click();
+  await expect(page.getByTestId("run-status-csu-text")).toHaveText("Unavailable");
+  await expect(page.getByTestId("run-status-csu-reading")).toHaveText("7");
+  await page.keyboard.press("Escape");
   await page.getByTestId("ahu-card").screenshot({ path: "test-results/screenshots/run-status-states.png" });
 });
 
 test("signed out, the three names are shown and nothing is claimed", async ({ page }) => {
   await page.goto("/");
-  for (const unit of RUN_STATUS_UNITS) {
-    const chip = page.getByTestId(`run-status-${runSlug(unit.label)}`);
-    await expect(chip).toHaveText(unit.label);
-    await expect(chip.locator("img")).toHaveCount(0);
+  for (const [i, unit] of RUN_STATUS_UNITS.entries()) {
+    const box = page.getByTestId(`run-status-${runSlug(unit.label)}`);
+    await expect(box).toHaveText(BOX_NAMES[i]);
+    await expect(box.locator("img")).toHaveCount(0);
   }
 });

@@ -330,5 +330,5 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 
 - Rule (`services/dashboard/runStatus.ts`): 1 = ON, 0 = OFF, anything else (missing or another value) = "Unavailable". No other threshold.
 - Read with the dashboard's existing latest-value call (functionId `getLastDPsofDevicesAndSensorCalibrated`); three pairs added to the same request. Served as `runStatus` in `/api/dashboard`; refreshed every 60 seconds with the rest.
-- Shown on the title line of the "AHU / CSU Status" card (`components/dashboard/RunStatus.tsx`): name, reading, ON / OFF image. The card's three existing boxes (AHU mode and Cafeteria CSU state from `D2`–`D8`) are unchanged.
+- Shown inside the three boxes of the "AHU / CSU Status" card (`components/dashboard/AhuCsuCard.tsx`), as in the user's reference picture: ON / OFF image, name, and an arrow. The arrow opens the details: status, actual reading, device / sensor, time of the reading, and the operating mode (AHU) or panel state (CSU) from `D2`–`D8` that the box showed as text before. A reading that is neither 1 nor 0 shows a grey "N/A" in the box and "Unavailable" in the details.
 - Checked signed in on 2026-12-05 07:45 UTC: all three read 0 (OFF).

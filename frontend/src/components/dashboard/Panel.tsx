@@ -4,24 +4,17 @@ interface PanelProps {
   title?: string;
   className?: string;
   testId?: string;
-  /** Shown at the right of the title, on the same line. */
-  aside?: ReactNode;
   children: ReactNode;
 }
 
 /** White dashboard card with the thin grey outline of the design. */
-export function Panel({ title, className = "", testId, aside, children }: PanelProps) {
+export function Panel({ title, className = "", testId, children }: PanelProps) {
   return (
     <section
       data-testid={testId}
       className={`flex min-h-0 min-w-0 flex-col rounded border border-[#D2D2D2] bg-white p-3 ${className}`}
     >
-      {title && aside ? (
-        <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h2 className="text-[14px] font-semibold leading-none text-[#2B2B2B]">{title}</h2>
-          {aside}
-        </div>
-      ) : title ? (
+      {title ? (
         <h2 className="mb-3 shrink-0 text-[14px] font-semibold leading-none text-[#2B2B2B]">
           {title}
         </h2>

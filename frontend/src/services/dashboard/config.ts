@@ -169,6 +169,7 @@ export const CSU = {
 /**
  * Run status of the two AHUs and the CSU, as given by the dashboard owner
  * (2026-12-05): the sensor reads 1 when the equipment is on and 0 when it is off.
+ * In the order of the AHU / CSU Status card's boxes: AHU(ST1), AHU(ST3), Cafeteria Csu.
  */
 export const RUN_STATUS_UNITS = [
   { label: "AHU ST-1", devID: "ZMGBMS_AC1", sensor: "D39" },
