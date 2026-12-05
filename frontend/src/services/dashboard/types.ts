@@ -97,6 +97,16 @@ export interface RunStatusItem {
   status: "on" | "off" | null;
   /** ISO time of the reading; null when there is none. */
   time: string | null;
+  /** The readings of the unit's pop-up card; absent for a unit whose card sensors are not mapped. */
+  card?: {
+    /** AUTO for 1, MANUAL for 0, null for anything else. */
+    mode: "AUTO" | "MANUAL" | null;
+    returnAirC: number | null;
+    supplyAirC: number | null;
+    /** Return air minus supply air; null unless both are read. */
+    deltaT: number | null;
+    sensors: { mode: string; returnAir: string; supplyAir: string };
+  };
 }
 
 export interface DashboardData {

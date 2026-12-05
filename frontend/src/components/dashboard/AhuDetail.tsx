@@ -4,11 +4,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { presetPeriod } from "@/services/dashboard/period";
 import { periodicityFor } from "@/services/dashboard/zone";
 import type { RunStatusItem, StatusItem } from "@/services/dashboard/types";
+import { formatNumber } from "./format";
 import { TimePicker, type TimeSelection } from "./TimePicker";
 import { TrendChart, type ChartSeries } from "./TrendChart";
 
 /** Shown for a parameter that has no device or sensor mapped to it yet. */
 const NOT_MAPPED = "—";
+
+/** Shown for a mapped parameter whose reading is missing or not valid. */
+const NO_READING = "--";
+/** "22.90 °C", or "--" without a reading. */
+const temperature = (value: number | null): string => (value === null || !Number.isFinite(value) ? NO_READING : `${formatNumber(value, 2)} °C`);
 
 /** One row of a list: a parameter and, at the right, its value. */
 function Row({ name, children, testId }: { name: ReactNode; children: ReactNode; testId?: string }) {
@@ -89,8 +95,10 @@ interface AhuDetailProps {
 /**
  * Pop-up dashboard of one AHU or of the CSU, opened by the arrow of its box.
  * The layout follows the owner's reference picture. Status and Control Mode
- * show what the dashboard already reads; no device or sensor is mapped to the
- * other parameters yet, so they are drawn without a value and the chart is empty.
+ * show what the dashboard already reads. A unit with card sensors (AHU 1)
+ * also shows its control mode, return and supply air temperature and ΔT from
+ * them. No device or sensor is mapped to the other parameters yet, so they
+ * are drawn without a value and the chart is empty.
  */
 export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailProps) {
   // The pop-up's own period, apart from the dashboard's; it is ready for the chart once its sensors are mapped.
@@ -110,6 +118,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   useEffect(() => dialog.current?.focus(), []);
 
   const status = live ? (run?.status ?? null) : null;
+  const card = run?.card;
   return (
     <div
       data-testid="ahu-overlay"
@@ -174,12 +183,32 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
                 <span className="font-normal text-[#9AA1AB]">{live ? "Unavailable" : NOT_MAPPED}</span>
               )}
             </Row>
-            <Row name="Control Mode" testId="ahu-mode">
-              {live && item.state ? item.state : <span className="font-normal text-[#9AA1AB]">{live ? "Unavailable" : NOT_MAPPED}</span>}
-            </Row>
-            <Unmapped name="Return Air Temp" />
-            <Unmapped name="Supply Air Temp" />
-            <Unmapped name="ΔT" />
+            {card ? (
+              <>
+                {/* The unit's own card sensors: a reading that is missing or not valid shows "--", never a made-up value. */}
+                <Row name="Control Mode" testId="ahu-mode">
+                  <span data-value={card.mode ?? ""} title={`${run?.devID} / ${card.sensors.mode}`}>{live && card.mode ? card.mode : NO_READING}</span>
+                </Row>
+                <Row name="Return Air Temp" testId="ahu-return">
+                  <span data-value={card.returnAirC ?? ""} title={`${run?.devID} / ${card.sensors.returnAir}`}>{live ? temperature(card.returnAirC) : NO_READING}</span>
+                </Row>
+                <Row name="Supply Air Temp" testId="ahu-supply">
+                  <span data-value={card.supplyAirC ?? ""} title={`${run?.devID} / ${card.sensors.supplyAir}`}>{live ? temperature(card.supplyAirC) : NO_READING}</span>
+                </Row>
+                <Row name="ΔT" testId="ahu-delta">
+                  <span data-value={card.deltaT ?? ""} title="Return air minus supply air">{live ? temperature(card.deltaT) : NO_READING}</span>
+                </Row>
+              </>
+            ) : (
+              <>
+                <Row name="Control Mode" testId="ahu-mode">
+                  {live && item.state ? item.state : <span className="font-normal text-[#9AA1AB]">{live ? "Unavailable" : NOT_MAPPED}</span>}
+                </Row>
+                <Unmapped name="Return Air Temp" />
+                <Unmapped name="Supply Air Temp" />
+                <Unmapped name="ΔT" />
+              </>
+            )}
           </section>
 
           <section data-testid="ahu-parameters" className="rounded bg-white">

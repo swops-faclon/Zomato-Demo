@@ -338,3 +338,20 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Asked for by the user: no parameters configured. Only two rows carry values, both already read by the dashboard: Status (run status, `D39` / `D55` / `D9`) and Control Mode (AHU mode or CSU panel state from `BMSINT_PP40` `D2`–`D8`).
 - NOT mapped, shown as "—" with no value (nothing is made up): Return Air Temp, Supply Air Temp, ΔT, Filter Status-1/2, Fire Damper Open Status-1/2, Indoor CO2 Level, Chilled Water Valve Feedback, Fresh Air Damper Feedback, Return Air Temp Setpoint, CO2 Setpoint, and both lines of the chart. They need device and sensor IDs from the owner.
 - No new IOsense call. Titles are mine and need the owner's confirmation: "AHU 1 / 5th Floor (ST-01)" (from the picture), "AHU 2 / 5th Floor (ST-03)", "CSU / 5th Floor (Cafeteria)".
+
+### AHU 1 pop-up card: live parameters (added 2026-12-05)
+- Mapping given by the user, device `ZMGBMS_AC1`:
+
+| Parameter | Sensor | Rule |
+|---|---|---|
+| Status | `D39` (the run status already used for AHU(ST1) on the main page) | 0 = OFF, 1 = ON |
+| Control Mode | `D56` | 0 = MANUAL, 1 = AUTO; anything else "--" |
+| Return Air Temp | `D48` | actual reading, °C |
+| Supply Air Temp | `D49` | actual reading, °C |
+| ΔT | calculated | `D48 - D49`; "--" unless both are read |
+
+- Rules in `services/dashboard/ahu.ts`. Read with the dashboard's existing latest-value call (three pairs added); served in `runStatus[0].card` of `/api/dashboard`; refreshed every 60 seconds, also while the pop-up is open.
+- The Control Mode of AHU 1's pop-up now comes from `D56`. The CSU panel sensors `D5`/`D6` are still read for the dashboard API but are no longer shown for AHU 1.
+- AHU 2 (ST-03) and CSU pop-ups: unchanged, their card rows are not mapped.
+- Status badge: the existing images are kept (grey OFF, green ON). The request text also said "1 = Red indicator"; not applied, pending the owner's word.
+- Checked signed in on 2026-12-05: OFF, AUTO, 22.95 °C, 21.71 °C, ΔT 1.24 °C.

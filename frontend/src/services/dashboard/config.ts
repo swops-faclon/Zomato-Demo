@@ -166,13 +166,24 @@ export const CSU = {
   st3Manual: "D8",
 };
 
+export interface RunStatusUnit {
+  label: string;
+  devID: string;
+  /** Run status: 1 on, 0 off. */
+  sensor: string;
+  /** The sensors of the unit's pop-up card, on the same device; absent while they are not mapped. */
+  card?: { mode: string; returnAir: string; supplyAir: string };
+}
+
 /**
  * Run status of the two AHUs and the CSU, as given by the dashboard owner
  * (2026-12-05): the sensor reads 1 when the equipment is on and 0 when it is off.
  * In the order of the AHU / CSU Status card's boxes: AHU(ST1), AHU(ST3), Cafeteria Csu.
  */
-export const RUN_STATUS_UNITS = [
-  { label: "AHU ST-1", devID: "ZMGBMS_AC1", sensor: "D39" },
+export const RUN_STATUS_UNITS: RunStatusUnit[] = [
+  // AHU 1's card (given by the owner, 2026-12-05): control mode D56 (0 manual, 1 auto),
+  // return air D48, supply air D49; Delta T is return minus supply.
+  { label: "AHU ST-1", devID: "ZMGBMS_AC1", sensor: "D39", card: { mode: "D56", returnAir: "D48", supplyAir: "D49" } },
   { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
   { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
 ];
