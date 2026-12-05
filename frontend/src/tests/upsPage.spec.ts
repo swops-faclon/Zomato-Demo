@@ -174,6 +174,35 @@ test("signed in, a UPS line chart has its settings and its downloads", async ({ 
   const other = page.getByTestId("ups-chart-outputCurrent");
   await expect(other).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
 
+  // A press on a legend name hides its line, another press shows it; the other chart is not touched.
+  await expect(chart.locator('[data-testid^="zone-series-"]')).toHaveCount(3);
+  await page.getByTestId("ups-chart-power").getByTestId("zone-legend-y").click();
+  await page.getByTestId("ups-chart-power").getByTestId("zone-legend-b").click();
+  await expect(chart).toHaveAttribute("data-hidden", "y,b");
+  await expect(chart.locator('[data-testid^="zone-series-"]')).toHaveCount(1);
+  await expect(chart.getByTestId("zone-series-r")).toHaveCount(1);
+  await expect(chart.getByTestId("zone-legend-y")).toHaveAttribute("data-hidden", "true");
+  await expect(chart.getByTestId("zone-legend-r")).toHaveAttribute("data-hidden", "false");
+  await chart.screenshot({ path: "test-results/ups-chart-hidden-lines.png" });
+  // The last visible line stays.
+  await chart.getByTestId("zone-legend-r").click();
+  await expect(chart.getByTestId("zone-series-r")).toHaveCount(1);
+  await expect(other.locator('[data-testid^="zone-series-"]')).toHaveCount(3);
+  await chart.getByTestId("zone-legend-y").click();
+  await expect(chart.locator('[data-testid^="zone-series-"]')).toHaveCount(2);
+  // After a refresh every line is back.
+  await page.reload();
+  await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+  await expect(other).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+  await expect(chart).toHaveAttribute("data-hidden", "");
+  await expect(chart.locator('[data-testid^="zone-series-"]')).toHaveCount(3);
+
+  // All five gauge sections sit together, before the charts.
+  const bottoms = await page.locator('[data-testid^="ups-gauges-"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  expect(bottoms.length).toBe(5);
+  const chartTop = await chart.evaluate((e) => e.getBoundingClientRect().top);
+  expect(Math.max(...bottoms)).toBeLessThanOrEqual(chartTop);
+
   // Settings: only Chart Control, starting from the look the chart had; each switch changes this chart only.
   await page.getByTestId("ups-power-settings").click();
   await expect(page.getByTestId("ups-power-settings-list")).toHaveText("Chart ControlData PointsData LabelsLegendsGradient");

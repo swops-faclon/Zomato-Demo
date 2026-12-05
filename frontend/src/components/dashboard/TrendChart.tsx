@@ -148,6 +148,13 @@ interface TrendChartProps {
   showLabels?: boolean;
   /** The legend under the chart; default shown. */
   showLegend?: boolean;
+  /**
+   * For a chart whose lines can be hidden from its legend: every line of the
+   * chart in legend order (series then holds only the visible ones), and what a
+   * press on a name does. Default: the legend lists series and is not pressed.
+   */
+  legendSeries?: ChartSeries[];
+  onLegendToggle?: (key: string) => void;
   /** A soft fill under each line; default none. */
   gradient?: boolean;
   /** Both lines are the same quantity on the same scale: one axis at the left with this title, none at the right. Default: an axis per line. */
@@ -171,6 +178,8 @@ export function TrendChart({
   gradient = false,
   sharedAxis,
   reference,
+  legendSeries,
+  onLegendToggle,
 }: TrendChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -404,15 +413,37 @@ export function TrendChart({
 
       {showLegend ? (
         <ul data-testid="zone-chart-legend" className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[#2B2B2B]">
-        {series.map((s) => (
-          <li key={s.key} className="flex items-center gap-2 rounded-full border border-[#E6E9ED] bg-[#F8F9FB] px-3 py-1">
-            <svg width="24" height="12" aria-hidden="true">
-              <line x1="0" x2="24" y1="6" y2="6" stroke={s.color} strokeWidth="2.2" strokeLinecap="round" />
-              <Marker series={s} x={12} y={6} />
-            </svg>
-            {axisTitle(s)}
-          </li>
-        ))}
+        {(legendSeries ?? series).map((s) => {
+          const hidden = !series.some((shown) => shown.key === s.key);
+          const mark = (
+            <>
+              <svg width="24" height="12" aria-hidden="true">
+                <line x1="0" x2="24" y1="6" y2="6" stroke={hidden ? "#98A2B3" : s.color} strokeWidth="2.2" strokeLinecap="round" />
+                {hidden ? null : <Marker series={s} x={12} y={6} />}
+              </svg>
+              <span className={hidden ? "text-[#98A2B3] line-through" : undefined}>{axisTitle(s)}</span>
+            </>
+          );
+          return onLegendToggle ? (
+            <li key={s.key}>
+              <button
+                type="button"
+                aria-pressed={!hidden}
+                title={hidden ? `Show ${s.label}` : `Hide ${s.label}`}
+                data-testid={`zone-legend-${s.key}`}
+                data-hidden={hidden}
+                onClick={() => onLegendToggle(s.key)}
+                className="flex cursor-pointer items-center gap-2 rounded-full border border-[#E6E9ED] bg-[#F8F9FB] px-3 py-1 outline-none hover:bg-[#EEF0F3] focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40"
+              >
+                {mark}
+              </button>
+            </li>
+          ) : (
+            <li key={s.key} className="flex items-center gap-2 rounded-full border border-[#E6E9ED] bg-[#F8F9FB] px-3 py-1">
+              {mark}
+            </li>
+          );
+        })}
       </ul>
       ) : null}
     </div>

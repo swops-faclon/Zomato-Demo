@@ -106,20 +106,20 @@ function Gauge({ reading, phase, unit, decimals, max, live }: { reading: UpsRead
   const share = has ? Math.min(1, Math.max(0, reading.value! / max)) : 0;
   return (
     <div data-testid="ups-gauge" data-sensor={reading.sensor} data-value={reading.value ?? ""} data-max={max} className="flex min-w-0 flex-1 flex-col items-center">
-      <div className="relative w-full max-w-[168px]">
+      <div className="relative w-full max-w-[230px]">
         <svg viewBox="0 0 140 76" role="img" aria-label={`${phase.name} Phase: ${has ? `${formatNumber(reading.value, decimals)} ${unit}` : "no reading"}`} className="block w-full">
           <path d={ARC} fill="none" stroke="#EEF1F6" strokeWidth="13" strokeLinecap="round" />
           {share > 0 ? <path d={ARC} fill="none" stroke={phase.color} strokeWidth="13" strokeLinecap="round" strokeDasharray={`${share * HALF} ${HALF}`} /> : null}
         </svg>
-        <p className="absolute inset-x-0 bottom-[2px] text-center text-[18px] font-bold leading-none text-[#101828]">
+        <p className="absolute inset-x-0 bottom-[4px] text-center text-[26px] font-bold leading-none text-[#101828]">
           {has ? formatNumber(reading.value, decimals) : <span className="font-normal text-[#9AA1AB]">{live ? NO_READING : NOT_MAPPED}</span>}
-          {has ? <span className="ml-[3px] text-[11px] font-medium text-[#667085]">{unit}</span> : null}
+          {has ? <span className="ml-[4px] text-[14px] font-medium text-[#667085]">{unit}</span> : null}
         </p>
       </div>
-      <div className="mt-[4px] flex w-full max-w-[168px] items-center justify-between px-[4px] text-[10px] text-[#98A2B3]">
+      <div className="mt-[6px] flex w-full max-w-[230px] items-center justify-between px-[6px] text-[12px] text-[#98A2B3]">
         <span>0</span>
-        <span className="flex items-center gap-[5px] text-[12px] font-semibold text-[#344054]">
-          <span className="block h-[8px] w-[8px] rounded-full" style={{ background: phase.color }} />
+        <span className="flex items-center gap-[6px] text-[14px] font-semibold text-[#344054]">
+          <span className="block h-[9px] w-[9px] rounded-full" style={{ background: phase.color }} />
           {phase.name} Phase
         </span>
         <span>{max}</span>
@@ -236,8 +236,16 @@ function ChartCard({ unit, name, spec, live, now, id }: { id?: string; unit: str
   const trend = loaded?.key === key ? loaded.data : null;
   const failed = error?.key === key ? error.message : "";
   const loading = live && !trend && !failed;
-  const ticks = trend ? sharedTicks(trend.points) : undefined;
-  const series: ChartSeries[] = spec.lines.map((line) => ({ ...line, marker: "circle", ticks }));
+  // Lines hidden from the legend. Kept only while the page is open: a refresh shows every line again.
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
+  const shownKeys = spec.lines.map((line) => line.key).filter((k) => !hiddenKeys.includes(k));
+  // A press on a name hides its line, another press shows it again; the last visible line stays.
+  const toggleLine = (k: string) =>
+    setHiddenKeys((now) => (now.includes(k) ? now.filter((x) => x !== k) : now.length >= spec.lines.length - 1 ? now : [...now, k]));
+  // The axis fits the visible lines.
+  const ticks = trend ? sharedTicks(trend.points, shownKeys) : undefined;
+  const allSeries: ChartSeries[] = spec.lines.map((line) => ({ ...line, marker: "circle", ticks }));
+  const series = allSeries.filter((line) => shownKeys.includes(line.key));
 
   // The gear: what is drawn on this chart. The three lines: full screen and downloads.
   const [options, setOptions] = useState<ChartOptions>(CHART_DEFAULTS);
@@ -276,6 +284,7 @@ function ChartCard({ unit, name, spec, live, now, id }: { id?: string; unit: str
       data-periodicity={trend ? trend.periodicity : ""}
       data-sensors={trend ? spec.lines.map((line) => `${trend.devID}/${trend.sensors[line.key]}`).join(",") : ""}
       data-full-screen={fullScreen}
+      data-hidden={hiddenKeys.join(",")}
       className={`min-w-0 scroll-mt-[12px] ${fullScreen ? "overflow-auto" : ""} ${CARD}`}
     >
       <div className="mb-[6px] flex flex-wrap items-end justify-between gap-x-[20px] gap-y-[8px]">
@@ -327,6 +336,8 @@ function ChartCard({ unit, name, spec, live, now, id }: { id?: string; unit: str
         showLegend={options.legends}
         gradient={options.gradient}
         sharedAxis={spec.axis}
+        legendSeries={allSeries}
+        onLegendToggle={toggleLine}
       />
     </section>
   );
@@ -408,7 +419,7 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
             {gauge("inputVoltage", "input", "ups-input")}
             {gauge("inputCurrent", "input")}
 
-            <section id="ups-alarms" data-testid="ups-alarms" data-active={active} className={`flex min-w-0 scroll-mt-[12px] flex-col xl:row-span-2 ${CARD}`}>
+            <section id="ups-alarms" data-testid="ups-alarms" data-active={active} className={`flex min-w-0 scroll-mt-[12px] flex-col xl:row-span-3 ${CARD}`}>
               <div className="flex items-start justify-between gap-[10px]">
                 <div>
                   <Eyebrow stage="alarms" />
@@ -435,6 +446,7 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
 
             {gauge("outputVoltage", "output", "ups-output")}
             {gauge("outputLoad", "output")}
+            <div className="xl:col-span-2">{gauge("bypassVoltage", "bypass", "ups-bypass")}</div>
           </div>
 
           <div className="grid grid-cols-1 gap-[14px] xl:grid-cols-2">
@@ -442,20 +454,17 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
             <ChartCard unit={data.id} name={data.label} spec={CHARTS.current} live={live} now={phaseNow("outputCurrent")} />
           </div>
 
-          <div className="grid grid-cols-1 gap-[14px] xl:grid-cols-2">
-            {gauge("bypassVoltage", "bypass", "ups-bypass")}
-            <ChartCard
-              id="ups-battery"
-              unit={data.id}
-              name={data.label}
-              spec={CHARTS.battery}
-              live={live}
-              now={[
-                { label: "Positive now", reading: data.battery.positive, unit: "V", color: "#7A5AF8" },
-                { label: "Negative now", reading: data.battery.negative, unit: "V", color: "#EAAA08" },
-              ]}
-            />
-          </div>
+          <ChartCard
+            id="ups-battery"
+            unit={data.id}
+            name={data.label}
+            spec={CHARTS.battery}
+            live={live}
+            now={[
+              { label: "Positive now", reading: data.battery.positive, unit: "V", color: "#7A5AF8" },
+              { label: "Negative now", reading: data.battery.negative, unit: "V", color: "#EAAA08" },
+            ]}
+          />
         </div>
       </div>
     </main>

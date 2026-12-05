@@ -56,9 +56,9 @@ export function useUpsDetail(initialData: UpsDetail, live: boolean): { data: Ups
   return { data, failed };
 }
 
-/** Five round steps that hold every point of a chart's lines. */
-export function sharedTicks(points: AhuTrend["points"]): number[] | undefined {
-  const values = points.flatMap((p) => Object.values(p.values)).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+/** Five round steps that hold every point of a chart's lines (of the lines named by keys, when given). */
+export function sharedTicks(points: AhuTrend["points"], keys?: string[]): number[] | undefined {
+  const values = points.flatMap((p) => (keys ? keys.map((key) => p.values[key]) : Object.values(p.values))).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   if (!values.length) return undefined;
   const low = Math.floor(Math.min(...values));
   const step = Math.max(1, Math.ceil((Math.ceil(Math.max(...values)) - low) / 4));

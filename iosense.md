@@ -573,3 +573,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Gear, "Chart Control": Data Points, Data Labels, Legends, Gradient. Each chart keeps its own switches; they start as the chart was drawn before (points on, labels off, legends on, gradient on). There is no "Link to Global Time Picker" switch here, because each chart has its own time picker.
 - Three-line menu: View In full Screen, and Download SVG / PNG / JPEG / CSV / XLSX / PDF. The data files hold the points on the chart (time, one column per line); file name `<ups id>-<metric>-<start>_<end>`.
 - No new IOsense request: the downloads are made in the browser from the chart already loaded.
+
+#### UPS pages: gauges together, larger; chart lines hidden from the legend (added 2026-12-05)
+
+- The five gauge sections now sit together, before the charts: Input Voltage, Input Current / Output Voltage, Output Load % / Bypass Voltage, with the Alarm Status list beside all three rows. The gauges are larger. Same datapoints and scales as before.
+- The charts follow: Output Power and Output Current side by side, then Battery Voltage across the page.
+- A press on a name in a line chart's legend hides that line (the name is struck through and the axis fits the lines that remain); another press shows it again. The last visible line cannot be hidden. The choice is kept only while the page is open: after a refresh every line is shown. A download holds the visible lines.
+- `TrendChart` got two optional props for this (`legendSeries`, `onLegendToggle`); charts that do not pass them are unchanged.
