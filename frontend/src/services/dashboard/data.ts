@@ -13,6 +13,7 @@ import {
   BTU_METERS,
   CLIMATE_DEVICES,
   CSU,
+  CSU_MONITOR,
   ENERGY_METERS,
   ENERGY_SENSOR,
   DG_ENERGY_SENSOR,
@@ -38,6 +39,7 @@ import {
 } from "./config";
 import { controlMode, deltaT } from "./ahu";
 import { runState } from "./runStatus";
+import { csuMode, tripState } from "./csu";
 import { purifierStatus, yogaCounts } from "./yoga";
 import { comparisonPeriod, DEFAULT_PRESET, periodProblem, presetPeriod, type Period } from "./period";
 import type {
@@ -77,6 +79,8 @@ function latestValuePairs(): DeviceSensorPair[] {
   VRV_UNITS.forEach((u) => add(u.devID, u.room, u.setPoint, u.error, u.power));
   add(CSU.devID, CSU.on, CSU.off, CSU.trip, CSU.st1Auto, CSU.st1Manual, CSU.st3Auto, CSU.st3Manual);
   RUN_STATUS_UNITS.forEach((u) => add(u.devID, u.sensor, ...Object.values(u.card ?? {}), ...Object.values(u.parameters ?? {})));
+  add(CSU_MONITOR.devID, CSU_MONITOR.trip, CSU_MONITOR.auto, CSU_MONITOR.manual);
+  add(CSU_MONITOR.btu.devID, CSU_MONITOR.btu.flow, CSU_MONITOR.btu.temp1, CSU_MONITOR.btu.temp2);
   UPS_UNITS.forEach((u) => add(u.devID, ...UPS_LOAD_SENSORS));
   return pairs;
 }
@@ -436,6 +440,27 @@ export async function getDashboardData(
       item.parameters = Object.fromEntries(
         Object.entries(mapped).map(([key, sensor]) => [key, { sensor, value: read(u.devID, sensor).value }]),
       ) as NonNullable<RunStatusItem["parameters"]>;
+    }
+    if (u.label === "CSU") {
+      // The CSU's pop-up: every value from its own sensor, in the same one request. Nothing is written to a device.
+      const { devID, btu } = CSU_MONITOR;
+      const one = (dev: string, sensor: string) => {
+        const r = read(dev, sensor);
+        return { sensor, value: r.value, unit: r.unit };
+      };
+      const trip = one(devID, CSU_MONITOR.trip);
+      const auto = one(devID, CSU_MONITOR.auto);
+      const manual = one(devID, CSU_MONITOR.manual);
+      const temp1 = one(btu.devID, btu.temp1);
+      const temp2 = one(btu.devID, btu.temp2);
+      item.csu = {
+        devID,
+        trip: { ...trip, state: tripState(trip.value) },
+        auto,
+        manual,
+        mode: csuMode(auto.value, manual.value),
+        btu: { devID: btu.devID, flow: one(btu.devID, btu.flow), temp1, temp2, deltaT: deltaT(temp2.value, temp1.value), time: read(btu.devID, btu.temp1).time },
+      };
     }
     return item;
   });

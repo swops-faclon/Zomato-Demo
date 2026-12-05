@@ -167,6 +167,21 @@ export const CSU = {
   st3Manual: "D8",
 };
 
+/**
+ * The CSU pop-up, as given by the dashboard owner (2026-12-05). Read only: the
+ * app never writes to these devices. Run status and equipment feedback are the
+ * CSU's run-status sensor (D9 of the same panel, in RUN_STATUS_UNITS).
+ * Trip: 1 = trip. Mode: D7 = 1 auto, D8 = 1 manual. BTU meter: flow rate and
+ * two temperatures; Delta T = temperature 2 minus temperature 1.
+ */
+export const CSU_MONITOR = {
+  devID: "BMSINT_PP40",
+  trip: "D4",
+  auto: "D7",
+  manual: "D8",
+  btu: { devID: "BMSINT_PP29", flow: "D1", temp1: "D4", temp2: "D5" },
+};
+
 export interface RunStatusUnit {
   label: string;
   devID: string;
@@ -223,6 +238,7 @@ export const RUN_STATUS_UNITS: RunStatusUnit[] = [
       damper2: "D60",
     },
   },
+  // The CSU's other readings are in CSU_MONITOR.
   { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
 ];
 

@@ -458,3 +458,23 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Unit picture: damper states and feedback under the damper, filter states under the filters, chilled water valve feedback under the coil, run status under the fan, return and supply temperature at the two ends.
 - Chart: one axis for both lines; the return air set point is a dashed line when it is read. `TrendChart` got two optional settings for this (`sharedAxis`, `reference`), off by default, so the other charts are unchanged.
 - Code: `src/components/dashboard/AhuUnitView.tsx` (new layout), `AhuParts.tsx` (shared pieces), `AhuDetail.tsx` (pop-up shell, CSU layout, chart).
+
+### CSU pop-up: status, control mode, flow rate and BTU temperatures (added 2026-12-05)
+- Asked for by the user. The pop-up of the "Cafeteria Csu" box was an empty layout; it now shows two sections. **Read only: the app sends no command and writes to no device.** The ON / OFF switch is a picture of the feedback (no handler, no focus, no pointer).
+- All values come with the dashboard's one `getLastDataPoints` request; no new route, no extra request.
+
+| Function | Device | Sensor | Rule |
+|---|---|---|---|
+| Static ON / OFF switch, Run Status, Equipment Feedback | `BMSINT_PP40` | `D9` (one reading, read once) | 0 = OFF, 1 = ON, anything else Unknown |
+| Trip Indication | `BMSINT_PP40` | `D4` | 1 = TRIP (red), 0 = No Trip (green), anything else Unknown |
+| Control Mode | `BMSINT_PP40` | `D7` auto, `D8` manual | `D7` = 1 → AUTO; `D8` = 1 → MANUAL; both 1 → Invalid Mode; neither → Unknown |
+| Flow Rate | `BMSINT_PP29` | `D1` | unit from IOsense (`l/h` on 2026-12-05) |
+| BTU Temperature 1 | `BMSINT_PP29` | `D4` | unit from IOsense (`°C`) |
+| BTU Temperature 2 | `BMSINT_PP29` | `D5` | unit from IOsense (`°C`) |
+| ΔT | calculated | `D5 - D4` | "--" unless both are read |
+
+- `BMSINT_PP29` is named "CSU BTU Meter 5th Floor" in IOsense (`D1` Flow Rate, `D4` Temp-1, `D5` Temp-2). Units are taken from the reading, not written in the code.
+- The CSU pop-up has no chart and no period picker: its values are the latest readings.
+- Note: `D7`/`D8` of `BMSINT_PP40` were first recorded here as "ST3 auto/manual" (`CSU.st3Auto`/`st3Manual`, still read for the dashboard API). The owner now gives them as the CSU's control mode; the CSU pop-up uses them that way.
+- Checked 2026-12-05 on the live account: `D9` = 0 (OFF), `D4` = 0 (No Trip), `D7` = 0 and `D8` = 1 (MANUAL), flow 0 l/h, Temp-1 19.74 °C, Temp-2 19.82 °C, ΔT 0.08 °C; each equal to a direct read. The page sends no non-GET request while the card is open and used.
+- Code: `src/services/dashboard/csu.ts` (rules), `config.ts` (`CSU_MONITOR`), `data.ts`, `src/components/dashboard/CsuUnitView.tsx`; tests in `src/tests/csu.spec.ts`.

@@ -1,3 +1,4 @@
+import type { CsuMonitor } from "./csu";
 import type { AhuParameter } from "./ahu";
 // Shapes shared by the server (which builds them from IOsense) and the browser.
 
@@ -109,6 +110,8 @@ export interface RunStatusItem {
     sensors: { mode: string; returnAir: string; supplyAir: string };
   };  /** The latest readings of the pop-up's parameter list, each with its sensor; absent while not mapped. */
   parameters?: Record<AhuParameter, { sensor: string; value: number | null }>;
+  /** Only the CSU: trip, control mode, flow rate and BTU temperatures of its pop-up. */
+  csu?: CsuMonitor;
 }
 
 export interface DashboardData {

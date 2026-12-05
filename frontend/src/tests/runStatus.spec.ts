@@ -78,7 +78,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     await expect(page.getByTestId("ahu-place")).toHaveText(["5th Floor (ST-01)", "5th Floor (ST-03)", "5th Floor (Cafeteria)"][i]);
     // Status and Control Mode are the dashboard's own live values.
     if (expected) await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", `/dashboard/unit-${expected}.svg`);
-    else await expect(page.getByTestId("ahu-status")).toContainText("Unavailable");
+    else await expect(page.getByTestId("ahu-status")).toContainText(/Unavailable|Unknown/);
     const name = ["AHU 1", "AHU 2", "CSU"][i];
     const { card: c, parameters: p } = unit;
     if (c && p) {
@@ -132,19 +132,17 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
         expect(label.x + label.width).toBeLessThan(picture.x + picture.width);
       }
     } else {
-      // The CSU pop-up: the layout is there, with no value; nothing is mapped and nothing is made up.
-      await expect(page.getByTestId("ahu-mode")).toContainText(/Auto|Manual|Off|On|Trip|Unavailable/);
-      for (const label of ["Return Air Temp", "Supply Air Temp", "ΔT", "Filter Status-1", "Filter Status-2", "Open Status-1", "Open Status-2", "Level", "Chilled Water Valve Feedback", "Fresh Air Damper Feedback", "Return Air Temp Setpoint", "Setpoint"]) {
-        await expect(dialog.getByText(label, { exact: false }).first()).toBeVisible();
-      }
-      await expect(dialog.getByText("—", { exact: true })).toHaveCount(12);
-      expect(await page.getByTestId("ahu-parameters").evaluate((el) => /\d\s*(°C|ppm|%)/.test((el as HTMLElement).innerText))).toBe(false);
+      // The CSU pop-up has its own card (see csu.spec.ts): no AHU rows, no unit picture, no chart, no period.
+      await expect(page.getByTestId("csu-toggle")).toHaveAttribute("data-state", expected ?? "unknown");
+      for (const id of ["ahu-return", "ahu-parameters", "ahu-diagram", "ahu-trend", "ahu-time-preset"]) await expect(page.getByTestId(id)).toHaveCount(0);
     }
     const trend = page.getByTestId("ahu-trend");
-    await expect(trend).toContainText("Supply And Return Air Temperature");
-    // The fan turns and the air moves only while the unit runs.
-    await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", String(expected === "on"));
-    await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
+    if (c) {
+      await expect(trend).toContainText("Supply And Return Air Temperature");
+      // The fan turns and the air moves only while the unit runs.
+      await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", String(expected === "on"));
+      await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
+    }
     // The card: red frame, pale red heading and a red turning fan while it runs; grey and still otherwise.
     await expect(page.getByTestId("ahu-unit-card")).toHaveAttribute("data-running", String(expected === "on"));
     // Stopped: the AHU heading has no frame; the CSU card keeps its grey one.
@@ -162,11 +160,9 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       await expect(trend.getByText("Air Temperature (°C)", { exact: true })).toHaveCount(1);
       const setpoint = direct(p!.returnSetpoint);
       if (setpoint !== null) await expect(trend.getByTestId("chart-reference")).toHaveAttribute("data-value", String(setpoint));
-    } else {
-      await expect(trend).toContainText("No readings in this period");
     }
     // Its own time picker, on Today; the dashboard's picker is not touched.
-    await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
+    if (c) await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
     await expect(page.getByTestId("dashboard")).toHaveAttribute("data-preset", "currentMonth");
     const shown = (await dialog.boundingBox())!;
     const view = page.viewportSize()!;
@@ -207,9 +203,9 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await expect(csu).toContainText("N/A");
   await expect(csu.locator("img")).toHaveCount(0);
   await page.getByTestId("run-status-csu-open").click();
-  await expect(page.getByTestId("ahu-status")).toContainText("Unavailable");
-  await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", "false");
-  await expect(page.getByTestId("ahu-airflow")).toHaveCount(0);
+  await expect(page.getByTestId("ahu-status")).toContainText("Unknown");
+  await expect(page.getByTestId("csu-feedback")).toContainText("Unknown");
+  await expect(page.getByTestId("csu-toggle")).toHaveAttribute("data-state", "unknown");
   await page.getByTestId("ahu-close").click();
   await page.getByTestId("run-status-ahu-st-3-open").click();
   await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", "false");
@@ -303,10 +299,10 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
   await expect(page.getByTestId("ahu-filter1")).not.toContainText("Dirty");
   await expect(page.getByTestId("ahu-chilledWater")).not.toContainText("45.3 %");
   await page.getByTestId("ahu-close").click();
-  // The CSU pop-up has no card sensors and stays as it was.
+  // The CSU pop-up has its own card and none of the AHU's rows.
   await page.getByTestId("run-status-csu-open").click();
   await expect(page.getByTestId("ahu-return")).toHaveCount(0);
-  await expect(page.getByTestId("ahu-dialog").getByText("—", { exact: true })).toHaveCount(12);
+  await expect(page.getByTestId("csu-btu")).toBeVisible();
 });
 
 test("signed out, the three names are shown and nothing is claimed", async ({ page }) => {

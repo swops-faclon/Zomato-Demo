@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { formatNumber } from "./format";
 
 /** Small pieces shared by the pop-up dashboards of the AHUs and the CSU. */
@@ -45,9 +46,19 @@ export function FanMark({ running, hub }: { running: boolean; hub: string }) {
   );
 }
 
+/** One row of a list: a parameter and, at the right, its value. */
+export function Row({ name, children, testId }: { name: ReactNode; children: ReactNode; testId?: string }) {
+  return (
+    <div data-testid={testId} className="flex min-h-[48px] items-center justify-between gap-4 border-t border-[#EFEFEF] px-3.5 text-[15px] first:border-t-0">
+      <span className="text-[#2B2B2B]">{name}</span>
+      <span className="flex shrink-0 items-center font-semibold text-[#2B2B2B]">{children}</span>
+    </div>
+  );
+}
+
 /** The ON / OFF image of a run status, or the words for no reading. */
-export function RunBadge({ status, live, title }: { status: "on" | "off" | null; live: boolean; title?: string }) {
-  if (!status) return <span className="font-normal text-[#9AA1AB]">{live ? "Unavailable" : NOT_MAPPED}</span>;
+export function RunBadge({ status, live, title, unknown = "Unavailable" }: { status: "on" | "off" | null; live: boolean; title?: string; unknown?: string }) {
+  if (!status) return <span className="font-normal text-[#9AA1AB]">{live ? unknown : NOT_MAPPED}</span>;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- a small local SVG, as supplied
     <img src={`/dashboard/unit-${status}.svg`} alt={status.toUpperCase()} title={title} width={status === "on" ? 27 : 32} height={16} className="h-[18px] w-auto" />
