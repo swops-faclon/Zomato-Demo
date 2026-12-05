@@ -606,3 +606,13 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - The walking people are decoration on the plan's corridors. They read no sensor and change nothing.
 - Only the 5th floor has data, so the floor list has one entry. No building shell or other floors are drawn, because there are no drawings or data for them.
 - Code: `app/test/page.tsx`, `components/test3d/` (`TestDashboard.tsx`, `Scene.tsx`, `model.ts`, `test3d.css`); test `tests/test3d.spec.ts`. `FloorPlan.tsx` and `Dashboard.tsx` only export values they already had; `DashboardHeader.tsx` has the new button.
+
+#### 3D test page: nine floors, construction floors, dark pop-ups (added 2026-12-05)
+
+- All of this is on `/test` only. The main dashboard, the UPS pages and every IOsense request are unchanged; nothing new is read and nothing is written.
+- **Building overview.** The page now opens on a nine-floor building. A floor is opened by a click on it, from the list at the left, or from the "Floor" box at the top (Building Overview, Floor 1 to Floor 9). The camera takes about 2.5 seconds; a pick made during a move is ignored, so moves never overlap. "Back to Building Overview" returns to the whole building.
+- **Floor 5** shows "Loading Floor 5 Monitoring..." during the move and then the monitoring floor exactly as before (same data, cards, pop-ups, time picker).
+- **Floors 1 to 4 and 6 to 9** show "FLOOR n – UNDER DEVELOPMENT" and "Construction and infrastructure development in progress." with a construction site: bare slab, columns, part-built walls, scaffold, ladders, cable tray, stored materials, site lights, and thirteen workers in helmets and reflective jackets (walking, carrying, inspecting, hammering, drilling, working overhead, laying floor, pulling cable). This is decoration: only Floor 5 has drawings and data. The building shell and the other floors are drawn from Floor 5's outline, not from drawings of those floors.
+- **Colours.** Opened from `/test`, the time picker, every pop-up (zone, VRV, energy, AHU, CSU, Yoga) and their line charts use the page's dark colours (`components/test3d/test3d-dark.css`: rules under `.t3-dark` only, so the same components stay light on the main dashboard). The floor plan is drawn as light lines on dark teal, and two people walk on each corridor (14 in all).
+- **UPS.** "Open UPS dashboard" now opens the UPS dashboard inside `/test`, in the dark colours, with one tab for each UPS (same `UpsMonitoring` component, same `GET /api/ups` and `GET /api/ahu-trend` requests). The pages `/ups` and `/ups/<id>` are unchanged.
+- Code: `components/test3d/Building.tsx`, `figures.tsx`, `tags.tsx`, `UpsOverlay.tsx`, `test3d-dark.css`; test `tests/test3d.spec.ts`.

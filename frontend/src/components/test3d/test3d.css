@@ -1,16 +1,21 @@
 /* The 3D test page. Sizes are in px: the main dashboard's rem scale does not apply here. */
 .t3 { position: fixed; inset: 0; overflow: hidden; color: #dcedec; font-size: 13px; line-height: 1.35;
   background: radial-gradient(1200px 800px at 48% 45%, #103444 0%, #081a24 55%, #050f16 100%); }
-.t3 button { font: inherit; color: inherit; cursor: pointer; }
 .t3-canvas { position: absolute; inset: 0; }
 .t3-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .t3-bar { position: absolute; left: 14px; right: 14px; top: 10px; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 6px 12px;
   background: rgba(10, 25, 33, 0.94); border: 1px solid #1c3a46; border-radius: 12px; z-index: 30; }
 .t3-title { font-size: 16px; font-weight: 700; color: #fff; white-space: nowrap; }
 .t3-sub { color: #8fb1b6; font-size: 12px; white-space: nowrap; }
+.t3-btn, .t3-li, .t3-card, .t3-eq, .t3-open, .t3-ups-tab { font: inherit; cursor: pointer; }
+.t3-btn:disabled, .t3-li:disabled { opacity: 0.5; cursor: default; }
 .t3-btn { background: #12262f; border: 1px solid #1f4250; border-radius: 8px; padding: 6px 11px; white-space: nowrap; text-decoration: none; color: #dcedec; }
 .t3-btn:hover { border-color: #5ef2e4; }
-.t3-picker { background: #fff; border-radius: 8px; padding: 2px 6px; color: #2b2b2b; font-size: 14px; }
+.t3-picker { background: #12262f; border: 1px solid #1f4250; border-radius: 8px; padding: 2px 6px; font-size: 14px; }
+.t3-picker [class~="bg-white"] { background-color: transparent; }
+.t3-btn-strong { border-color: #5ef2e4; color: #5ef2e4; font-weight: 700; }
+.t3-select { background: transparent; color: inherit; border: 0; font: inherit; }
+.t3-select option { color: #000; }
 .t3-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .t3-live i { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
 .t3-live[data-live="false"] i { background: #8a96a3; box-shadow: none; }
@@ -56,3 +61,18 @@
 .t3-tag-strong { box-shadow: 0 0 14px rgba(59, 130, 246, 0.7); }
 .t3-dock-note { white-space: nowrap; font-size: 11px; color: #e8b34b; background: rgba(8, 20, 27, 0.85); border: 1px dashed #e8b34b; border-radius: 6px; padding: 2px 8px; }
 .t3-hint { position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%); z-index: 10; font-size: 11.5px; color: #6e9198; white-space: nowrap; pointer-events: none; }
+.t3-card { color: #dcedec; }
+.t3-loading { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px;
+  background: rgba(8, 20, 27, 0.92); border: 1px solid #5ef2e4; color: #dcedec; font-size: 14px; animation: t3-fade 0.4s ease both; }
+.t3-loading i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #1f4250; border-top-color: #5ef2e4; animation: t3-spin 0.8s linear infinite; }
+.t3-banner { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 26px; border-radius: 12px;
+  background: rgba(8, 20, 27, 0.9); border: 1px solid #f59e0b; text-align: center; animation: t3-fade 0.5s ease both; }
+.t3-banner b { font-size: 22px; letter-spacing: 0.04em; color: #fbbf24; }
+.t3-banner span { font-size: 14px; color: #dcedec; }
+@keyframes t3-spin { to { transform: rotate(360deg); } }
+@keyframes t3-fade { from { opacity: 0; } to { opacity: 1; } }
+.t3-ups { position: fixed; inset: 0; z-index: 90; overflow: auto; background: #06141b; }
+.t3-ups-tabs { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 10px; background: #0a1921; border: 1px solid #1c3a46; }
+.t3-ups-tab { padding: 7px 14px; border-radius: 7px; border: 1px solid transparent; background: none; color: #9dbbc0; font-size: 14px; }
+.t3-ups-tab:hover { color: #fff; }
+.t3-ups-tab[aria-selected="true"] { background: #5ef2e4; color: #06141b; font-weight: 700; }

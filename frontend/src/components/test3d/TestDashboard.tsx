@@ -20,12 +20,17 @@ import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
 import { faultStatus } from "@/services/dashboard/vrv";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import { buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
+import { FLOORS, LIVE_FLOOR } from "./Building";
+import { UpsOverlay } from "./UpsOverlay";
 import "./test3d.css";
+import "./test3d-dark.css";
 
 // The 3D view needs the browser's WebGL, so it is not drawn on the server.
 const Scene = dynamic(() => import("./Scene"), { ssr: false });
 
 const REFRESH_MS = 60_000;
+/** How long the camera takes to reach a floor or to go back to the whole building. */
+const MOVE_MS = 2500;
 /** Title and place of the AHU / CSU pop-ups, as on the main dashboard's card. */
 const AHU_POPUP: Record<string, { title: string; place: string }> = {
   "AHU(ST1)": { title: "AHU 1", place: "5th Floor (ST-01)" },
@@ -142,6 +147,27 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
   const [yogaPrefs, setYogaPrefs] = useState<Record<string, YogaOffPrefs>>({});
   const closePopup = useCallback(() => setPopup(null), []);
+  // The open floor (null: the whole building) and whether the camera is still on its way there.
+  const [floor, setFloor] = useState<number | null>(null);
+  const [moving, setMoving] = useState(false);
+  const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (moveTimer.current) clearTimeout(moveTimer.current); }, []);
+  /** Opens a floor, or the whole building with null. One move at a time: a pick during a move is ignored. */
+  const goTo = useCallback(
+    (next: number | null) => {
+      if (moving || next === floor) return;
+      setSelected(null);
+      setSystem("overview");
+      setFloor(next);
+      setMoving(true);
+      moveTimer.current = setTimeout(() => setMoving(false), MOVE_MS);
+    },
+    [moving, floor],
+  );
+  const onFloorLive = floor === LIVE_FLOOR && !moving;
+  // The UPS whose dashboard is open over the 3D page.
+  const [upsOpen, setUpsOpen] = useState<string | null>(null);
+  const closeUps = useCallback(() => setUpsOpen(null), []);
   const shown = useRef(initialData.period);
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
@@ -248,9 +274,9 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
 
   return (
-    <div className="t3" data-testid="t3-page" data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
+    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={select} resetTick={resetTick} />
+        <Scene items={items} selected={selected} system={system} onSelect={select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} />
       </div>
 
       <header className="t3-bar">
@@ -261,23 +287,32 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         </div>
         <label className="t3-btn">
           Floor:{" "}
-          <select data-testid="t3-floor" defaultValue="5" style={{ background: "transparent", color: "inherit", border: 0, font: "inherit" }}>
-            <option value="5" style={{ color: "#000" }}>5th Floor</option>
+          <select data-testid="t3-floor" value={floor ?? 0} disabled={moving} onChange={(e) => goTo(Number(e.target.value) || null)} className="t3-select">
+            <option value={0}>Building Overview</option>
+            {FLOORS.map((n) => (
+              <option key={n} value={n}>Floor {n}</option>
+            ))}
           </select>
         </label>
-        <div className="t3-picker">
-          <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
-        </div>
+        {floor !== null ? (
+          <button type="button" className="t3-btn t3-btn-strong" disabled={moving} onClick={() => goTo(null)} data-testid="t3-overview">⌂ Back to Building Overview</button>
+        ) : null}
+        {floor === LIVE_FLOOR ? (
+          <div className="t3-picker t3-dark">
+            <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
+          </div>
+        ) : null}
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
           {live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
         </span>
-        <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⌂ Reset view</button>
+        <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⟲ Reset view</button>
         {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
         <img src="/dashboard/eternal-logo.png" alt="eternal" className="t3-logo" />
       </header>
       {error ? <p role="status" className="t3-error" data-testid="t3-error">Live refresh failed: {error}. Showing the last values received.</p> : null}
 
+      {onFloorLive ? (
       <aside className="t3-panel t3-left">
         <div className="t3-h"><span>Systems</span></div>
         {SYSTEMS.map((s) => (
@@ -306,8 +341,21 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
           </button>
         ))}
       </aside>
+      ) : (
+      <aside className="t3-panel t3-left" data-testid="t3-floors">
+        <div className="t3-h"><span>Building · 9 floors</span></div>
+        {[...FLOORS].reverse().map((n) => (
+          <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
+            <i className="t3-dot" style={{ background: n === LIVE_FLOOR ? "#22C55E" : "#F59E0B" }} />
+            <span>Floor {n}</span>
+            <small>{n === LIVE_FLOOR ? "Live BMS" : "Under development"}</small>
+          </button>
+        ))}
+        <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>Click a floor on the building, in this list, or in the Floor box at the top.</p>
+      </aside>
+      )}
 
-      {item ? (
+      {item && onFloorLive ? (
         <section className="t3-info" data-testid="t3-info" data-key={item.key}>
           <div className="t3-info-top">
             <h3>{item.name}</h3>
@@ -321,7 +369,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
           </div>
           {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
           {item.kind === "ups" ? (
-            <Link href={`/ups/${item.key.slice(4)}`} prefetch={false} className="t3-open" data-testid="t3-open">Open UPS dashboard</Link>
+            <button type="button" className="t3-open" data-testid="t3-open" onClick={() => setUpsOpen(item.key.slice(4))}>Open UPS dashboard</button>
           ) : (
             <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>
               {item.kind === "yoga" ? "Open OFF history" : "Open details and charts"}
@@ -330,6 +378,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         </section>
       ) : null}
 
+      {onFloorLive ? (
       <aside className="t3-panel t3-right">
         <button type="button" className="t3-card" data-testid="t3-card-energy" onClick={() => { setSystem("energy"); setSelected(null); }}>
           <div className="t3-card-top"><span>Overall Energy Monitoring</span><span>{status}</span></div>
@@ -385,6 +434,10 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         ))}
       </aside>
 
+      ) : null}
+
+      {onFloorLive ? (
+      <>
       <p className="t3-hint">Drag to turn · scroll to zoom · right-drag to move · click a zone or equipment</p>
       <section className="t3-panel t3-bottom" data-testid="t3-bottom">
         {(["hvac", "vrv", "yoga", "ups", "energy"] as const).map((id) => (
@@ -401,9 +454,22 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
           </div>
         ))}
       </section>
+      </>
+      ) : null}
+
+      {floor === null && !moving ? <p className="t3-hint" style={{ bottom: 24 }}>Click a floor to open it · drag to turn the building · scroll to zoom</p> : null}
+      {floor === LIVE_FLOOR && moving ? (
+        <div className="t3-loading" role="status" data-testid="t3-loading"><i />Loading Floor 5 Monitoring...</div>
+      ) : null}
+      {floor !== null && floor !== LIVE_FLOOR ? (
+        <div className="t3-banner" role="status" data-testid="t3-banner">
+          <b>FLOOR {floor} – UNDER DEVELOPMENT</b>
+          <span>Construction and infrastructure development in progress.</span>
+        </div>
+      ) : null}
 
       {/* The same pop-ups as the main dashboard. */}
-      <div style={{ position: "relative", zIndex: 100 }}>
+      <div className="t3-dark" style={{ position: "relative", zIndex: 100 }}>
         {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} live={live} onClose={closePopup} /> : null}
         {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
         {popup?.type === "ahu" && ahuItem ? (
@@ -416,6 +482,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
           <YogaOffHistory key={popup.slug} label={yogaLocation.label} slug={popup.slug} devID={yogaLocation.devID} purifiers={yogaLocation.purifiers} live={live} prefs={yogaPrefs[popup.slug]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [popup.slug]: next }))} onClose={closePopup} />
         ) : null}
       </div>
+      {upsOpen ? <UpsOverlay open={upsOpen} details={ups} live={live} onOpen={setUpsOpen} onClose={closeUps} /> : null}
     </div>
   );
 }

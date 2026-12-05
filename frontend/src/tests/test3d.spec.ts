@@ -36,7 +36,42 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   // 6 zones, 3 rooms, 2 detectors, 6 meters, 7 VRV, 4 UPS, 3 AHU/CSU, 12 purifiers.
   await expect(root).toHaveAttribute("data-items", "43");
   await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
+
+  // First the whole building: nine floors, no monitoring panels, no construction text.
+  await expect(root).toHaveAttribute("data-floor", "overview");
+  await expect(page.locator('[data-testid^="t3-floor-"]')).toHaveCount(9);
+  await expect(page.getByTestId("t3-floor").locator("option")).toHaveCount(10);
+  await expect(page.getByTestId("t3-banner")).toHaveCount(0);
+  await expect(page.getByTestId("t3-card-energy")).toHaveCount(0);
   await page.waitForTimeout(2500);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-building.png` });
+
+  // A floor under development, from the list: its text, and no monitoring panels.
+  await page.getByTestId("t3-floor-3").click();
+  await expect(root).toHaveAttribute("data-floor", "3");
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 3 – UNDER DEVELOPMENT");
+  await expect(page.getByTestId("t3-banner")).toContainText("Construction and infrastructure development in progress.");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 10_000 });
+  await expect(page.getByTestId("t3-card-energy")).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-construction.png` });
+  // Straight to another floor from the box at the top.
+  await page.getByTestId("t3-floor").selectOption("7");
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 7 – UNDER DEVELOPMENT");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 10_000 });
+  // Back to the whole building.
+  await page.getByTestId("t3-overview").click();
+  await expect(root).toHaveAttribute("data-floor", "overview");
+  await expect(page.getByTestId("t3-banner")).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 10_000 });
+
+  // Floor 5: the loading text, then the monitoring view with no construction text.
+  await page.getByTestId("t3-floor-5").click();
+  await expect(page.getByTestId("t3-loading")).toHaveText("Loading Floor 5 Monitoring...");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 10_000 });
+  await expect(page.getByTestId("t3-banner")).toHaveCount(0);
+  await expect(page.getByTestId("t3-loading")).toHaveCount(0);
+  await page.waitForTimeout(2000);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-overview.png` });
 
   // The three cards carry real numbers.
@@ -63,10 +98,32 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   await page.waitForTimeout(1500);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-vrv.png` });
 
-  // A UPS from the bottom panel: its card links to that UPS's own dashboard.
+  // A UPS from the bottom panel: its dashboard opens inside the 3D page, one tab for each UPS.
   await page.getByTestId("t3-chip-ups:ups-1").click();
   await expect(page.getByTestId("t3-info")).toContainText("ZMGBMS_Z1");
-  await expect(page.getByTestId("t3-open")).toHaveAttribute("href", "/ups/ups-1");
+  await page.getByTestId("t3-open").click();
+  await expect(page.getByTestId("t3-ups").getByTestId("ups-page")).toHaveAttribute("data-device", "ZMGBMS_Z1", { timeout: 30_000 });
+  await expect(page.locator('[data-testid^="ups-chart-"][data-loading="false"]')).toHaveCount(3, { timeout: 60_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-ups.png` });
+  await page.getByTestId("t3-ups-tab-ups-4").click();
+  await expect(page.getByTestId("t3-ups").getByTestId("ups-page")).toHaveAttribute("data-device", "ZMGBMS_Z4", { timeout: 30_000 });
+  await page.getByTestId("t3-ups-close").click();
+  await expect(page.getByTestId("t3-ups")).toHaveCount(0);
+
+  // The CSU: the main dashboard's pop-up, in the 3D page's colours.
+  await page.getByTestId("t3-chip-ahu:2").click();
+  await page.getByTestId("t3-open").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.waitForTimeout(4000);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-csu.png` });
+  await page.keyboard.press("Escape");
+  await page.getByTestId("t3-chip-ahu:0").click();
+  await page.getByTestId("t3-open").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.waitForTimeout(4000);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-ahu.png` });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // An energy meter: the main dashboard's energy pop-up.
   await page.getByTestId("t3-card-energy").click();
@@ -82,6 +139,7 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   await page.getByTestId("t3-reset").click();
   await expect(root).toHaveAttribute("data-selected", "");
   await expect(root).toHaveAttribute("data-system", "overview");
+  await expect(root).toHaveAttribute("data-floor", "5");
   await page.getByTestId("t3-back").click();
   await expect(page.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 });
   expect(errors, errors.join("\n")).toEqual([]);

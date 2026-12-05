@@ -2,34 +2,18 @@
 
 import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import {
-  DOCK,
-  FLOOR,
-  AHU_ROOMS,
-  ROOM_HEIGHT,
-  SELECTED_COLOR,
-  TONE_COLOR,
-  WALKS,
-  ZONES,
-  type Item,
-  type SystemId,
-  type Vec2,
-} from "./model";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR } from "./Building";
+import { Figure } from "./figures";
+import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, ZONES, type Item, type SystemId, type Vec2 } from "./model";
+import { noRaycast, Tag, TagLayer } from "./tags";
 
+/** Camera for one open floor (added to the floor's height), and for the whole building. */
 const HOME_POSITION = new THREE.Vector3(1, 29, 32);
 const HOME_TARGET = new THREE.Vector3(1, 0, 2.4);
-/** Meshes that must never take a click (glass, people, decoration). */
-const noRaycast = () => null;
+const OVERVIEW_POSITION = new THREE.Vector3(-34, 16, 70);
+const OVERVIEW_TARGET = new THREE.Vector3(2, 1.5, 0);
 
 /** The plan drawing of the main dashboard as a texture, drawn large so it stays sharp when zoomed. */
 function usePlanTexture() {
@@ -45,9 +29,20 @@ function usePlanTexture() {
       canvas.height = 1004;
       const g = canvas.getContext("2d");
       if (!g) return;
-      g.fillStyle = "#EDF1F4";
+      g.fillStyle = "#FFFFFF";
       g.fillRect(0, 0, canvas.width, canvas.height);
       g.drawImage(img, 0, 0, canvas.width, canvas.height);
+      // Blueprint colours for the dark page: the drawing's dark lines become light cyan on deep teal.
+      const picture = g.getImageData(0, 0, canvas.width, canvas.height);
+      const px = picture.data;
+      for (let i = 0; i < px.length; i += 4) {
+        const ink = 1 - (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) / 255;
+        const k = Math.min(1, ink * 1.25);
+        px[i] = 13 + (150 - 13) * k;
+        px[i + 1] = 40 + (236 - 40) * k;
+        px[i + 2] = 52 + (228 - 52) * k;
+      }
+      g.putImageData(picture, 0, 0);
       made = new THREE.CanvasTexture(canvas);
       made.colorSpace = THREE.SRGBColorSpace;
       made.anisotropy = 8;
@@ -76,7 +71,7 @@ function FloorSlab() {
         {texture ? (
           <meshBasicMaterial key="plan" map={texture} toneMapped={false} />
         ) : (
-          <meshBasicMaterial key="plain" color="#DDE4E9" />
+          <meshBasicMaterial key="plain" color="#0D2834" />
         )}
       </mesh>
       {/* Low outer wall of the floor. */}
@@ -94,45 +89,6 @@ function FloorSlab() {
         </mesh>
       ))}
     </group>
-  );
-}
-
-/** The layer the text tags are put in: a div over the canvas that this page owns. */
-const TagLayer = createContext<RefObject<HTMLElement> | undefined>(undefined);
-
-/** A small text tag standing over a thing in the scene. */
-function Tag({
-  y,
-  title,
-  lines,
-  color,
-  strong,
-}: {
-  y: number;
-  title: string;
-  lines?: string[];
-  color: string;
-  strong?: boolean;
-}) {
-  const layer = useContext(TagLayer);
-  return (
-    <Html
-      position={[0, y, 0]}
-      center
-      zIndexRange={[5, 0]}
-      style={{ pointerEvents: "none" }}
-      portal={layer}
-    >
-      <div
-        className={`t3-tag${strong ? " t3-tag-strong" : ""}`}
-        style={{ borderColor: color }}
-      >
-        <b style={{ color }}>{title}</b>
-        {lines?.filter(Boolean).map((line) => (
-          <span key={line}>{line}</span>
-        ))}
-      </div>
-    </Html>
   );
 }
 
@@ -518,141 +474,46 @@ function Dock({ count }: { count: number }) {
   );
 }
 
-const SHIRTS = [
-  "#3B82F6",
-  "#F59E0B",
-  "#10B981",
-  "#EC4899",
-  "#8B5CF6",
-  "#EF4444",
-  "#14B8A6",
-  "#F97316",
-];
+const SHIRTS = ["#3B82F6", "#F59E0B", "#10B981", "#EC4899", "#8B5CF6", "#EF4444", "#14B8A6", "#F97316", "#E2E8F0", "#0EA5E9"];
 
-/** A walking figure. Decoration only: it reads no sensor and takes no click. */
-function Limb({
-  x,
-  top,
-  length,
-  color,
-}: {
-  x: number;
-  top: number;
-  length: number;
-  color: string;
-}) {
-  // The limb hangs from its top end, so it swings from the hip or the shoulder.
-  return (
-    <group position={[x, top, 0]}>
-      <mesh position-y={-length / 2} raycast={noRaycast}>
-        <boxGeometry args={[0.07, length, 0.07]} />
-        <meshStandardMaterial color={color} />
-      </mesh>
-    </group>
-  );
-}
-
-function Person({
-  path,
-  speed,
-  offset,
-  shirt,
-}: {
-  path: Vec2[];
-  speed: number;
-  offset: number;
-  shirt: string;
-}) {
-  const group = useRef<THREE.Group>(null);
-  const lengths = useMemo(
-    () =>
-      path
-        .slice(1)
-        .map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1])),
-    [path],
-  );
-  const total = useMemo(() => lengths.reduce((a, b) => a + b, 0), [lengths]);
-  useFrame(({ clock }) => {
-    const g = group.current;
-    if (!g || !total) return;
-    const t = clock.elapsedTime;
-    // There and back along the path.
-    const lap = (t * speed + offset) % (2 * total);
-    const back = lap > total;
-    let d = back ? 2 * total - lap : lap;
-    let i = 0;
-    while (i < lengths.length - 1 && d > lengths[i]) d -= lengths[i++];
-    const [a, b] = [path[i], path[i + 1]];
-    const k = lengths[i] ? d / lengths[i] : 0;
-    g.position.set(
-      a[0] + (b[0] - a[0]) * k,
-      Math.abs(Math.sin(t * 7 + offset)) * 0.015,
-      a[1] + (b[1] - a[1]) * k,
-    );
-    g.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]) + (back ? Math.PI : 0);
-    // Children 2 to 5 are the two legs and the two arms.
-    const swing = Math.sin(t * 7 + offset) * 0.55;
-    [swing, -swing, -swing * 0.8, swing * 0.8].forEach((angle, n) => {
-      const part = g.children[n + 2];
-      if (part) part.rotation.x = angle;
-    });
-  });
-  return (
-    <group ref={group} scale={0.62}>
-      <mesh position-y={0.68} raycast={noRaycast}>
-        <capsuleGeometry args={[0.12, 0.3, 4, 10]} />
-        <meshStandardMaterial color={shirt} />
-      </mesh>
-      <mesh position-y={1.05} raycast={noRaycast}>
-        <sphereGeometry args={[0.1, 14, 14]} />
-        <meshStandardMaterial color="#E8BE9C" />
-      </mesh>
-      <Limb x={-0.07} top={0.48} length={0.48} color="#2B3640" />
-      <Limb x={0.07} top={0.48} length={0.48} color="#2B3640" />
-      <Limb x={-0.18} top={0.84} length={0.36} color={shirt} />
-      <Limb x={0.18} top={0.84} length={0.36} color={shirt} />
-    </group>
-  );
-}
-
-/** Turn, zoom and pan with the mouse; moves smoothly to a selected thing or back to the whole floor. */
-function Rig({ focus, resetTick }: { focus: Vec2 | null; resetTick: number }) {
+/**
+ * Turn, zoom and pan with the mouse. Moves smoothly (2 to 3 seconds) to the whole building, to an
+ * open floor, or to a selected thing on the floor.
+ */
+function Rig({ focus, resetTick, floor }: { focus: Vec2 | null; resetTick: number; floor: number | null }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the controls object of drei
   const controls = useRef<any>(null);
-  const goal = useRef<{
-    position: THREE.Vector3;
-    target: THREE.Vector3;
-  } | null>(null);
+  const goal = useRef<{ position: THREE.Vector3; target: THREE.Vector3; speed: number } | null>(null);
   const fx = focus?.[0];
   const fz = focus?.[1];
   useEffect(() => {
-    goal.current =
-      fx === undefined || fz === undefined
-        ? { position: HOME_POSITION.clone(), target: HOME_TARGET.clone() }
-        : {
-            position: new THREE.Vector3(fx, 7.5, fz + 8.5),
-            target: new THREE.Vector3(fx, 0.3, fz),
-          };
-  }, [fx, fz, resetTick]);
+    if (floor === null) goal.current = { position: OVERVIEW_POSITION.clone(), target: OVERVIEW_TARGET.clone(), speed: 1.7 };
+    else {
+      const up = new THREE.Vector3(0, floorY(floor), 0);
+      goal.current =
+        fx === undefined || fz === undefined
+          ? { position: HOME_POSITION.clone().add(up), target: HOME_TARGET.clone().add(up), speed: 1.7 }
+          : { position: new THREE.Vector3(fx, 9, fz + 10.5).add(up), target: new THREE.Vector3(fx, 0.3, fz).add(up), speed: 4 };
+    }
+  }, [fx, fz, resetTick, floor]);
   useFrame((state, dt) => {
     const g = goal.current;
     const c = controls.current;
     if (!g || !c) return;
-    const k = 1 - Math.exp(-dt * 4);
+    const k = 1 - Math.exp(-dt * g.speed);
     state.camera.position.lerp(g.position, k);
     c.target.lerp(g.target, k);
     c.update();
-    if (state.camera.position.distanceTo(g.position) < 0.03)
-      goal.current = null;
+    if (state.camera.position.distanceTo(g.position) < 0.03) goal.current = null;
   });
   return (
     <OrbitControls
       ref={controls}
       makeDefault
       enableDamping
-      maxPolarAngle={Math.PI / 2.15}
+      maxPolarAngle={Math.PI / 2.05}
       minDistance={3}
-      maxDistance={60}
+      maxDistance={150}
       // The user's own move ends an automatic one.
       onStart={() => {
         goal.current = null;
@@ -667,100 +528,64 @@ export interface SceneProps {
   system: SystemId;
   onSelect: (key: string | null) => void;
   resetTick: number;
+  /** The open floor; null shows the whole building. */
+  floor: number | null;
+  /** True once the move to the open floor has ended: its labels and clicks are on. */
+  ready: boolean;
+  onFloor: (n: number) => void;
 }
 
-/** The 3D floor: zones, rooms, equipment and walking people. */
-export default function Scene({
-  items,
-  selected,
-  system,
-  onSelect,
-  resetTick,
-}: SceneProps) {
-  const focus = items.find((i) => i.key === selected)?.at ?? null;
+/** The monitored floor: zones, rooms, equipment and walking people. */
+function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "ready">) {
   const focused = items.filter((i) => i.system === system);
   // Labels of a whole system are shown only while they stay few; else only the selected thing's.
-  const showSystemLabels = system !== "overview" && focused.length <= 9;
-  const zoneLabels = system === "overview" || system === "zones";
+  const showSystemLabels = ready && system !== "overview" && focused.length <= 9;
+  const zoneLabels = ready && (system === "overview" || system === "zones");
   const unplaced = items.filter((i) => !i.placed).length;
   const select = (key: string) => onSelect(key);
+  return (
+    <group position-y={floorY(LIVE_FLOOR)}>
+      <FloorSlab />
+      <Dock count={unplaced} />
+      {AHU_ROOMS.map((r) => (
+        <group key={r.key} position={[r.at[0], 0, r.at[1]]}>
+          <Glass size={r.size} color="#5EF2E4" />
+        </group>
+      ))}
+      {items.map((item) => {
+        const isSelected = item.key === selected;
+        if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={zoneLabels && !selected} />;
+        if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={ready && system === "zones" && !selected} />;
+        return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
+      })}
+      {/* Two people on every corridor, each keeping to one side. */}
+      {WALKS.flatMap((path, i) =>
+        [0, 1].map((k) => (
+          <Figure key={`${i}-${k}`} path={path} speed={0.5 + ((i + k) % 3) * 0.13} offset={i * 2.3 + k * 5.1} side={k ? 0.14 : -0.14} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} />
+        )),
+      )}
+    </group>
+  );
+}
+
+/** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
+export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor }: SceneProps) {
+  const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
   return (
     <>
-      <Canvas
-        camera={{
-          position: HOME_POSITION.toArray(),
-          fov: 38,
-          near: 0.1,
-          far: 200,
-        }}
-        dpr={[1, 1.75]}
-        gl={{ antialias: true, alpha: true }}
-        onPointerMissed={() => onSelect(null)}
-      >
+      <Canvas camera={{ position: OVERVIEW_POSITION.toArray(), fov: 38, near: 0.1, far: 400 }} dpr={[1, 1.75]} gl={{ antialias: true, alpha: true }} onPointerMissed={() => onSelect(null)}>
         <TagLayer.Provider value={layer as RefObject<HTMLElement>}>
           <ambientLight intensity={1.5} />
-          <directionalLight position={[8, 16, 10]} intensity={1.6} />
-          <directionalLight
-            position={[-10, 8, -6]}
-            intensity={0.5}
-            color="#8FE9E0"
-          />
-          <gridHelper
-            args={[120, 60, "#1D4A58", "#12313C"]}
-            position-y={-0.52}
-            raycast={noRaycast}
-          />
-          <FloorSlab />
-          <Dock count={unplaced} />
-      {AHU_ROOMS.map((r) => (
-        <group key={r.key} position={[r.at[0], 0, r.at[1]]}>
-          <Glass size={r.size} color="#2A8C8C" />
-        </group>
-      ))}
-          {items.map((item) => {
-            const isSelected = item.key === selected;
-            if (item.shape === "zone")
-              return (
-                <Zone
-                  key={item.key}
-                  item={item}
-                  selected={isSelected}
-                  onSelect={select}
-                  dim={!zoneLabels && !isSelected}
-                  label={zoneLabels && !selected}
-                />
-              );
-            if (item.shape === "room")
-              return (
-                <Room
-                  key={item.key}
-                  item={item}
-                  selected={isSelected}
-                  onSelect={select}
-                  label={system === "zones" && !selected}
-                />
-              );
-            return (
-              <Equipment
-                key={item.key}
-                item={item}
-                selected={isSelected}
-                onSelect={select}
-                label={showSystemLabels && item.system === system && !selected}
-              />
-            );
-          })}
-          {WALKS.map((path, i) => (
-            <Person
-              key={i}
-              path={path}
-              speed={0.55 + (i % 3) * 0.12}
-              offset={i * 2.3}
-              shirt={SHIRTS[i % SHIRTS.length]}
-            />
+          <directionalLight position={[8, 30, 14]} intensity={1.6} />
+          <directionalLight position={[-14, 10, -8]} intensity={0.5} color="#8FE9E0" />
+          <gridHelper args={[200, 100, "#1D4A58", "#12313C"]} position-y={floorY(floor ?? 1) - 0.56} raycast={noRaycast} />
+          {FLOORS.map((n) => (
+            <FloorShell key={n} n={n} open={floor} onOpen={onFloor} />
           ))}
-          <Rig focus={focus} resetTick={resetTick} />
+          {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}
+          {floor !== null && floor !== LIVE_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
+          <Rig focus={focus} resetTick={resetTick} floor={floor} />
         </TagLayer.Provider>
       </Canvas>
       <div ref={layer} className="t3-labels" />
