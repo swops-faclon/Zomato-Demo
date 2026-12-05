@@ -652,3 +652,8 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - `Floor5Life.tsx`: desks with screens and keyboards, meeting tables with a display and sometimes a presenter, cafeteria tables with plates and cups, and people who type, read, talk, listen, eat and drink, each on a different rhythm. About two thirds of the chairs are taken.
 - The plan also has meeting rooms inside Zones A to D; meetings are shown there too. The open tables of Zone E hold team meetings (laptops, no desktop screens), as the user asked for Zone E.
 - Decoration only: no API call, no sensor, no click. Zones, rooms, equipment, colours, camera and all monitoring are unchanged. The corridor walkers are now drawn at the same size as the seated people (smaller than before), to fit the furniture of the plan.
+
+### 3D test page: humidity on the zone tags (2026-12-05)
+
+- Asked for by the user: each zone's tag on Floor 5 shows its humidity under its temperature (for example "22.7 °C" and "65.5 % RH").
+- No new API call or mapping: the value is the zone's existing `humidity` reading of the dashboard data (`callouts.<zone>.humidity`), the same one the zone's info card and the main dashboard already show. A zone with no humidity reading shows the temperature only.

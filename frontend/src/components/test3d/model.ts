@@ -104,6 +104,8 @@ export interface Item {
   state: string;
   /** One value beside the name in lists; empty when there is none. */
   value: string;
+  /** Humidity of a zone, shown on its tag under the temperature; absent when there is no reading. */
+  humidity?: string;
   /** World place [x, z]; on the plan when known, else on the strip in front of the floor. */
   at: Vec2;
   /** True when the place on the plan is known. */
@@ -149,7 +151,7 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
   const unknown = { tone: "none" as const, state: "" };
   for (const z of ZONES) {
     const c = data.callouts[z.id];
-    items.push({ key: `zone:${z.id}`, kind: "zone", system: "zones", name: z.label, tone: "none", state: "", value: num(c?.temperature?.value, "°C"), at: z.centre, placed: true, shape: "zone", color: z.color });
+    items.push({ key: `zone:${z.id}`, kind: "zone", system: "zones", name: z.label, tone: "none", state: "", value: num(c?.temperature?.value, "°C"), humidity: c?.humidity ? num(c.humidity.value, c.humidity.unit || "%") : undefined, at: z.centre, placed: true, shape: "zone", color: z.color });
   }
   for (const r of ROOMS) {
     const c = data.callouts[r.id];

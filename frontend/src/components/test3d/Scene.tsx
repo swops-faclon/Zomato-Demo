@@ -190,7 +190,7 @@ function Zone({
           <Tag
             y={selected ? 1.5 : 1.0}
             title={zone.label}
-            lines={[item.value]}
+            lines={[item.value, item.humidity ? `${item.humidity} RH` : ""]}
             color={zone.color}
             strong={selected}
           />
