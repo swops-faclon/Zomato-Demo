@@ -9,9 +9,10 @@ import { noRaycast } from "./tags";
 /**
  * What a figure does. "walk" follows a path there and back; "carry" does the same with a box in
  * the arms; "inspect" walks slowly with a tablet; the others stay at one place: "stand" waits,
- * "talk" speaks with the hands, "tablet" works on a tablet, and the rest are site work.
+ * "talk" speaks with the hands, "tablet" works on a tablet, "sit" waits on a seat, "type" works
+ * seated at a keyboard, and the rest are site work.
  */
-export type Activity = "walk" | "carry" | "inspect" | "stand" | "talk" | "tablet" | "hammer" | "reach" | "kneel" | "pull" | "drill";
+export type Activity = "walk" | "carry" | "inspect" | "stand" | "talk" | "tablet" | "sit" | "type" | "hammer" | "reach" | "kneel" | "pull" | "drill";
 
 export interface FigureProps {
   activity?: Activity;
@@ -34,6 +35,8 @@ export interface FigureProps {
   skin?: string;
   /** Safety helmet and reflective jacket colours: a construction worker. Absent: an office person. */
   ppe?: { helmet: string; vest: string };
+  /** Colour of a peaked cap: a security guard. */
+  cap?: string;
   scale?: number;
 }
 
@@ -59,7 +62,7 @@ function Limb({ x, top, length, color, end }: { x: number; top: number; length: 
 }
 
 /** A person. Decoration only: it reads no sensor and takes no click. */
-export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0.6, offset = 0, side = 0, shirt, trousers = TROUSERS, hair, skin = SKIN, ppe, scale = 0.62 }: FigureProps) {
+export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0.6, offset = 0, side = 0, shirt, trousers = TROUSERS, hair, skin = SKIN, ppe, cap, scale = 0.62 }: FigureProps) {
   const group = useRef<THREE.Group>(null);
   const lengths = useMemo(() => (path ? path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1])) : []), [path]);
   const total = useMemo(() => lengths.reduce((a, b) => a + b, 0), [lengths]);
@@ -112,6 +115,12 @@ export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0
       // Speaking: one hand moves with the words, and the body turns a little to the listener.
       pose(0, 0, -0.2 + Math.sin(w * 1.3) * 0.1, -0.95 + Math.sin(w * 3.1) * 0.35 * Math.max(0, Math.sin(w * 0.6)));
       g.rotation.y = face + Math.sin(w * 0.7) * 0.12;
+    } else if (activity === "sit" || activity === "type") {
+      // Seated: the hips come down to the seat and the legs go forward. Typing hands move in short bursts.
+      const hands = activity === "type" ? -1.15 + Math.sin(w * 11) * 0.05 * Math.max(0, Math.sin(w * 0.7)) : -0.45 + Math.sin(w * 0.6) * 0.04;
+      pose(-1.25, -1.25, hands, activity === "type" ? -1.15 + Math.cos(w * 12) * 0.05 * Math.max(0, Math.sin(w * 0.7)) : hands);
+      g.position.y = y - 0.14 * scale;
+      g.rotation.y = face + Math.sin(w * 0.3) * (activity === "type" ? 0.05 : 0.18);
     } else if (activity === "tablet") pose(0, 0, -1.0, -0.85 + Math.sin(w * 5) * 0.12 * Math.max(0, Math.sin(w * 0.9)));
     else if (activity === "hammer") pose(0, 0, -0.5, -1.7 + Math.max(0, Math.sin(w * 9)) * 0.9);
     else if (activity === "drill") pose(0.15, -0.15, -1.45 + Math.sin(w * 30) * 0.02, -1.45 + Math.sin(w * 30) * 0.02);
@@ -168,6 +177,18 @@ export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0
               <meshBasicMaterial color="#F4F7C5" toneMapped={false} />
             </mesh>
           ))}
+        </>
+      ) : null}
+      {cap ? (
+        <>
+          <mesh position-y={1.1} raycast={noRaycast}>
+            <cylinderGeometry args={[0.105, 0.11, 0.07, 14]} />
+            <meshStandardMaterial color={cap} />
+          </mesh>
+          <mesh position={[0, 1.075, 0.1]} raycast={noRaycast}>
+            <boxGeometry args={[0.16, 0.015, 0.1]} />
+            <meshStandardMaterial color={cap} />
+          </mesh>
         </>
       ) : null}
       {activity === "carry" ? (

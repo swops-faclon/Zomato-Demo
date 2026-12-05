@@ -4,6 +4,7 @@ import { endExpiredSession } from "@/auth/dal";
 import { getSession } from "@/auth/session";
 import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
+import { isSecurityModeOn } from "@/security/mode";
 import { getDashboardData } from "@/services/dashboard/data";
 import type { DashboardData } from "@/services/dashboard/types";
 import { IOsenseError } from "@/services/iosense";
@@ -13,8 +14,10 @@ async function TestLoader() {
   const session = await getSession();
   // Live values: always read at request time.
   await connection();
+  // Security Mode ON: only the building overview is shown, so no reading is asked for at all.
+  const security = isSecurityModeOn();
   let live: DashboardData | null = null;
-  if (session) {
+  if (session && !security) {
     try {
       live = await getDashboardData(session.token);
     } catch (e) {
@@ -22,7 +25,8 @@ async function TestLoader() {
       console.error("[test3d] could not load live data:", (e as Error)?.message);
     }
   }
-  return <TestDashboard initialData={live ?? (await getDashboardData(null))} live={!!live} />;
+  // The key starts the page afresh when the setting changes, so nothing of a floor stays on screen.
+  return <TestDashboard key={security ? "secured" : "open"} initialData={live ?? (await getDashboardData(null))} live={!!live} security={security} />;
 }
 
 /** /test: the 3D floor of the BMS, apart from the main dashboard. New layout work is done here. */

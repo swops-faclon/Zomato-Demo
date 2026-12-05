@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
 
 // Kept in sync with SESSION_COOKIE in auth/config.ts (that module is server-only).
 /**
@@ -22,10 +23,27 @@ const SESSION_COOKIE = "iosense_session";
  * 2. The home page is only the layout image and needs no session.
  * 3. Optimistic guard for every other page: no session cookie → /login. The real
  *    check happens next to the data (auth/dal.ts and each IOsense call).
+ *
+ * Security Mode (security/mode.ts), checked first on every request:
+ * - ON: every data API answers 403 and every monitoring page goes to the building overview
+ *   (/test), so no floor reading leaves the server, whatever the browser asks for. Sign-in
+ *   (/api/auth, /login) keeps working, and signing in does not open the floors.
+ * - OFF: nothing below changes.
  */
 export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const hasSession = request.cookies.has(SESSION_COOKIE);
+  const secured = isSecurityModeOn();
+
+  if (pathname.startsWith("/api/")) {
+    if (secured && !pathname.startsWith("/api/auth/") && pathname !== "/api/security-mode") {
+      return NextResponse.json(
+        { success: false, error: RESTRICTED_MESSAGE, restricted: true },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.next();
+  }
 
   const ssoToken = searchParams.get("token");
   if (ssoToken) {
@@ -41,10 +59,16 @@ export function proxy(request: NextRequest) {
 
   if (pathname === "/login") {
     // Keep the page reachable when it carries an error (e.g. expired session).
-    if (hasSession && !searchParams.has("error")) {
+    // With Security Mode ON the Login button opens this page, signed in or not.
+    if (hasSession && !searchParams.has("error") && !secured) {
       return redirectTo(request, "/");
     }
     return NextResponse.next();
+  }
+
+  // Security Mode ON: the building overview is the only page; every other one leads to it.
+  if (secured && pathname !== "/test") {
+    return redirectTo(request, "/test");
   }
 
   if (pathname === "/") {
@@ -59,6 +83,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Pages only: skip API routes, Next internals and static files.
-  matcher: ["/((?!api/|_next/|favicon.ico|.*\\.[a-zA-Z0-9]+$).*)"],
+  // Pages and API routes: skip Next internals and static files.
+  // Every API path is named on its own, so one with a dot in it is checked too.
+  matcher: ["/api/:path*", "/((?!_next/|favicon.ico|.*\\.[a-zA-Z0-9]+$).*)"],
 };

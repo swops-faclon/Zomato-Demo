@@ -110,3 +110,21 @@
 @media (prefers-reduced-motion: reduce) {
   .t3-refresh svg, .t3-panel, .t3-info, .t3-card, .t3-eq, .t3-li, .t3-tag, .t3-dark [role="dialog"], .t3-dark [data-testid^="zone-series-"], .t3-dark svg[viewBox="0 0 140 76"] path[stroke-dasharray] { animation: none; transition: none; }
 }
+
+/* Security Mode: a display of the server's setting (it takes no click), the Login button and the notice. */
+.t3-sec { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; padding: 5px 10px; border: 1px solid #1f4250; border-radius: 8px; background: #0f222b; cursor: default; user-select: none; }
+.t3-sec > b { font-size: 11px; letter-spacing: 0.08em; color: #8fb1b6; }
+.t3-sec > i { position: relative; width: 30px; height: 16px; border-radius: 8px; background: #33434d; flex: none; }
+.t3-sec > i > i { position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #a9b6c0; }
+.t3-sec > span { font-size: 12px; color: #a9b6c0; }
+.t3-sec[data-state="on"] { border-color: #22c55e; }
+.t3-sec[data-state="on"] > i { background: #15803d; }
+.t3-sec[data-state="on"] > i > i { left: 16px; background: #fff; }
+.t3-sec[data-state="on"] > span { color: #86efac; font-weight: 700; }
+.t3-login-off { position: relative; display: inline-flex; cursor: not-allowed; border-radius: 8px; }
+.t3-login-off > button { pointer-events: none; }
+.t3-login-off > [role="tooltip"] { display: none; position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; white-space: nowrap; background: #0a1921; border: 1px solid #5ef2e4; color: #dcedec; border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.t3-login-off:hover > [role="tooltip"], .t3-login-off:focus-visible > [role="tooltip"] { display: block; }
+.t3-restricted { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 45; max-width: calc(100% - 40px); text-align: center; background: #3a2a0c; border: 1px solid #f59e0b; color: #fde68a; border-radius: 10px; padding: 10px 18px; font-size: 15px; font-weight: 600; animation: t3-fade 0.25s ease both; }
+.t3-banner-reception { border-color: #38bdf8; }
+.t3-banner-reception b { color: #7dd3fc; }

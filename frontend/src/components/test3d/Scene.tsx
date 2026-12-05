@@ -8,7 +8,8 @@ import { Campus } from "./Campus";
 import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { Sky } from "./CampusLife";
 import { OfficePeople } from "./OfficePeople";
-import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR } from "./Building";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { ReceptionFloor } from "./Reception";
 import { Figure } from "./figures";
 import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, ZONES, type Item, type SystemId, type Vec2 } from "./model";
 import { noRaycast, Tag, TagLayer } from "./tags";
@@ -537,6 +538,8 @@ export interface SceneProps {
   /** True once the move to the open floor has ended: its labels and clicks are on. */
   ready: boolean;
   onFloor: (n: number) => void;
+  /** Security Mode ON: the floors are marked as restricted (the page refuses to open them). */
+  locked?: boolean;
 }
 
 /** The monitored floor: zones, rooms, equipment and walking people. */
@@ -575,7 +578,7 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked }: SceneProps) {
   const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
   return (
@@ -587,7 +590,7 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           <directionalLight position={[-14, 10, -8]} intensity={0.5} color="#8FE9E0" />
           <gridHelper args={[200, 100, "#1D4A58", "#12313C"]} position-y={floorY(floor ?? 1) - 0.56} raycast={noRaycast} />
           {FLOORS.map((n) => (
-            <FloorShell key={n} n={n} open={floor} onOpen={onFloor} />
+            <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked} />
           ))}
           {/* Whole building: the grounds round it. */}
           <Sky show={floor === null} />
@@ -595,7 +598,8 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
           {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}
-          {floor !== null && floor !== LIVE_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
+          {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
+          {floor !== null && floor !== LIVE_FLOOR && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} />
         </TagLayer.Provider>
       </Canvas>

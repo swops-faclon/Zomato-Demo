@@ -665,3 +665,19 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Refresh button (`t3-refresh`, tooltip "Refresh Dashboard"), beside the time picker: reads the dashboard data and the four UPS again, and tells the open pop-up or UPS dashboard to read its own data again (`src/components/dashboard/refresh.ts`, a window event the pop-ups listen for). The icon turns while a read is on its way, a press during a read starts nothing new, and a tick shows for 2 s when the read succeeded. Floor, selection, time range and page stay as they are.
 - Animations (CSS in `test3d.css`, this page only): panels, cards, rows and tags fade or rise in when first shown; chart lines are drawn left to right when first shown; UPS gauge arcs sweep to their reading and then glide to each new one; the three headline values count up and then glide (`useTween.ts`). A new reading does not replay an entrance animation. With "reduce motion" set on the device, none of this moves.
 - Missing readings are still shown as "--" / "N/A", never as 0; a failed read keeps the last values and shows the existing "Live refresh failed" note.
+
+### 3D test page: Floor 1 reception and Security Mode (2026-12-05)
+
+- Asked for by the user. No new IOsense API call, functionID or datapoint mapping.
+- Floor 1 (`frontend/src/components/test3d/Reception.tsx`): reception desk with two computers and two seated receptionists, two visitor waiting areas (sofas, couches, centre tables, visitor chairs, plants, pictures), a security desk with a computer and a four-view monitoring screen, a seated security officer, a guard by the main entrance, and visitors walking in. Same slab size and column grid as the other floors; entrance at the front centre, where the campus canopy is. Decoration only: it reads no data and takes no click. There is no drawing of Floor 1, so the arrangement is a general reception, not a survey.
+- Security Mode is one server setting: `frontend/config/security-mode.json` (`{ "enabled": true | false }`, OFF as delivered). It is read on every request (`frontend/src/security/mode.ts`), so a change needs no build and no restart, and it stays as set across refreshes and restarts. No file: OFF. Unreadable file: ON.
+- To change it: edit that file on the server. There is no API that writes it (`/api/security-mode` is read-only: GET only), and the SECURITY switch in the header of `/test` is a display only.
+- OFF: everything as before. The Login button is disabled, with the hover text "Please contact admin to enable the Security Mode."
+- ON, enforced in `frontend/src/proxy.ts` before any page or API code runs:
+  - every API except `/api/auth/*` and `/api/security-mode` answers 403 `{ success: false, error: "Floor monitoring access is currently restricted. Please contact the administrator.", restricted: true }`, signed in or not, so no IOsense reading leaves the server;
+  - every page except `/test` and `/login` redirects to `/test` (main dashboard and UPS pages included);
+  - `/test` asks IOsense for nothing and shows the building overview only; a click on a floor (building, list or Floor box) shows the message above; "Live data: Not accessible"; the refresh button re-reads the overview only;
+  - the Login button is enabled and opens the existing `/login` page. Signing in does not open the floors.
+- An open page notices a change within about 15 s (`frontend/src/security/SecurityWatch.tsx`, in the root layout) and loads itself again.
+- Sign-in is unchanged: `/test` still needs a session in both states.
+- Tests: `frontend/src/tests/security.spec.ts` (both states; they use their own setting file through `SECURITY_MODE_FILE`, never the real one).

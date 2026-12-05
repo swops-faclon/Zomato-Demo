@@ -11,6 +11,8 @@ import { noRaycast, Tag } from "./tags";
 export const FLOOR_GAP = 3;
 export const FLOORS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 export const LIVE_FLOOR = 5;
+/** The ground floor: reception, visitor lounge and security desk (Reception.tsx). */
+export const RECEPTION_FLOOR = 1;
 export const floorY = (n: number) => (n - LIVE_FLOOR) * FLOOR_GAP;
 
 const W = FLOOR.width + 0.5;
@@ -21,7 +23,7 @@ const SHELL_HEIGHT = FLOOR_GAP - 0.5;
  * One floor of the building overview: a glass storey on its slab. It is drawn while the whole
  * building is shown and fades away when a floor is opened. A click opens the floor.
  */
-export function FloorShell({ n, open, onOpen }: { n: number; open: number | null; onOpen: (n: number) => void }) {
+export function FloorShell({ n, open, onOpen, locked }: { n: number; open: number | null; onOpen: (n: number) => void; locked?: boolean }) {
   const group = useRef<THREE.Group>(null);
   const shown = useRef(1);
   const [hover, setHover] = useState(false);
@@ -89,7 +91,7 @@ export function FloorShell({ n, open, onOpen }: { n: number; open: number | null
       </lineSegments>
       {overview ? (
         <group position={[-W / 2 - 2.6, SHELL_HEIGHT / 2, D / 2]}>
-          <Tag y={0} title={`Floor ${n}`} lines={[live ? "Live BMS monitoring" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
+          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
         </group>
       ) : null}
     </group>

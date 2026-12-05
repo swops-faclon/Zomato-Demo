@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AhuDetail } from "@/components/dashboard/AhuDetail";
 import { consumptionChange } from "@/components/dashboard/ConsumptionCard";
@@ -14,6 +15,7 @@ import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/components/dashboard/YogaOffHistory";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { fetchUpsDetail } from "@/components/ups/shared";
+import { LOGIN_DISABLED_MESSAGE, RESTRICTED_MESSAGE } from "@/security/message";
 import { UPS_UNITS } from "@/services/dashboard/config";
 import { CSU_MODE_TEXT } from "@/services/dashboard/csu";
 import { DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
@@ -22,7 +24,7 @@ import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
 import { faultStatus } from "@/services/dashboard/vrv";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import { buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
-import { FLOORS, LIVE_FLOOR } from "./Building";
+import { FLOORS, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { UpsOverlay } from "./UpsOverlay";
 import { useTween } from "./useTween";
 import "./test3d.css";
@@ -136,8 +138,16 @@ function infoRows(item: Item, data: DashboardData, ups: Record<string, UpsDetail
 
 type Popup = { type: "zone"; id: CalloutId } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
-/** The 3D test page: the floor in 3D with the main dashboard's live readings around it. */
-export function TestDashboard({ initialData, live }: { initialData: DashboardData; live: boolean }) {
+/** What a floor is, for the floor list. */
+const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
+
+/**
+ * The 3D test page: the floor in 3D with the main dashboard's live readings around it.
+ * `security` is the Security Mode setting of the server (security/mode.ts). The page only shows
+ * it; the server is what refuses the floors and their data while it is ON.
+ */
+export function TestDashboard({ initialData, live, security = false }: { initialData: DashboardData; live: boolean; security?: boolean }) {
+  const router = useRouter();
   const [data, setData] = useState(initialData);
   const [error, setError] = useState("");
   const [selection, setSelection] = useState<TimeSelection>({ preset: DEFAULT_PRESET, period: initialData.period });
@@ -160,9 +170,23 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
     markAppReady();
     return resetAppReady;
   }, []);
+  // Security Mode ON: the notice shown when a floor or a monitoring page is asked for.
+  const [restricted, setRestricted] = useState(false);
+  const restrictedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (restrictedTimer.current) clearTimeout(restrictedTimer.current); }, []);
+  const refuse = useCallback(() => {
+    setRestricted(true);
+    if (restrictedTimer.current) clearTimeout(restrictedTimer.current);
+    restrictedTimer.current = setTimeout(() => setRestricted(false), 6000);
+  }, []);
   /** Opens a floor, or the whole building with null. One move at a time: a pick during a move is ignored. */
   const goTo = useCallback(
     (next: number | null) => {
+      // Security Mode ON: no floor opens, from the building, the list or the Floor box.
+      if (security && next !== null) {
+        refuse();
+        return;
+      }
       if (moving || next === floor) return;
       setSelected(null);
       setSystem("overview");
@@ -170,7 +194,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
       setMoving(true);
       moveTimer.current = setTimeout(() => setMoving(false), MOVE_MS);
     },
-    [moving, floor],
+    [moving, floor, security, refuse],
   );
   const onFloorLive = floor === LIVE_FLOOR && !moving;
   // The UPS whose dashboard is open over the 3D page.
@@ -236,6 +260,14 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (doneTimer.current) clearTimeout(doneTimer.current); }, []);
   const onRefreshClick = async () => {
+    // Security Mode ON: only the building overview is read again; no monitoring data is asked for.
+    if (security) {
+      router.refresh();
+      setRefreshed(true);
+      if (doneTimer.current) clearTimeout(doneTimer.current);
+      doneTimer.current = setTimeout(() => setRefreshed(false), 2000);
+      return;
+    }
     // A press while a read is on its way starts nothing new.
     if (reading > 0 || !live) return;
     setRefreshed(false);
@@ -351,13 +383,17 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
 
   return (
-    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
+    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} />
+        <Scene items={items} selected={selected} system={system} onSelect={select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={security} />
       </div>
 
       <header className="t3-bar">
-        <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
+        {security ? (
+          <button type="button" className="t3-btn" data-testid="t3-back" onClick={refuse}>← Main dashboard</button>
+        ) : (
+          <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
+        )}
         <div>
           <div className="t3-title">BMS Management Dashboard</div>
           <div className="t3-sub">3D test page · changes are made here, not on the main dashboard</div>
@@ -385,7 +421,7 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
           title="Refresh Dashboard"
           aria-label="Refresh Dashboard"
           aria-busy={reading > 0}
-          aria-disabled={!live || reading > 0}
+          aria-disabled={security ? false : !live || reading > 0}
           data-state={reading > 0 ? "busy" : refreshed ? "done" : "idle"}
           data-testid="t3-refresh"
           onClick={onRefreshClick}
@@ -396,13 +432,37 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         </button>
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
-          {live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
+          {security ? "Live data: Not accessible" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
         </span>
+        {/* Security Mode as set on the server. A display only: it takes no click and no key, and nothing in the browser can change the setting. */}
+        <span
+          className="t3-sec"
+          role="switch"
+          aria-checked={security}
+          aria-disabled="true"
+          aria-label={`Security Mode: ${security ? "ON" : "OFF"}`}
+          data-state={security ? "on" : "off"}
+          data-testid="t3-security"
+        >
+          <b>SECURITY</b>
+          <i aria-hidden="true"><i /></i>
+          <span data-testid="t3-security-text">{security ? "ON – Security Mode Enabled" : "OFF – Security Mode Disabled"}</span>
+        </span>
+        {security ? (
+          // The existing sign-in page. Signing in does not open the floors: Security Mode decides that on the server.
+          <a href="/login" className="t3-btn t3-btn-strong" data-testid="t3-login">Login</a>
+        ) : (
+          <span className="t3-login-off" tabIndex={0} aria-describedby="t3-login-tip" data-testid="t3-login-wrap">
+            <button type="button" className="t3-btn" disabled data-testid="t3-login">Login</button>
+            <span role="tooltip" id="t3-login-tip" data-testid="t3-login-tip">{LOGIN_DISABLED_MESSAGE}</span>
+          </span>
+        )}
         <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⟲ Reset view</button>
         {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
         <img src="/dashboard/eternal-logo.png" alt="eternal" className="t3-logo" />
       </header>
       {error ? <p role="status" className="t3-error" data-testid="t3-error">Live refresh failed: {error}. Showing the last values received.</p> : null}
+      {restricted ? <p role="alert" className="t3-restricted" data-testid="t3-restricted">{RESTRICTED_MESSAGE}</p> : null}
 
       {onFloorLive ? (
       <aside className="t3-panel t3-left">
@@ -438,12 +498,12 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
         <div className="t3-h"><span>Building · 9 floors</span></div>
         {[...FLOORS].reverse().map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
-            <i className="t3-dot" style={{ background: n === LIVE_FLOOR ? "#22C55E" : "#F59E0B" }} />
+            <i className="t3-dot" style={{ background: security ? "#8A96A3" : floorKind(n).color }} />
             <span>Floor {n}</span>
-            <small>{n === LIVE_FLOOR ? "Live BMS" : "Under development"}</small>
+            <small>{security ? "Restricted" : floorKind(n).text}</small>
           </button>
         ))}
-        <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>Click a floor on the building, in this list, or in the Floor box at the top.</p>
+        <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>{security ? "Security Mode is ON: the building overview only. Floor monitoring is restricted." : "Click a floor on the building, in this list, or in the Floor box at the top."}</p>
       </aside>
       )}
 
@@ -549,11 +609,16 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
       </>
       ) : null}
 
-      {floor === null && !moving ? <p className="t3-hint" style={{ bottom: 24 }}>Click a floor to open it · drag to turn the building · scroll to zoom</p> : null}
+      {floor === null && !moving ? <p className="t3-hint" style={{ bottom: 24 }}>{security ? "Building overview" : "Click a floor to open it"} · drag to turn the building · scroll to zoom</p> : null}
       {floor === LIVE_FLOOR && moving ? (
         <div className="t3-loading" role="status" data-testid="t3-loading"><i />Loading Floor 5 Monitoring...</div>
       ) : null}
-      {floor !== null && floor !== LIVE_FLOOR ? (
+      {floor === RECEPTION_FLOOR ? (
+        <div className="t3-banner t3-banner-reception" role="status" data-testid="t3-banner">
+          <b>FLOOR {floor} – RECEPTION</b>
+          <span>Reception desk, visitor waiting area and security desk.</span>
+        </div>
+      ) : floor !== null && floor !== LIVE_FLOOR ? (
         <div className="t3-banner" role="status" data-testid="t3-banner">
           <b>FLOOR {floor} – UNDER DEVELOPMENT</b>
           <span>Construction and infrastructure development in progress.</span>

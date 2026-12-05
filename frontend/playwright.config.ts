@@ -1,6 +1,10 @@
+import os from "node:os";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT || 3100);
+// The tests switch Security Mode in a file of their own, never in config/security-mode.json.
+process.env.SECURITY_MODE_FILE ||= path.join(os.tmpdir(), `e2e-security-mode-${PORT}.json`);
 
 export default defineConfig({
   testDir: "./src/tests",
@@ -18,7 +22,11 @@ export default defineConfig({
       origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "bms-loader", value: "off" }] }],
     },
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: /security\.spec\.ts/ },
+    // Security Mode is one setting for the whole server, so its tests run alone, after the others.
+    { name: "security", use: { ...devices["Desktop Chrome"] }, testMatch: /security\.spec\.ts/, dependencies: ["chromium"] },
+  ],
   webServer: {
     command: `npm run build && npx next start -p ${PORT}`,
     url: `http://localhost:${PORT}/login`,
