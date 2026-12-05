@@ -42,48 +42,25 @@ test("opening and refreshing show the loading screen for at least 4 seconds, the
     expect(shownFor).toBeLessThan(7000);
     await expect(page.getByTestId("dashboard")).toBeVisible();
 
-    // Signed in, the equipment overview follows at once, for under 3 seconds, then the dashboard.
+    // The general BMS animation follows at once, for under 3 seconds, then the dashboard.
     const overview = page.getByTestId("bms-overview");
-    if (sessionCookie) {
-      await expect(overview).toBeVisible();
-      const from = Date.now();
-      if (action === "open") {
-        // Everything it shows is read in one go (it is on screen for under 3 seconds), then checked.
-        const shown = await overview.evaluate((el) => ({
-          values: Object.fromEntries([...el.querySelectorAll("[data-value]")].map((n) => [n.getAttribute("data-testid"), n.getAttribute("data-value")])),
-          statuses: Object.fromEntries([...el.querySelectorAll("[data-status]")].map((n) => [n.getAttribute("data-testid"), n.getAttribute("data-status")])),
-          unavailable: (el.textContent!.match(/Unavailable/g) ?? []).length,
-        }));
-        await page.waitForTimeout(Math.max(0, 1500 - (Date.now() - from)));
-        await page.screenshot({ path: "test-results/screenshots/bms-overview.png" });
-        await expect(overview).toHaveCount(0, { timeout: 3500 - (Date.now() - from) });
-        console.log(`open: overview played for about ${Date.now() - from} ms`);
-        // It shows what the dashboard's own cards show, not figures of its own.
-        const pills = (await page.getByTestId("ahu-card").innerText()).replace(/\s+/g, " ");
-        for (const [id, label] of [["bms-overview-ahu-st1-mode", "AHU(ST1)"], ["bms-overview-ahu-st3-mode", "AHU(ST3)"], ["bms-overview-csu-status", "Cafeteria Csu"]]) {
-          console.log(`overview ${label}: ${shown.values[id] || "Unavailable"}`);
-          expect(pills).toContain(`${label} ${shown.values[id]}`.trim());
-        }
-        const api = await page.request.get(`/api/dashboard?start=${Date.now() - 3_600_000}&end=${Date.now()}`);
-        const yoga = (await api.json()).data.yoga as { devID: string; purifiers: { sensor: string; status: string | null }[] }[];
-        for (const location of yoga) {
-          expect(location.purifiers).toHaveLength(6);
-          for (const p of location.purifiers) {
-            expect(shown.statuses[`bms-overview-${location.devID}-${p.sensor}`]).toBe(p.status ?? "unavailable");
-          }
-        }
-        // No temperature sensor is mapped to this equipment, and none is made up: 3 + 3 + 3 + 1 rows say so.
-        expect(shown.unavailable).toBe(10);
-        continue;
+    await expect(overview).toBeVisible();
+    const from = Date.now();
+    // It is a picture only: no names, no readings, nothing taken from the dashboard.
+    expect((await overview.innerText()).trim()).toBe("");
+    expect(await overview.locator("text").count()).toBe(0);
+    if (action === "open") {
+      for (const at of [500, 1500, 2300]) {
+        await page.waitForTimeout(Math.max(0, at - (Date.now() - from)));
+        await page.screenshot({ path: `test-results/screenshots/bms-animation-${at}.png` });
       }
-      await expect(overview).toHaveCount(0, { timeout: 3500 });
-      const played = Date.now() - from;
-      console.log(`${action}: overview played for about ${played} ms`);
-      expect(played).toBeLessThan(3500);
-    } else {
-      await expect(overview).toHaveCount(0);
     }
+    await expect(overview).toHaveCount(0, { timeout: 3500 });
+    const played = Date.now() - from;
+    console.log(`${action}: animation played for about ${played} ms`);
+    expect(played).toBeLessThan(3500);
   }
+  // It asked the server for nothing of its own.
 
   // After the first load nothing brings it back: not a new period, not a pop-up.
   await page.getByTestId("time-preset").click();

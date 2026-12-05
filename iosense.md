@@ -318,11 +318,7 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Route: `GET /api/yoga-off-history?...&sensor=<D0|D2|D4|D6|D8|D10>`. Same IOsense call as before (`getDataByTimeRangeWithCalibration`), for that sensor only, four 10-day pieces at a time. An OFF event is counted in the month it starts in; a month with no readings shows "N/A".
 - Checked signed in on 2026-12-05: ST1 Purifier-5 in 2026 had 1 OFF event in Oct, 5 in Nov, 1 in Dec; `BMSINT_PP41` has no readings before Oct 2026.
 
-### BMS equipment overview animation (added 2026-12-05)
-- `components/overview/BmsOverview.tsx`: played once, straight after the BMS loading screen, for about 2.5 seconds plus a 0.4 second fade, then the dashboard. Signed in only. Background refreshes, period changes and pop-ups never replay it.
-- No new IOsense call and no new mapping: it draws the values the dashboard already has (`ahuCsu` and `yoga` of `/api/dashboard`).
-  - AHU(ST1), AHU(ST3): operating mode (Auto / Manual / Off) from `BMSINT_PP40` `D5`/`D6` and `D7`/`D8`.
-  - Cafeteria CSU: status (On / Off / Trip) from `BMSINT_PP40` `D2`/`D3`/`D4`.
-  - Yoga air purifiers: ON / OFF and current (mA) of the six purifiers of `BMSINT_PP41` and `BMSINT_PP42`.
-- NOT mapped, shown as "Unavailable" (no value is made up): AHU supply air temperature, return air temperature, Delta T; CSU inlet temperature, outlet temperature, Delta T; purifier temperature; a separate AHU fan status. They need device and sensor IDs from the owner. No temperature thresholds are applied (none were given), so red / blue temperature colours are not used yet; red is used for a CSU trip.
-- Fans and airflow dots move only while the equipment is reported as running.
+### BMS animation after the loading screen (2026-12-05)
+- `components/overview/BmsOverview.tsx`: a general picture of a building management system (a building, ventilation, air handling, cooling, power, water, temperature and humidity signs, sensors, a control hub). Played once after the BMS loading screen for about 2.5 seconds plus a 0.4 second fade, signed in or not.
+- No IOsense call, no dashboard data, no names, no readings. It replaced, the same day and at the user's request, a first version that showed the AHU / CSU states and the yoga purifier readings.
+- Still not mapped in this dashboard, should they be wanted later: AHU supply / return air temperature, CSU inlet / outlet temperature, purifier temperature.

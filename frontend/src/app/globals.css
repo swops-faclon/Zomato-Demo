@@ -146,7 +146,7 @@ body {
   }
 }
 
-/* ---- BMS equipment overview (components/overview/BmsOverview.tsx): under 3 seconds, once ---- */
+/* ---- BMS animation after the loading screen (components/overview/BmsOverview.tsx): under 3 seconds, once ---- */
 .bmso {
   background: radial-gradient(120% 90% at 50% 30%, #12294a 0%, #0a1a31 55%, #060f1f 100%);
   opacity: 1;
@@ -157,45 +157,96 @@ body {
   opacity: 0;
   pointer-events: none;
 }
-/* 0–1 s: the equipment. 1–2 s: readings, states and modes. 2 s on: everything together. */
-.bmso-card {
-  animation: bmso-in 0.45s ease-out both;
-}
-.bmso-card:nth-child(2) { animation-delay: 0.1s; }
-.bmso-card:nth-child(3) { animation-delay: 0.2s; }
-.bmso-card:nth-child(4) { animation-delay: 0.3s; }
-.bmso-value {
-  animation: bmso-in 0.4s ease-out 1s both;
-}
-.bmso-value + .bmso-value { animation-delay: 1.12s; }
-.bmso-value + .bmso-value + .bmso-value { animation-delay: 1.24s; }
-.bmso-value + .bmso-value + .bmso-value + .bmso-value { animation-delay: 1.36s; }
-.bmso-summary {
-  animation: bmso-in 0.4s ease-out 2s both;
+/* 0–1 s: the building. 1–2 s: its systems. 2 s on: the control hub and its data lines. */
+.bmso-s0 { animation: bmso-in 0.4s ease-out both; }
+.bmso-s1 { animation: bmso-in 0.45s ease-out 0.9s both; }
+.bmso-s2 { animation: bmso-in 0.4s ease-out 1.85s both; }
+.bmso-floor {
+  fill: #16294a;
+  animation: bmso-floor 0.5s ease-out forwards;
 }
 .bmso-spin {
   animation: bms-spin 0.7s linear infinite;
 }
-.bmso-particle {
-  animation: bmso-particle 0.9s linear infinite;
+.bmso-flow {
+  stroke-dasharray: 1 15;
+  animation: bmso-flow 0.6s linear infinite;
 }
 .bmso-rise {
   animation: bms-air 1.1s ease-in-out infinite;
 }
-.bmso-pulse {
-  animation: bms-blink 0.9s ease-in-out infinite;
+.bmso-level {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: bmso-level 1.6s ease-in-out infinite alternate;
+}
+.bmso-wave {
+  animation: bmso-wave 0.9s linear infinite;
+}
+.bmso-mercury {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: bmso-mercury 1.4s ease-in-out infinite alternate;
+}
+.bmso-drop {
+  animation: bms-blink 1.3s ease-in-out infinite;
+}
+.bmso-data {
+  stroke-dasharray: 6 8;
+  animation: bmso-data 0.7s linear infinite;
+}
+.bmso-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bmso-ring 1s ease-out 1.9s infinite both;
+}
+.bmso-trace {
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: bms-draw 0.6s ease-out 2s forwards;
+}
+.bmso-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: bmso-bar 0.6s ease-in-out infinite alternate;
 }
 @keyframes bmso-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes bmso-particle {
-  0% { transform: translateX(var(--from)); opacity: 0; }
-  15%, 85% { opacity: 1; }
-  100% { transform: translateX(var(--to)); opacity: 0; }
+@keyframes bmso-floor {
+  from { fill: #16294a; }
+  to { fill: #fde68a; }
+}
+@keyframes bmso-flow {
+  to { stroke-dashoffset: -16; }
+}
+@keyframes bmso-data {
+  to { stroke-dashoffset: -14; }
+}
+@keyframes bmso-level {
+  from { transform: scaleY(0.75); }
+  to { transform: scaleY(1.2); }
+}
+@keyframes bmso-wave {
+  to { transform: translateX(-14px); }
+}
+@keyframes bmso-mercury {
+  from { transform: scaleY(0.45); }
+  to { transform: scaleY(1); }
+}
+@keyframes bmso-ring {
+  0% { transform: scale(0.75); opacity: 0.8; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+@keyframes bmso-bar {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bmso-card, .bmso-value, .bmso-summary, .bmso-spin, .bmso-particle, .bmso-rise, .bmso-pulse {
+  .bmso-s0, .bmso-s1, .bmso-s2, .bmso-spin, .bmso-flow, .bmso-rise, .bmso-level, .bmso-wave, .bmso-mercury, .bmso-drop, .bmso-data, .bmso-ring, .bmso-bar {
     animation: none;
   }
+  .bmso-floor { animation: none; fill: #fde68a; }
+  .bmso-trace { animation: none; stroke-dashoffset: 0; }
 }

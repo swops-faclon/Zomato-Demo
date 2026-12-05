@@ -164,7 +164,7 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
         </div>
       </div>
       {/* Played once, straight after the loading screen; an overlay, so the layout under it is untouched. */}
-      {live ? <BmsOverview ahuCsu={data.ahuCsu} yoga={data.yoga} /> : null}
+      <BmsOverview />
       {openZone ? <ZoneDetail key={openZone} zone={openZone} live={live} onClose={closeZone} /> : null}
       {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} /> : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (
