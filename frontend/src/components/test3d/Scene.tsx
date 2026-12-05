@@ -563,6 +563,8 @@ export interface SceneProps {
   onFloor: (n: number) => void;
   /** Security Mode ON: the floors are marked as restricted (the page refuses to open them). */
   locked?: boolean;
+  /** Floors this user may not open (a visitor: all but Floor 5): marked as restricted. */
+  shut?: number[];
   /** The sign-in journey: while it is on, the ground-floor lobby is drawn and the camera is the user's eyes. */
   journey?: Journey;
 }
@@ -603,7 +605,7 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked, journey }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked, shut, journey }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
   const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
@@ -616,11 +618,11 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           <directionalLight position={[-14, 10, -8]} intensity={0.5} color="#8FE9E0" />
           <gridHelper args={[200, 100, "#1D4A58", "#12313C"]} position-y={floorY(floor ?? 1) - 0.56} raycast={noRaycast} />
           {/* During the journey the entrance level is the lobby itself, so its glass shell is not drawn. */}
-          {FLOORS.map((n) => (walking && n === RECEPTION_FLOOR ? null : <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked} inert={walking} />))}
+          {FLOORS.map((n) => (walking && n === RECEPTION_FLOOR ? null : <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked || (shut?.includes(n) ?? false)} inert={walking} />))}
           {walking && journey ? (
             <>
               <GroundLobby journey={journey} />
-              <Walker phase={journey.phase} dest={journey.dest} moving={journey.moving} onArrive={journey.arrive} />
+              <Walker phase={journey.phase} dest={journey.dest} moving={journey.moving} jump={journey.jump} onArrive={journey.arrive} />
             </>
           ) : null}
           {/* Whole building: the grounds round it. */}

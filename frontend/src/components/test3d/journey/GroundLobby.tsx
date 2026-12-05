@@ -4,6 +4,7 @@ import { floorY, RECEPTION_FLOOR } from "../Building";
 import { FLOOR } from "../model";
 import { Box, DESK_Z, Glow, HD, HW, PERSON, ReceptionRoom, WALL } from "../Reception";
 import { noRaycast } from "../tags";
+import { DeskScreens } from "./DeskScreens";
 import { Elevator, LIFT } from "./Elevator";
 import { Jenny } from "./Jenny";
 import { doorsOpen, liftAway, type Journey } from "./useJourney";
@@ -39,6 +40,7 @@ export function GroundLobby({ journey }: { journey: Journey }) {
       ))}
       <Box at={[0, (WALL + 2.08) / 2, HD - 0.06]} size={[4.1, WALL - 2.08, 0.08]} color="#3A4650" />
       <Elevator open={doorsOpen(phase)} away={liftAway(phase)} arrived={phase === "doorsOpen3" || phase === "exitLift"} level={journey.level} moving={journey.moving} dest={journey.dest} />
+      <DeskScreens on={journey.screens} role={journey.role} result={journey.deskResult} />
       <Jenny at={JENNY} speaking={journey.speaking} scale={PERSON} />
     </group>
   );

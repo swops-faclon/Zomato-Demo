@@ -681,3 +681,44 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - An open page notices a change within about 15 s (`frontend/src/security/SecurityWatch.tsx`, in the root layout) and loads itself again.
 - Sign-in is unchanged: `/test` still needs a session in both states.
 - Tests: `frontend/src/tests/security.spec.ts` (both states; they use their own setting file through `SECURITY_MODE_FILE`, never the real one).
+
+### 3D test page: Admin, Employer and Visitor sign-in at the Ground Floor reception (2026-12-05)
+
+- Asked for by the user. No new IOsense API call, functionID or datapoint mapping. With Security Mode ON this section replaces two lines of the section above: the Login button now opens the role choice (Admin, Employer, Visitor), and a verified role opens floors as listed below. Security Mode is ON on the live server.
+- Ground Floor reception (`frontend/src/components/test3d/journey/`): a separate scene with Jenny at the desk and a lift. It is not Floor 1 and it is not in the Floors 1 to 9 list. The conversation is shown as text and spoken with the browser's own speech (Web Speech API; no outside service). First-person walk to the lift, then the floor.
+- Accounts: `frontend/config/users.json` on the server (not in git, readable by the server user only). Passwords are stored as salted scrypt hashes; no password is in the code, the page or any API answer. Managed with `frontend/scripts/set-user.mjs` (`--list` shows the registry with passwords masked; it refuses a second account with the same User ID or the same badge number and does not change an existing account without `--update`).
+- Three separate checks, all on the server:
+  - Admin: User ID + password, `POST /api/access/login` `{ role: "admin", userId, password }`.
+  - Employer: employee name + badge number + password, `POST /api/access/login` `{ role: "employer", employeeName, badge, password }`. Wrong details: "Invalid Employee Details or Password. Please try again."
+  - Visitor: no check. Email verification was built and then removed on the user's instruction (2026-12-05). `POST /api/access/visitor/start` gives the names for "Whom to Meet"; `POST /api/access/visitor/complete` `{ name, visitorId, host }` saves the visit and opens Floor 5 as a place. No email, no phone number, no code. Twenty registrations in ten minutes from one address: 429.
+  - Five wrong sign-ins a minute from one address: 429.
+- Session: signed, httpOnly cookie `bms_access` (8 hours; secret from `ACCESS_SECRET`, or made once in `frontend/config/.access-secret`, not in git). `POST /api/access/logout` ends it.
+- What each role may do while Security Mode is ON (`frontend/src/proxy.ts`, `frontend/src/security/access.ts`, `permissions.ts`):
+
+| Role | Floors on `/test` | Data APIs | Other pages |
+|---|---|---|---|
+| Admin | 1 to 9 | yes | yes |
+| Employer | 1 to 9 | yes | no (sent to `/test`) |
+| Visitor | 5 only, as a place | no (403) | no |
+| No role | overview only | no (403) | no |
+
+- Visitor Registry: `frontend/data/visitors.json` (not in git), one record for each Visitor ID, capitals ignored (name, visitor ID, registration date, last visit date) and a separate list of visits (date, host, floor). The same Visitor ID again brings the one record up to date. Nothing deletes a record. The details are what the visitor typed; nothing proves them.
+- "Whom to Meet" lists the Admin accounts by name only.
+- Tests: `frontend/src/tests/security.spec.ts` runs the Admin, Employer and Visitor journeys with test accounts, and a test registry (`USERS_FILE`, `VISITORS_FILE` set in `playwright.config.ts`), never the real files.
+
+### 3D test page: spoken conversations and the Skip Animation button (2026-12-05)
+
+- Asked for by the user. No new IOsense API call, functionID or datapoint mapping; no account, permission, floor rule or dashboard function changed.
+- Voices (`frontend/src/components/test3d/journey/voice.ts`): every line of the Admin, Employer and Visitor conversations is spoken as it appears, one at a time, with the text kept on screen. Jenny has one female voice in all three journeys, Indian English (`en-IN`) when the device has such a voice, otherwise the best female English voice of the device. The messages of a failed sign-in or an incomplete visitor form are now spoken too. The voices are the browser's own (Web Speech API): no outside service, and what they sound like depends on the device. The speaker button in the conversation switches them off; nothing waits for sound.
+- Skip Animation (`j-skip`, bottom right, shown only while a skippable movement is on):
+  - during the way in from the overview: the camera stands at reception at once, and Jenny's conversation starts as always;
+  - after reception, on the way to the lift: Admin and Employer stand in the lift at once and are asked for the floor; the Visitor goes to Floor 5 at once;
+  - after the floor is chosen: the ride is skipped, to that floor.
+  - It is not shown during a conversation, a dialog or the choice of the floor, and it sets no access: the server decides that as before.
+- The request also named a reception tablet, a physical ID verification and an Admin approval for visitors. The application has none of these, and none was added.
+
+### 3D test page: tablet and monitor on the reception counter, steady camera at the desk (2026-12-05)
+
+- Asked for by the user. No new IOsense API call, functionID or datapoint mapping; no sign-in rule changed.
+- `frontend/src/components/test3d/journey/DeskScreens.tsx` (Ground Floor reception of the journey only; Floor 1 and the room's furniture are unchanged): a desktop monitor and a tablet in a holder stand on the counter beside Jenny, both turned to the person at the desk. Dark at first; they power on when Jenny asks for the details and stay on. The monitor shows the reception status ("Awaiting sign-in" / "Access verified" / "Invalid details", for a visitor "Awaiting details" / "Registration complete" / "Details not accepted"); the tablet shows the form of the chosen role as labels and empty boxes. Nothing the user types, and no password, is drawn in the 3D scene: the fields are in the dialog beside it.
+- Camera fix (`Walker.tsx`): in the steps "Jenny speaks between two steps", "visitor form" and "confirmation" the camera turned to the lift on the right. In every step at the desk it now stays where it stands, on Jenny. Typing, opening a dialog or a message moves nothing; the user can still look around by dragging.

@@ -7,6 +7,8 @@ const PORT = Number(process.env.E2E_PORT || 3100);
 process.env.SECURITY_MODE_FILE ||= path.join(os.tmpdir(), `e2e-security-mode-${PORT}.json`);
 // The same for the account registry and the key of the access cookie: the tests have their own.
 process.env.USERS_FILE ||= path.join(os.tmpdir(), `e2e-users-${PORT}.json`);
+// Visitors: a registry of the tests' own.
+process.env.VISITORS_FILE ||= path.join(os.tmpdir(), `e2e-visitors-${PORT}.json`);
 process.env.ACCESS_SECRET ||= `e2e-${PORT}-${Date.now()}-${Math.random()}`;
 
 export default defineConfig({

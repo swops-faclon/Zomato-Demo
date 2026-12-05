@@ -58,10 +58,13 @@ function legFor(phase: Phase, from: THREE.Vector3): Leg | null {
   return null;
 }
 
+/** The steps at the reception desk: the eyes stay where they stand, on Jenny and the screens on the counter. */
+const AT_DESK: Phase[] = ["greet", "password", "thanks", "talk", "register", "confirm", "noAccess"];
+
 const ease = (t: number) => t * t * (3 - 2 * t);
 const turnTowards = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
-export function Walker({ phase, dest, moving, onArrive }: { phase: Phase; dest: number | null; moving: number; onArrive: (phase: Phase) => void }) {
+export function Walker({ phase, dest, moving, jump, onArrive }: { phase: Phase; dest: number | null; moving: number; jump: number; onArrive: (phase: Phase) => void }) {
   const get = useThree((s) => s.get);
   const gl = useThree((s) => s.gl);
   const leg = useRef<{ phase: Phase; leg: Leg | null; t: number; done: boolean } | null>(null);
@@ -70,6 +73,8 @@ export function Walker({ phase, dest, moving, onArrive }: { phase: Phase; dest: 
   const pitch = useRef(0);
   const offset = useRef({ yaw: 0, pitch: 0, dragging: false });
   const walked = useRef(0);
+  // The last skip that was carried out: a new one puts the eyes at once where the step ends.
+  const jumped = useRef(jump);
   const arrive = useRef(onArrive);
   useEffect(() => {
     arrive.current = onArrive;
@@ -129,6 +134,15 @@ export function Walker({ phase, dest, moving, onArrive }: { phase: Phase; dest: 
     if (!leg.current || leg.current.phase !== phase) leg.current = { phase, leg: legFor(phase, base.current), t: 0, done: false };
     const now = leg.current;
     const path = now.leg;
+    const snap = jumped.current !== jump;
+    jumped.current = jump;
+    if (snap) {
+      if (path && !now.done) now.t = 1;
+      // Skipped to the choice of the floor: the user stands in the lift.
+      else if (phase === "choose") base.current.copy(v(LIFT.x, EYE, CAB_Z));
+      offset.current.yaw = 0;
+      offset.current.pitch = 0;
+    }
     let look: THREE.Vector3 | null = null;
     let walking = false;
 
@@ -159,7 +173,7 @@ export function Walker({ phase, dest, moving, onArrive }: { phase: Phase; dest: 
         }
         arrive.current(phase);
       }
-    } else if (phase === "greet" || phase === "password" || phase === "thanks" || phase === "noAccess") look = v(JENNY[0], 0.8, JENNY[1]);
+    } else if (AT_DESK.includes(phase)) look = v(JENNY[0], 0.8, JENNY[1]);
     else if (phase === "doorsOpen1") look = v(LIFT.x, 1.0, -HD);
     else look = v(LIFT.x, EYE, -HD + 2);
 
@@ -167,6 +181,14 @@ export function Walker({ phase, dest, moving, onArrive }: { phase: Phase; dest: 
     const bob = walking ? Math.abs(Math.sin(walked.current * 4.2)) * 0.022 : 0;
     const tremble = moving ? Math.sin(clock.elapsedTime * 38) * 0.0025 + Math.sin(clock.elapsedTime * 2.1) * 0.004 : 0;
     camera.position.set(base.current.x, base.current.y + bob + tremble, base.current.z);
+    if (snap && look) {
+      // No turn of the head after a skip: the eyes are on their mark at once.
+      const d = look.clone().sub(base.current);
+      yaw.current = Math.atan2(-d.x, -d.z);
+      pitch.current = Math.atan2(d.y, Math.hypot(d.x, d.z));
+      camera.fov = EYE_FOV;
+      camera.updateProjectionMatrix();
+    }
 
     if (look) {
       const d = look.clone().sub(base.current);
@@ -185,6 +207,10 @@ export function Walker({ phase, dest, moving, onArrive }: { phase: Phase; dest: 
       offset.current.pitch *= back;
     }
     camera.rotation.set(Math.max(-1.4, Math.min(1.4, pitch.current - offset.current.pitch)), yaw.current - offset.current.yaw, 0, "YXZ");
+    // Where the eyes are and which way they look, for the tests (the canvas itself cannot be read).
+    const eye = `${base.current.x.toFixed(2)},${base.current.y.toFixed(2)},${base.current.z.toFixed(2)}|${yaw.current.toFixed(2)},${pitch.current.toFixed(2)}`;
+    const canvas = state.gl.domElement;
+    if (canvas.dataset.eye !== eye) canvas.dataset.eye = eye;
     // A wider view once inside, like a person's own.
     const fov = phase === "approach" && now.t < 0.45 ? NORMAL_FOV : EYE_FOV;
     if (Math.abs(camera.fov - fov) > 0.05) {

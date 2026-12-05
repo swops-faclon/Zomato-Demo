@@ -30,6 +30,8 @@
 .j-top b { color: #fff; font-size: 14px; }
 .j-top span { color: #8fb1b6; font-size: 12px; }
 .j-cancel { position: absolute; left: 14px; bottom: 16px; z-index: 40; }
+.j-skip { position: absolute; right: 14px; bottom: 16px; z-index: 40; font-size: 12px; padding: 6px 12px; opacity: 0.92; }
+.j-skip:hover { opacity: 1; }
 
 .j-chat { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 45; width: min(94vw, 520px); background: rgba(10, 25, 33, 0.94); border: 1px solid #1f4250; border-radius: 16px; padding: 12px 14px 14px; box-shadow: 0 16px 50px rgba(0, 0, 0, 0.45); animation: j-rise 0.4s ease both; }
 .j-chat header { display: flex; align-items: center; gap: 10px; padding-bottom: 9px; border-bottom: 1px solid #1c3a46; }
@@ -76,3 +78,26 @@
 /* The password dialog stands to the side, so Jenny stays in view behind it. */
 .j-shade-side { justify-content: flex-end; padding-right: max(24px, 7vw); background: rgba(4, 12, 17, 0.25); backdrop-filter: none; }
 @media (max-width: 900px) { .j-shade-side { justify-content: center; padding-right: 0; align-items: flex-start; padding-top: 90px; } }
+
+/* Visitor steps, and the small state of the conversation. */
+.j-chat header .j-sound + .j-sound { margin-left: 6px; }
+.j-last { margin: 10px 2px 0; color: #dcedec; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.j-confirm { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.j-confirm .j-primary, .j-confirm .j-second { flex: 1 1 180px; margin-top: 0; }
+.j-confirm .j-error { flex: 1 1 100%; margin: 0; }
+.j-second { padding: 11px 14px; border-radius: 10px; border: 1px solid #1f4250; background: #12262f; color: #dcedec; font: inherit; font-weight: 700; cursor: pointer; }
+.j-second:hover { border-color: #5ef2e4; }
+.j-second:disabled { opacity: 0.6; cursor: default; }
+.j-field { margin-top: 12px; }
+.j-field > span { display: block; margin-bottom: 5px; font-size: 12px; letter-spacing: 0.04em; color: #8fb1b6; }
+.j-pick { position: relative; }
+.j-pick-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 9px; border: 1px solid #1f4250; background: #081419; color: #fff; font: inherit; cursor: pointer; }
+.j-pick-btn:hover, .j-pick-btn[aria-expanded="true"] { border-color: #5ef2e4; }
+.j-pick-btn i { font-style: normal; color: #8fb1b6; }
+.j-pick-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 5; background: #0c1d26; border: 1px solid #5ef2e4; border-radius: 10px; padding: 8px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); }
+.j-pick-pop ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 170px; overflow: auto; }
+.j-pick-pop li button { width: 100%; text-align: left; padding: 8px 10px; border-radius: 7px; border: none; background: none; color: #dcedec; font: inherit; cursor: pointer; }
+.j-pick-pop li button:hover, .j-pick-pop li[aria-selected="true"] button { background: #16323c; color: #fff; }
+.j-pick-none { padding: 8px 10px; color: #8fb1b6; font-size: 13px; }
+.t3-banner-visitor { border-color: #22c55e; }
+.t3-banner-visitor b { color: #86efac; }

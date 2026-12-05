@@ -48,3 +48,5 @@ next-env.d.ts
 # Application accounts (password hashes) and the key that signs the access cookie: kept on the server only.
 /config/users.json
 /config/.access-secret
+# The visitor registry (visitor profiles and visit history): kept on the server only.
+/data/

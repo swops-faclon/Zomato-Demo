@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ACCESS_COOKIE, opensFloors, readAccessToken } from "@/security/access";
+import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
 
 // Kept in sync with SESSION_COOKIE in auth/config.ts (that module is server-only).
@@ -29,19 +29,23 @@ const SESSION_COOKIE = "iosense_session";
  * - ON: every data API answers 403 and every monitoring page goes to the building overview
  *   (/test), so no floor reading leaves the server, whatever the browser asks for. Sign-in
  *   (/api/auth, /login) keeps working, and signing in does not open the floors.
- *   The one exception is a user whose password was verified at reception (security/access.ts):
- *   with a valid Admin access session the floors and their data open as with Security Mode OFF.
- *   Choosing a role is not enough; only the signed cookie set after the password check counts.
+ *   The exception is a user verified at reception (security/access.ts). An Admin's access
+ *   session opens everything as with Security Mode OFF; an Employer's opens the data APIs but
+ *   not the other pages; a Visitor's opens neither (Floor 5 of the 3D page only, without data).
+ *   Choosing a role is not enough; only the signed cookie set after the check counts.
  * - OFF: nothing below changes.
  */
 export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const hasSession = request.cookies.has(SESSION_COOKIE);
-  // Restricted: Security Mode is ON and this browser holds no verified Admin access session.
-  const secured = isSecurityModeOn() && !opensFloors(readAccessToken(request.cookies.get(ACCESS_COOKIE)?.value));
+  // Security Mode ON: what this browser may have depends on the access session made at reception
+  // (security/access.ts): the data APIs for an Admin or an Employer, the other pages for an Admin only.
+  const on = isSecurityModeOn();
+  const access = on ? readAccessToken(request.cookies.get(ACCESS_COOKIE)?.value) : null;
+  const secured = on && !opensPages(access);
 
   if (pathname.startsWith("/api/")) {
-    if (secured && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/access/") && pathname !== "/api/security-mode") {
+    if (on && !readsData(access) && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/access/") && pathname !== "/api/security-mode") {
       return NextResponse.json(
         { success: false, error: RESTRICTED_MESSAGE, restricted: true },
         { status: 403, headers: { "Cache-Control": "no-store" } },

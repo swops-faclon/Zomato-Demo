@@ -16,6 +16,7 @@ import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/compon
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { fetchUpsDetail } from "@/components/ups/shared";
 import { LOGIN_DISABLED_MESSAGE, RESTRICTED_MESSAGE } from "@/security/message";
+import { mayOpenFloor } from "@/security/permissions";
 import type { PublicUser, Role } from "@/security/users";
 import { UPS_UNITS } from "@/services/dashboard/config";
 import { CSU_MODE_TEXT } from "@/services/dashboard/csu";
@@ -170,8 +171,16 @@ export function TestDashboard({
   // The user verified in this visit, until the server's page says the same.
   const [granted, setGranted] = useState<PublicUser | null>(null);
   const user = access ?? granted;
-  /** Security Mode ON and no verified Admin: the building overview only. */
-  const locked = security && user?.role !== "admin";
+  /** Security Mode ON and nobody verified at reception: the building overview only. */
+  const locked = security && !user;
+  /** A visitor: Floor 5 only, as a place; no monitoring data, panels or pop-ups. */
+  const guest = security && user?.role === "visitor";
+  /** No monitoring data is given to this browser (the server refuses it). */
+  const noData = locked || guest;
+  /** The other pages (main dashboard) are for an Admin only while Security Mode is ON. */
+  const pagesShut = security && user?.role !== "admin";
+  const mayOpen = useCallback((n: number) => !security || mayOpenFloor(user, n), [security, user]);
+  const shut = useMemo(() => (guest ? FLOORS.filter((n) => !mayOpenFloor(user, n)) : undefined), [guest, user]);
   const [data, setData] = useState(initialData);
   // Values the server sends later (after the sign-in at reception) take the place of the first ones.
   const [sent, setSent] = useState(initialData);
@@ -212,8 +221,9 @@ export function TestDashboard({
   /** Opens a floor, or the whole building with null. One move at a time: a pick during a move is ignored. */
   const goTo = useCallback(
     (next: number | null) => {
-      // Security Mode ON and not signed in at reception: no floor opens, from the building, the list or the Floor box.
-      if (locked && next !== null) {
+      // Security Mode ON: a floor opens only for a user verified at reception who may go there
+      // (a visitor: Floor 5 only), from the building, the list or the Floor box alike.
+      if (next !== null && !mayOpen(next)) {
         refuse();
         return;
       }
@@ -224,7 +234,7 @@ export function TestDashboard({
       setMoving(true);
       moveTimer.current = setTimeout(() => setMoving(false), MOVE_MS);
     },
-    [moving, floor, locked, refuse],
+    [moving, floor, mayOpen, refuse],
   );
   // The sign-in journey: role, reception, password, lift, floor.
   const journey = useJourney({
@@ -258,7 +268,7 @@ export function TestDashboard({
     setFloor(null);
     router.refresh();
   };
-  const onFloorLive = floor === LIVE_FLOOR && !moving;
+  const onFloorLive = floor === LIVE_FLOOR && !moving && !guest;
   // The UPS whose dashboard is open over the 3D page.
   const [upsOpen, setUpsOpen] = useState<string | null>(null);
   const closeUps = useCallback(() => setUpsOpen(null), []);
@@ -328,8 +338,8 @@ export function TestDashboard({
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (doneTimer.current) clearTimeout(doneTimer.current); }, []);
   const onRefreshClick = async () => {
-    // Security Mode ON and not signed in at reception: only the building overview is read again; no monitoring data is asked for.
-    if (locked) {
+    // No monitoring data for this browser (not signed in at reception, or a visitor): only the page is read again.
+    if (noData) {
       router.refresh();
       setRefreshed(true);
       if (doneTimer.current) clearTimeout(doneTimer.current);
@@ -399,6 +409,8 @@ export function TestDashboard({
   const items = useMemo(() => buildItems(data, live, ups), [data, live, ups]);
   const item = selected ? items.find((i) => i.key === selected) : undefined;
   const select = useCallback((key: string | null) => setSelected(key), []);
+  // A visitor looks at the floor only: a click on a zone or a piece of equipment selects nothing.
+  const ignore = useCallback(() => {}, []);
   const pick = (target: Item) => {
     setSelected(target.key);
     if (target.system !== system && system !== "overview") setSystem(target.system);
@@ -453,11 +465,11 @@ export function TestDashboard({
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} journey={journey} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} />
       </div>
 
       <header className="t3-bar">
-        {locked ? (
+        {pagesShut ? (
           <button type="button" className="t3-btn" data-testid="t3-back" onClick={refuse}>← Main dashboard</button>
         ) : (
           <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
@@ -471,14 +483,14 @@ export function TestDashboard({
           <select data-testid="t3-floor" value={floor ?? 0} disabled={moving || walking} onChange={(e) => goTo(Number(e.target.value) || null)} className="t3-select">
             <option value={0}>Building Overview</option>
             {FLOORS.map((n) => (
-              <option key={n} value={n}>Floor {n}</option>
+              <option key={n} value={n} disabled={guest && !mayOpen(n)}>Floor {n}</option>
             ))}
           </select>
         </label>
         {floor !== null ? (
           <button type="button" className="t3-btn t3-btn-strong" disabled={moving} onClick={() => goTo(null)} data-testid="t3-overview">⌂ Back to Building Overview</button>
         ) : null}
-        {floor === LIVE_FLOOR ? (
+        {floor === LIVE_FLOOR && !guest ? (
           <div className="t3-picker t3-dark">
             <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
           </div>
@@ -489,7 +501,7 @@ export function TestDashboard({
           title="Refresh Dashboard"
           aria-label="Refresh Dashboard"
           aria-busy={reading > 0}
-          aria-disabled={locked ? false : !live || reading > 0}
+          aria-disabled={noData ? false : !live || reading > 0}
           data-state={reading > 0 ? "busy" : refreshed ? "done" : "idle"}
           data-testid="t3-refresh"
           onClick={onRefreshClick}
@@ -500,7 +512,7 @@ export function TestDashboard({
         </button>
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
-          {locked ? "Live data: Not accessible" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
+          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
         </span>
         {/* Security Mode as set on the server. A display only: it takes no click and no key, and nothing in the browser can change the setting. */}
         <span
@@ -571,12 +583,12 @@ export function TestDashboard({
         <div className="t3-h"><span>Building · 9 floors</span></div>
         {[...FLOORS].reverse().map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
-            <i className="t3-dot" style={{ background: locked ? "#8A96A3" : floorKind(n).color }} />
+            <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n).color }} />
             <span>Floor {n}</span>
-            <small>{locked ? "Restricted" : floorKind(n).text}</small>
+            <small>{!mayOpen(n) ? "Restricted" : guest ? "Visitor access" : floorKind(n).text}</small>
           </button>
         ))}
-        <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>{locked ? "Security Mode is ON: the building overview only. Floor monitoring is restricted." : "Click a floor on the building, in this list, or in the Floor box at the top."}</p>
+        <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>{guest ? "Visitor access: Floor 5 only." : locked ? "Security Mode is ON: the building overview only. Floor monitoring is restricted." : "Click a floor on the building, in this list, or in the Floor box at the top."}</p>
       </aside>
       )}
 
@@ -683,7 +695,13 @@ export function TestDashboard({
       ) : null}
 
       {floor === null && !moving && !walking ? <p className="t3-hint" style={{ bottom: 24 }}>{locked ? "Building overview" : "Click a floor to open it"} · drag to turn the building · scroll to zoom</p> : null}
-      {floor === LIVE_FLOOR && moving ? (
+      {floor === LIVE_FLOOR && guest ? (
+        <div className="t3-banner t3-banner-visitor" role="status" data-testid="t3-banner">
+          <b>FLOOR 5 – VISITOR ACCESS</b>
+          <span>{user?.host ? `You are here to meet ${user.host}. ` : ""}Monitoring information is not shown to visitors.</span>
+        </div>
+      ) : null}
+      {floor === LIVE_FLOOR && moving && !guest ? (
         <div className="t3-loading" role="status" data-testid="t3-loading"><i />Loading Floor 5 Monitoring...</div>
       ) : null}
       {floor === RECEPTION_FLOOR ? (

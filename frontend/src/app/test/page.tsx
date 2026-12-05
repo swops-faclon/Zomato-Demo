@@ -5,7 +5,7 @@ import { endExpiredSession } from "@/auth/dal";
 import { getSession } from "@/auth/session";
 import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
-import { ACCESS_COOKIE, opensFloors, readAccessToken } from "@/security/access";
+import { ACCESS_COOKIE, readAccessToken, readsData } from "@/security/access";
 import { isSecurityModeOn } from "@/security/mode";
 import { defaultAccounts } from "@/security/users";
 import { getDashboardData } from "@/services/dashboard/data";
@@ -19,9 +19,9 @@ async function TestLoader() {
   await connection();
   // Security Mode ON: only the building overview is shown, so no reading is asked for at all.
   const security = isSecurityModeOn();
-  // The user whose password was verified at reception, if any. Only an Admin's session opens the floors.
+  // The user verified at reception, if any. Only an Admin or an Employer is given the monitoring data.
   const access = security ? readAccessToken((await cookies()).get(ACCESS_COOKIE)?.value) : null;
-  const locked = security && !opensFloors(access);
+  const locked = security && !readsData(access);
   let live: DashboardData | null = null;
   if (session && !locked) {
     try {

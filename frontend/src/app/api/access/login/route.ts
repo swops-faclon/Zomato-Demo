@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
 import { ACCESS_COOKIE, accessCookieOptions, makeAccessToken } from "@/security/access";
-import { INVALID_LOGIN_MESSAGE } from "@/security/message";
-import { verifyUser } from "@/security/users";
+import { INVALID_EMPLOYEE_MESSAGE, INVALID_LOGIN_MESSAGE } from "@/security/message";
+import { verifyUser, type Identity } from "@/security/users";
 
 // Wrong tries of one address in the last minute: after five, it waits.
 const WINDOW_MS = 60_000;
 const MAX_FAILS = 5;
 const fails = new Map<string, number[]>();
+const text = (v: unknown, max = 200): string | null => (typeof v === "string" && v.length <= max ? v : null);
 
 /**
- * Reception's password check: { role, userId, password } against the account registry on the
- * server. Right: the signed access cookie is set. Wrong: 401 and nothing else. The password is
- * never logged and never sent back.
+ * Reception's password check against the account registry on the server.
+ * Admin: { role: "admin", userId, password }. Employer: { role: "employer", employeeName, badge, password }.
+ * Right: the signed access cookie of that user and role is set. Wrong: 401 and nothing else.
+ * The two roles are checked apart: an Admin's details never pass as an Employer's, or the other
+ * way round. The password is never logged and never sent back.
  */
 export async function POST(request: Request) {
   const who = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
@@ -20,18 +23,27 @@ export async function POST(request: Request) {
   if (recent.length >= MAX_FAILS) {
     return NextResponse.json({ success: false, error: "Too many attempts. Please wait a minute and try again." }, { status: 429, headers: { "Cache-Control": "no-store" } });
   }
-  let body: { role?: unknown; userId?: unknown; password?: unknown } = {};
+  let body: Record<string, unknown> = {};
   try {
-    body = await request.json();
+    body = (await request.json()) as Record<string, unknown>;
   } catch {
     // Not JSON: refused below like any wrong entry.
   }
-  const { role, userId, password } = body;
-  const user = typeof role === "string" && typeof userId === "string" && typeof password === "string" && password.length <= 200 ? verifyUser(role, userId.trim(), password) : null;
+  const password = text(body.password);
+  let identity: Identity | null = null;
+  if (body.role === "admin") {
+    const userId = text(body.userId);
+    if (userId) identity = { role: "admin", userId: userId.trim() };
+  } else if (body.role === "employer") {
+    const employeeName = text(body.employeeName);
+    const badge = text(body.badge, 40);
+    if (employeeName && badge) identity = { role: "employer", employeeName: employeeName.trim(), badge: badge.trim() };
+  }
+  const user = identity && password ? verifyUser(identity, password) : null;
   if (!user) {
     recent.push(now);
     fails.set(who, recent);
-    return NextResponse.json({ success: false, error: INVALID_LOGIN_MESSAGE }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: false, error: body.role === "employer" ? INVALID_EMPLOYEE_MESSAGE : INVALID_LOGIN_MESSAGE }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   fails.delete(who);
   const response = NextResponse.json({ success: true, user }, { headers: { "Cache-Control": "no-store" } });

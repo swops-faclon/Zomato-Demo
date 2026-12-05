@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 // Security Mode, both states, and the reception on Floor 1. The setting is one file on the server;
@@ -20,10 +20,15 @@ test.use({ actionTimeout: 20_000 });
 // The Admin account of the tests: the User ID of the real one, with a password made for this run only.
 const ADMIN_ID = "Aaditya01";
 const ADMIN_PASSWORD = `T-${randomBytes(9).toString("base64url")}$1`;
+// The Employer account of the tests: the name and badge number of the real one, with its own password.
+const EMPLOYER_PASSWORD = `E-${randomBytes(9).toString("base64url")}$2`;
+
 test.beforeAll(() => {
   setMode(false);
   rmSync(process.env.USERS_FILE!, { force: true });
+  rmSync(process.env.VISITORS_FILE!, { force: true });
   execFileSync("node", ["scripts/set-user.mjs", ADMIN_ID, "admin", "Aaditya"], { env: { ...process.env, USER_PASSWORD: ADMIN_PASSWORD } });
+  execFileSync("node", ["scripts/set-user.mjs", "--badge", "501", "employer", "Shivam"], { env: { ...process.env, USER_PASSWORD: EMPLOYER_PASSWORD } });
 });
 test.afterAll(() => setMode(false));
 
@@ -439,29 +444,477 @@ test("ON, Admin journey to Floor 5: the existing BMS dashboard opens with live v
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 60_000 });
 });
 
-test("ON, Employer and Visitor: reception only, no password dialog, nothing opens", async ({ page, baseURL }) => {
+/** Walks in as a role and waits for Jenny's lines, which come one after another. */
+async function enterAs(page: Page, role: "employer" | "visitor", lines: string[]) {
+  await page.getByTestId("t3-login").click();
+  await expect(page.locator(".j-role b")).toHaveText(["Admin", "Employer", "Visitor"]);
+  await page.getByTestId(`j-role-${role}`).click();
+  await expect(page.getByTestId("j-place")).toContainText("Ground Floor");
+  await expect(page.getByTestId("j-chat")).toBeVisible(WALK);
+  await expect(page.getByTestId("j-chat-name")).toHaveText("Jenny – Receptionist");
+  await expect(page.getByTestId("j-line")).toHaveText(lines, { timeout: 90_000 });
+}
+const helloNow = async (page: Page) => {
+  const hour = await page.evaluate(() => new Date().getHours());
+  return hour >= 5 && hour < 12 ? "Good Morning" : hour >= 12 && hour < 17 ? "Good Afternoon" : "Good Evening";
+};
+const LONG = { timeout: 60_000 };
+
+test("ON, Employer journey: Shivam's name, badge number and password; any floor; no Admin pages", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
-  test.setTimeout(600_000);
+  test.setTimeout(900_000);
   setMode(true);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page, baseURL!);
+  // The two roles are checked apart: an Admin's details do not pass as an Employer's, or the other way round.
+  const mixed = [
+    { role: "employer", employeeName: "Aaditya", badge: ADMIN_ID, password: ADMIN_PASSWORD },
+    { role: "employer", employeeName: "Shivam", badge: "501", password: ADMIN_PASSWORD },
+    { role: "admin", userId: "badge:501", password: EMPLOYER_PASSWORD },
+    { role: "admin", userId: "Shivam", password: EMPLOYER_PASSWORD },
+    { role: "visitor", userId: ADMIN_ID, password: ADMIN_PASSWORD },
+  ];
+  for (const data of mixed.slice(0, 4)) expect((await page.request.post("/api/access/login", { data })).status(), JSON.stringify(data.role)).toBe(401);
+  await page.goto("/test");
+  const root = page.getByTestId("t3-page");
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
+  const hello = await helloNow(page);
+  await enterAs(page, "employer", [
+    "Jenny" + `Hello, ${hello}! Welcome to our building.`,
+    "Shivam" + `${hello}.`,
+    "Jenny" + "Welcome, Shivam Sir. May I know your badge number, please?",
+    "Shivam" + "My badge number is 501.",
+    "Jenny" + "Thank you, Sir. Please enter your password to continue.",
+  ]);
+  // The dialog: employee name, badge number and an empty, masked password.
+  await expect(page.getByTestId("j-password")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("j-employee")).toHaveValue("Shivam");
+  await expect(page.getByTestId("j-badge")).toHaveValue("501");
+  await expect(page.getByTestId("j-userid")).toHaveCount(0);
+  const pass = page.getByTestId("j-pass");
+  await expect(pass).toHaveValue("");
+  await expect(pass).toHaveAttribute("type", "password");
+  await page.getByTestId("j-show").click();
+  await expect(pass).toHaveAttribute("type", "text");
+  await page.getByTestId("j-show").click();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-employer-password.png` });
+  // Wrong password; then the right password with a wrong badge number; then with a wrong name.
+  const wrong = "Invalid Employee Details or Password. Please try again.";
+  await pass.fill("not-the-password");
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText(wrong);
+  await page.getByTestId("j-badge").fill("502");
+  await pass.fill(EMPLOYER_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText(wrong);
+  await page.getByTestId("j-badge").fill("501");
+  await page.getByTestId("j-employee").fill("Shiva");
+  await pass.fill(EMPLOYER_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText(wrong);
+  await expect(root).toHaveAttribute("data-journey", "password");
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(page.getByTestId("j-lift")).toHaveCount(0);
+  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
+  // All three right.
+  await page.getByTestId("j-employee").fill("Shivam");
+  await pass.fill(EMPLOYER_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-password")).toHaveCount(0, { timeout: 15_000 });
+  await expect(root).toHaveAttribute("data-access", "employer");
+  const lines = page.getByTestId("j-line");
+  await expect(lines.nth(5)).toHaveText("Jenny" + "Thank you, Shivam Sir. Your access has been verified. Please proceed to the elevator.", LONG);
+  await expect(lines.nth(6)).toHaveText("Jenny" + "Please proceed to the elevator, Sir.", LONG);
+  const lift = page.getByTestId("j-lift");
+  await expect(lift).toBeVisible(WALK);
+  await expect(page.getByTestId("j-floors")).toBeVisible(WALK);
+  await expect(page.locator("#j-floors-title")).toHaveText("Which floor would you like to visit, Shivam Sir?");
+  await expect(page.locator(".j-floor small")).toHaveText([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Floor ${n}`));
+  await rideTo(page, 4);
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 4 – UNDER DEVELOPMENT");
+  await expect(page.getByTestId("t3-user")).toHaveText("Shivam · Employer");
+  // Floor 5 for an Employer: the existing BMS dashboard with live values.
+  await page.getByTestId("t3-overview").click();
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 30_000 });
+  await openFloor(page, 5);
+  await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await expect(root).toHaveAttribute("data-items", "43");
+  await expect(page.getByTestId("t3-system-hvac")).toBeVisible();
+  await expect(page.locator(".t3-picker")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-employer-floor5.png` });
+  // Not an Admin: the other pages stay shut.
+  await page.getByTestId("t3-back").click();
+  await expect(page.getByTestId("t3-restricted")).toBeVisible();
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/test$/);
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-access", "employer");
+  await page.goto("/ups/ups-1");
+  await expect(page).toHaveURL(/\/test$/);
+  await page.getByTestId("t3-logout").click();
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-access", "none");
+});
+
+const savedVisitors = () => JSON.parse(readFileSync(process.env.VISITORS_FILE!, "utf8")) as { visitors: Record<string, { name: string; visitorId: string; registeredAt: string; lastVisitAt: string }>; visits: { visitorId: string; host: string; floor: number }[] };
+
+/** Nothing about a phone, an email address or a code anywhere in what the visitor is shown. */
+async function noContactAsked(page: Page) {
+  await expect(page.locator('input[type="tel"], input[type="email"]')).toHaveCount(0);
+  await expect(page.locator(".j-card")).not.toContainText(/phone|mobile|sms|email|verification code/i);
+}
+
+test("ON, Visitor journey: details and whom to meet with no email step, saved once, Floor 5 only without data", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(1_200_000);
+  setMode(true);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page, baseURL!);
+  // The email verification is gone, and a registration needs all its details and a real Admin to meet.
+  expect((await page.request.post("/api/access/visitor/verify", { data: { code: "123456" } })).status()).toBe(404);
+  expect((await page.request.post("/api/access/visitor/complete", { data: { name: "", visitorId: "1", host: "Aaditya" } })).status()).toBe(400);
+  expect((await page.request.post("/api/access/visitor/complete", { data: { name: "X", visitorId: "1", host: "Nobody" } })).status()).toBe(400);
+  expect(() => savedVisitors()).toThrow();
   await page.goto("/test");
   const root = page.getByTestId("t3-page");
   await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("t3-login").click();
-  await page.getByTestId("j-role-employer").click();
-  await expect(page.getByTestId("j-chat")).toBeVisible(WALK);
-  await expect(page.getByTestId("j-line").nth(1)).toHaveText("Jenny" + "Employer access has not been set up yet. Please contact the administrator.", { timeout: 30_000 });
-  await expect(page.getByTestId("j-password")).toHaveCount(0);
+  const hello = await helloNow(page);
+  const opening = ["Jenny" + `Hello, ${hello}! Welcome to our building.`, "Visitor" + `${hello}.`, "Jenny" + "Welcome! May I have your details for today's visit, please?"];
+  await enterAs(page, "visitor", opening);
+
+  // The details come first: no email address and no code are asked for.
+  await expect(page.getByTestId("j-register")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("j-email")).toHaveCount(0);
+  await expect(page.getByTestId("j-otp")).toHaveCount(0);
+  await noContactAsked(page);
   await expect(root).toHaveAttribute("data-access", "none");
-  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
-  await page.getByTestId("j-return").click();
-  await expect(root).toHaveAttribute("data-journey", "idle");
+  await expect(page.locator("#j-reg-title")).toHaveText("Visitor registration");
+  await expect(page.getByTestId("j-visitor-email")).toHaveCount(0);
+  await expect(page.getByTestId("j-visitor-name")).toHaveValue("");
+  await expect(page.getByTestId("j-visitor-id")).toHaveValue("");
+  await page.getByTestId("j-continue").click();
+  await expect(page.getByTestId("j-error")).toHaveText("Please enter your full name.");
+  await page.getByTestId("j-visitor-name").fill("Riya Sharma");
+  await page.getByTestId("j-visitor-id").fill("V-1001");
+  await page.getByTestId("j-host").click();
+  await page.getByTestId("j-host-search").fill("zzz");
+  await expect(page.getByTestId("j-host-pop")).toContainText("No match");
+  await page.getByTestId("j-host-search").fill("aad");
+  await expect(page.getByTestId("j-host-option")).toHaveText(["Aaditya"]);
+  await page.getByTestId("j-host-option").click();
+  await expect(page.getByTestId("j-host")).toContainText("Aaditya");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-visitor-register.png` });
+  await page.getByTestId("j-continue").click();
+  const lines = page.getByTestId("j-line");
+  await expect(lines.nth(3)).toHaveText("Jenny" + "Thank you, Riya Sharma. You would like to meet Aaditya, correct?", LONG);
+  await expect(page.getByTestId("j-confirm")).toBeVisible(LONG);
+  await expect(page.getByTestId("j-yes")).toHaveText("Yes, Continue");
+  await expect(page.getByTestId("j-no")).toHaveText("No, Change Details");
+  // No: the details open again. Nothing is saved before Yes.
+  await page.getByTestId("j-no").click();
+  await expect(page.getByTestId("j-visitor-name")).toHaveValue("Riya Sharma");
+  await page.getByTestId("j-visitor-id").fill("V-1002");
+  await page.getByTestId("j-continue").click();
+  await expect(page.getByTestId("j-confirm")).toBeVisible(LONG);
+  expect(() => savedVisitors()).toThrow();
+  await page.getByTestId("j-yes").click();
+  await expect(root).toHaveAttribute("data-access", "visitor", { timeout: 15_000 });
+  await expect(lines.last()).toHaveText("Jenny" + "Thank you, Riya Sharma. Your registration is complete. Please proceed to the elevator. Your destination is the 5th floor, where you will meet Aaditya.", LONG);
+  // One profile and one visit are on the server's disk.
+  let saved = savedVisitors();
+  expect(Object.keys(saved.visitors)).toEqual(["v-1002"]);
+  expect(saved.visitors["v-1002"]).toMatchObject({ name: "Riya Sharma", visitorId: "V-1002" });
+  expect(saved.visits).toMatchObject([{ visitorId: "V-1002", host: "Aaditya", floor: 5 }]);
+  const registeredAt = saved.visitors["v-1002"].registeredAt;
+
+  // The lift: no floor is asked for; it goes to Floor 5 by itself.
+  const lift = page.getByTestId("j-lift");
+  await expect(lift).toBeVisible(WALK);
+  await expect(lift).toContainText("Destination: Floor 5");
+  await expect(lift).toHaveAttribute("data-level", "5", { timeout: 240_000 });
+  await expect(page.getByTestId("j-floors")).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-journey", "idle", WALK);
+  await expect(root).toHaveAttribute("data-floor", "5");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 30_000 });
+  // Floor 5 as a place only: no monitoring panels, readings, time picker or pop-ups, and no data from the server.
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 5 – VISITOR ACCESS");
+  await expect(page.getByTestId("t3-banner")).toContainText("You are here to meet Aaditya.");
+  await expect(page.getByTestId("t3-user")).toHaveText("Riya Sharma · Visitor");
+  await expect(page.getByTestId("t3-live")).toHaveText("Visitor access: no monitoring data");
+  await expect(root).toHaveAttribute("data-live", "false");
+  for (const id of ["t3-system-hvac", "t3-info"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.locator(".t3-picker")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(/\d+\.\d\s*°C/);
+  for (const url of DATA_APIS) expect((await page.request.get(url)).status(), url).toBe(403);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-visitor-floor5.png` });
+  // No other floor: by the list, by the Floor box, or by another page.
+  await page.getByTestId("t3-overview").click();
   await expect(root).toHaveAttribute("data-floor", "overview");
-  await expect(page.getByTestId("t3-floors")).toBeVisible();
-  // A made-up access cookie opens nothing.
-  await page.context().addCookies([{ name: "bms_access", value: `${Buffer.from(JSON.stringify({ userId: "Aaditya01", role: "admin", displayName: "Aaditya", exp: Date.now() + 3_600_000 })).toString("base64url")}.AAAA`, url: baseURL!, httpOnly: true }]);
-  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
-  await page.reload();
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 30_000 });
+  for (const n of [1, 2, 3, 4, 6, 7, 8, 9]) {
+    await expect(page.getByTestId(`t3-floor-${n}`)).toContainText("Restricted");
+    await page.getByTestId(`t3-floor-${n}`).click();
+    await expect(page.getByTestId("t3-restricted")).toHaveText(RESTRICTED);
+    await expect(root).toHaveAttribute("data-floor", "overview");
+    await expect(page.getByTestId("t3-floor").locator(`option[value="${n}"]`)).toBeDisabled();
+  }
+  await expect(page.getByTestId("t3-floor-5")).toContainText("Visitor access");
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/test$/);
+
+  // The same Visitor ID comes again (written differently): the one profile is brought up to date, no second profile.
+  await page.getByTestId("t3-logout").click();
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-access", "none");
+  await enterAs(page, "visitor", opening);
+  await expect(page.getByTestId("j-register")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("j-visitor-name").fill("Riya S. Sharma");
+  await page.getByTestId("j-visitor-id").fill("v-1002");
+  if (!(await page.getByTestId("j-host").textContent())?.includes("Aaditya")) {
+    await page.getByTestId("j-host").click();
+    await page.getByTestId("j-host-option").click();
+  }
+  await page.getByTestId("j-continue").click();
+  await expect(page.getByTestId("j-confirm")).toBeVisible(LONG);
+  await page.getByTestId("j-yes").click();
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-access", "visitor", { timeout: 15_000 });
+  saved = savedVisitors();
+  expect(Object.keys(saved.visitors)).toEqual(["v-1002"]);
+  expect(saved.visitors["v-1002"]).toMatchObject({ name: "Riya S. Sharma", registeredAt });
+  expect(saved.visits).toHaveLength(2);
+  // The conversation can be made small and opened again.
+  await page.getByTestId("j-minimize").click();
+  await expect(page.getByTestId("j-last")).toBeVisible();
+  await page.getByTestId("j-minimize").click();
+  await expect(page.getByTestId("j-line").first()).toBeVisible();
+  await page.getByTestId("j-cancel").click();
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-journey", "idle");
+});
+
+/** A speech engine of the test's own, so what is said, in which voice and in which order can be read. */
+async function listenToVoices(page: Page) {
+  await page.addInitScript(() => {
+    const said: { text: string; voice: string; overlap: boolean }[] = [];
+    let busy = false;
+    const voices = [
+      { name: "Microsoft David - English (United States)", lang: "en-US", localService: true },
+      { name: "Google UK English Female", lang: "en-GB", localService: false },
+      { name: "Microsoft Ravi - English (India)", lang: "en-IN", localService: true },
+      { name: "Microsoft Heera - English (India)", lang: "en-IN", localService: true },
+    ];
+    class Utterance {
+      text: string;
+      voice: { name: string } | null = null;
+      lang = "";
+      rate = 1;
+      pitch = 1;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    const engine = {
+      getVoices: () => voices,
+      cancel: () => {
+        busy = false;
+      },
+      speak: (u: Utterance) => {
+        said.push({ text: u.text, voice: u.voice?.name ?? "", overlap: busy });
+        busy = true;
+        setTimeout(() => {
+          busy = false;
+          u.onend?.();
+        }, 300);
+      },
+    };
+    Object.defineProperty(window, "speechSynthesis", { value: engine, configurable: true });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: Utterance, configurable: true });
+    (window as unknown as { said: typeof said }).said = said;
+  });
+}
+const saidSoFar = (page: Page) => page.evaluate(() => (window as unknown as { said: { text: string; voice: string; overlap: boolean }[] }).said);
+const HEERA = "Microsoft Heera - English (India)";
+const RAVI = "Microsoft Ravi - English (India)";
+const QUICK = { timeout: 8_000 };
+/** Where the first-person camera stands and which way it looks: "x,y,z|yaw,pitch". */
+const eyeOf = async (page: Page) => (await page.getByTestId("t3-canvas").locator("canvas").getAttribute("data-eye")) ?? "";
+/** The camera is at the desk, facing Jenny (straight ahead), and does not move or turn while `act` is done. */
+async function steadyAtDesk(page: Page, act: () => Promise<void>) {
+  await expect.poll(async () => Math.abs(Number((await eyeOf(page)).split("|")[1]?.split(",")[0])), { timeout: 10_000 }).toBeLessThan(0.03);
+  const before = await eyeOf(page);
+  expect(Math.abs(Number(before.split(",")[0])), "the eyes are in front of Jenny").toBeLessThan(0.05);
+  await act();
+  await page.waitForTimeout(2500);
+  const nums = (eye: string) => eye.split(/[|,]/).map(Number);
+  const after = nums(await eyeOf(page));
+  nums(before).forEach((n, i) => expect(Math.abs(after[i] - n), `camera value ${i}`).toBeLessThan(0.03));
+}
+
+test("ON, voices and Skip Animation: every line is spoken in turn, and a skip never passes reception or the floor choice", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(900_000);
+  setMode(true);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page, baseURL!);
+  await listenToVoices(page);
+  await page.goto("/test");
+  const root = page.getByTestId("t3-page");
+  const skip = page.getByTestId("j-skip");
+  await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
+  const hello = await helloNow(page);
+  await expect(skip).toHaveCount(0);
+
+  // Employer. The way in is skipped: reception at once, and the whole conversation still takes place.
+  await page.getByTestId("t3-login").click();
+  await expect(skip).toHaveCount(0);
+  await page.getByTestId("j-role-employer").click();
+  await expect(root).toHaveAttribute("data-journey", "approach");
+  await expect(skip).toHaveText(/Skip Animation/);
+  await skip.click();
+  await expect(root).toHaveAttribute("data-journey", "greet", QUICK);
   await expect(root).toHaveAttribute("data-access", "none");
+  await expect(root).toHaveAttribute("data-floor", "overview");
+  await expect(skip).toHaveCount(0);
+  // The monitor and the tablet on the counter are dark until Jenny asks for the details.
+  const place = page.getByTestId("j-place");
+  await expect(place).toHaveAttribute("data-screens", "off");
+  if (SHOTS) {
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${SHOTS}/journey-skip-reception.png` });
+  }
+  const employerLines = [
+    ["Jenny", `Hello, ${hello}! Welcome to our building.`],
+    ["Shivam", `${hello}.`],
+    ["Jenny", "Welcome, Shivam Sir. May I know your badge number, please?"],
+    ["Shivam", "My badge number is 501."],
+    ["Jenny", "Thank you, Sir. Please enter your password to continue."],
+  ];
+  await expect(page.getByTestId("j-line")).toHaveText(employerLines.map(([who, text]) => who + text), { timeout: 90_000 });
+  await expect(page.getByTestId("j-password")).toBeVisible({ timeout: 15_000 });
+  await expect(skip).toHaveCount(0);
+  await expect(place).toHaveAttribute("data-screens", "on");
+  await expect(place).toHaveAttribute("data-result", "none");
+  // Typing in the dialog moves nothing: the eyes stay at the desk, on Jenny.
+  await steadyAtDesk(page, async () => {
+    await page.getByTestId("j-pass").click();
+    await page.getByTestId("j-pass").pressSequentially("abc", { delay: 120 });
+    await page.getByTestId("j-pass").fill("");
+  });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-desk-screens-employer.png` });
+  // Each line was spoken as it appeared: Jenny in her one female Indian English voice, Shivam in a male one, never two at a time.
+  let said = await saidSoFar(page);
+  expect(said.map((s) => s.text)).toEqual(employerLines.map(([, text]) => text));
+  expect(said.map((s) => s.voice)).toEqual(employerLines.map(([who]) => (who === "Jenny" ? HEERA : RAVI)));
+  expect(said.some((s) => s.overlap)).toBe(false);
+  // A wrong password: the message is shown and spoken, and nothing opens.
+  await page.getByTestId("j-pass").fill("wrong-password");
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText("Invalid Employee Details or Password. Please try again.");
+  await expect.poll(async () => (await saidSoFar(page)).at(-1)).toMatchObject({ text: "Invalid Employee Details or Password. Please try again.", voice: HEERA });
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(place).toHaveAttribute("data-result", "fail");
+  await page.getByTestId("j-pass").fill(EMPLOYER_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(root).toHaveAttribute("data-access", "employer", { timeout: 15_000 });
+  await expect(place).toHaveAttribute("data-result", "ok");
+  await expect(place).toHaveAttribute("data-screens", "on");
+  await expect(page.getByTestId("j-line").last()).toHaveText("Jenny" + "Please proceed to the elevator, Sir.", LONG);
+  said = await saidSoFar(page);
+  expect(said.slice(-2)).toMatchObject([{ text: "Thank you, Shivam Sir. Your access has been verified. Please proceed to the elevator.", voice: HEERA }, { text: "Please proceed to the elevator, Sir.", voice: HEERA }]);
+  // The way to the lift is skipped: the floor is still asked for, and no floor has opened.
+  await expect(root).toHaveAttribute("data-journey", "walkToLift", { timeout: 15_000 });
+  await skip.click();
+  await expect(page.getByTestId("j-floors")).toBeVisible(QUICK);
+  await expect(root).toHaveAttribute("data-journey", "choose");
+  await expect(root).toHaveAttribute("data-floor", "overview");
+  await expect(page.getByTestId("j-lift")).toHaveAttribute("data-level", "G");
+  await expect(skip).toHaveCount(0);
+  await expect(page.locator("#j-floors-title")).toHaveText("Which floor would you like to visit, Shivam Sir?");
+  if (SHOTS) {
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${SHOTS}/journey-skip-lift.png` });
+  }
+  // The floor is chosen; the ride is skipped, to that floor and no other. A second click does nothing more.
+  await page.getByTestId("j-floor-3").click();
+  await expect(root).toHaveAttribute("data-journey", /doorsClose2|ride2/);
+  await skip.dblclick();
+  await expect(root).toHaveAttribute("data-journey", "idle", QUICK);
+  await expect(root).toHaveAttribute("data-floor", "3");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 30_000 });
+  await expect(page.getByTestId("j-veil")).toHaveAttribute("data-on", "false");
+  await expect(skip).toHaveCount(0);
+  await expect(page.getByTestId("t3-user")).toHaveText("Shivam · Employer");
+  await page.waitForTimeout(4000);
+  await expect(root).toHaveAttribute("data-floor", "3");
+  await expect(root).toHaveAttribute("data-journey", "idle");
+
+  // Visitor. Both movements are skipped; the conversation, the details and the confirmation are not, and there is no floor choice.
+  await page.getByTestId("t3-logout").click();
+  await expect(root).toHaveAttribute("data-access", "none");
+  const before = (await saidSoFar(page)).length;
+  await page.getByTestId("t3-login").click();
+  await page.getByTestId("j-role-visitor").click();
+  await skip.click();
+  await expect(root).toHaveAttribute("data-journey", "greet", QUICK);
+  await expect(page.getByTestId("j-line")).toHaveText(["Jenny" + `Hello, ${hello}! Welcome to our building.`, "Visitor" + `${hello}.`, "Jenny" + "Welcome! May I have your details for today's visit, please?"], { timeout: 90_000 });
+  await expect(page.getByTestId("j-register")).toBeVisible({ timeout: 15_000 });
+  await expect(skip).toHaveCount(0);
+  await page.getByTestId("j-continue").click();
+  await expect(page.getByTestId("j-error")).toHaveText("Please enter your full name.");
+  await expect.poll(async () => (await saidSoFar(page)).at(-1)).toMatchObject({ text: "Please enter your full name.", voice: HEERA });
+  await expect(place).toHaveAttribute("data-screens", "on");
+  // The visitor's form: the eyes do not turn away from Jenny and the tablet while it is open and filled in.
+  await steadyAtDesk(page, async () => {
+    await page.getByTestId("j-visitor-name").fill("Arjun Mehta");
+    await page.getByTestId("j-visitor-id").fill("V-2001");
+  });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-desk-screens-visitor.png` });
+  if (!(await page.getByTestId("j-host").textContent())?.includes("Aaditya")) {
+    await page.getByTestId("j-host").click();
+    await page.getByTestId("j-host-option").click();
+  }
+  await page.getByTestId("j-continue").click();
+  await expect(page.getByTestId("j-confirm")).toBeVisible(LONG);
+  await steadyAtDesk(page, async () => {});
+  await expect(skip).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-access", "none");
+  await page.getByTestId("j-yes").click();
+  const last = "Thank you, Arjun Mehta. Your registration is complete. Please proceed to the elevator. Your destination is the 5th floor, where you will meet Aaditya.";
+  await expect(page.getByTestId("j-line").last()).toHaveText("Jenny" + last, LONG);
+  await expect(root).toHaveAttribute("data-journey", "walkToLift", { timeout: 30_000 });
+  said = (await saidSoFar(page)).slice(before);
+  expect(said.map((s) => s.text)).toEqual([`Hello, ${hello}! Welcome to our building.`, `${hello}.`, "Welcome! May I have your details for today's visit, please?", "Please enter your full name.", "Thank you, Arjun Mehta. You would like to meet Aaditya, correct?", last]);
+  expect(said.filter((s) => s.text !== `${hello}.`).every((s) => s.voice === HEERA)).toBe(true);
+  expect(said.some((s) => s.overlap)).toBe(false);
+  await skip.click();
+  await expect(root).toHaveAttribute("data-journey", "idle", QUICK);
+  await expect(root).toHaveAttribute("data-floor", "5");
+  await expect(page.getByTestId("j-floors")).toHaveCount(0);
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 5 – VISITOR ACCESS");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 30_000 });
+
+  // Admin, with the voices switched off: nothing more is said, and everything works as text.
+  await page.getByTestId("t3-logout").click();
+  await expect(root).toHaveAttribute("data-access", "none");
+  await page.getByTestId("t3-login").click();
+  await page.getByTestId("j-role-admin").click();
+  await skip.click();
+  await expect(page.getByTestId("j-chat")).toBeVisible(QUICK);
+  await page.getByTestId("j-sound").click();
+  await expect(page.getByTestId("j-sound")).toHaveAttribute("aria-pressed", "false");
+  const quietFrom = (await saidSoFar(page)).length;
+  await expect(page.getByTestId("j-password")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("j-userid").fill(ADMIN_ID);
+  await page.getByTestId("j-pass").fill("wrong-password");
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText("Invalid User ID or Password. Please try again.");
+  await page.getByTestId("j-pass").fill(ADMIN_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(root).toHaveAttribute("data-journey", "walkToLift", { timeout: 60_000 });
+  await skip.click();
+  await expect(page.getByTestId("j-floors")).toBeVisible(QUICK);
+  await page.getByTestId("j-floor-7").click();
+  await skip.click();
+  await expect(root).toHaveAttribute("data-journey", "idle", QUICK);
+  await expect(root).toHaveAttribute("data-floor", "7");
+  expect((await saidSoFar(page)).length).toBeLessThanOrEqual(quietFrom + 1);
 });
