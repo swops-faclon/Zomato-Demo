@@ -6,7 +6,8 @@ import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from
 import * as THREE from "three";
 import { Campus } from "./Campus";
 import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
-import { Sky } from "./CampusLife";
+import { DayNight } from "./DayNight";
+import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { RoofSign } from "./RoofSign";
@@ -552,6 +553,8 @@ function Rig({ focus, resetTick, floor, paused }: { focus: Vec2 | null; resetTic
 }
 
 export interface SceneProps {
+  /** The time of day in India, which sets the sky and the light of the building overview. */
+  daytime: DayMode;
   items: Item[];
   selected: string | null;
   system: SystemId;
@@ -606,7 +609,7 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked, shut, journey }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked, shut, journey, daytime }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
   const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
@@ -614,9 +617,8 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
     <>
       <Canvas camera={{ position: OVERVIEW_POSITION.toArray(), fov: 38, near: 0.1, far: 400 }} dpr={[1, 1.75]} gl={{ antialias: true, alpha: true }} onPointerMissed={() => onSelect(null)}>
         <TagLayer.Provider value={layer as RefObject<HTMLElement>}>
-          <ambientLight intensity={1.5} />
-          <directionalLight position={[8, 30, 14]} intensity={1.6} />
-          <directionalLight position={[-14, 10, -8]} intensity={0.5} color="#8FE9E0" />
+          {/* The scene's three lights and, in the overview, the sky of the time of day. On an open floor and in the reception the lights are as they always were. */}
+          <DayNight mode={daytime} overview={floor === null} lit={floor === null && (!walking || journey?.phase === "approach")} groundY={floorY(1) - 0.54} />
           <gridHelper args={[200, 100, "#1D4A58", "#12313C"]} position-y={floorY(floor ?? 1) - 0.56} raycast={noRaycast} />
           {/* During the journey the entrance level is the lobby itself, so its glass shell is not drawn. */}
           {FLOORS.map((n) => (walking && n === RECEPTION_FLOOR ? null : <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked || (shut?.includes(n) ?? false)} inert={walking} />))}
@@ -627,7 +629,6 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
             </>
           ) : null}
           {/* Whole building: the grounds round it. */}
-          <Sky show={floor === null} />
           <Campus y={floorY(1) - 0.54} show={floor === null} />
           {/* Whole building: the name board on the roof. */}
           {floor === null ? <RoofSign /> : null}

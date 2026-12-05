@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useDayMode } from "./daytime";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -451,6 +452,7 @@ export function TestDashboard({
   const upsKw = UPS_UNITS.map((u) => ups[u.id]?.outputKw).filter((v): v is number => typeof v === "number");
   const c = data.comparison;
   // The three headline values count up when their cards come on screen, then glide to each new reading.
+  const daytime = useDayMode();
   const energyShown = useTween(onFloorLive ? c.currentKwh : null);
   // Energy card, daily rows: EB + DG together, today so far against the whole of yesterday.
   // Both come from the two existing "today" readings of the dashboard data; a missing one gives no total.
@@ -470,9 +472,9 @@ export function TestDashboard({
   const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
 
   return (
-    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
+    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} />
       </div>
 
       <header className="t3-bar">

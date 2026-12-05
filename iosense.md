@@ -736,3 +736,12 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Asked for by the user. No API call, mapping or data changed.
 - The "eternal" logo is removed from every page: main dashboard header, 3D page header, UPS pages, AHU pop-up and sign-in page. The image file stays in `frontend/public/dashboard/`, unused.
 - `frontend/src/components/test3d/RoofSign.tsx`: a name board "Building Management System" with a small building mark, on posts at the front edge of the roof. Shown in the building overview only; it is gone when a floor is open. Decoration only: no data, no click, and the building, camera and floor tags are as before.
+
+### 3D test page: day, afternoon, evening and night in the building overview (2026-12-06)
+
+- Asked for by the user. No API call, mapping or data; only the look of the building overview on `/test`.
+- `frontend/src/components/test3d/daytime.ts`: the mode from the real clock in India (Asia/Kolkata): Day 06:00–12:00, Afternoon 12:00–16:00, Evening 16:00–19:00, Night 19:00–06:00. Checked every 20 s, so the scene changes without a reload. The mode is on the page root as `data-daytime`.
+- `frontend/src/components/test3d/DayNight.tsx`: sky colours, sun and moon, stars, the colour and strength of the scene's three lights, the far land, the light of the street lights on the ground, four lamps (entrance, car park, garden, road) and warm light inside the storeys. A change of mode glides over several seconds. "Day" is the scene exactly as it was before.
+- Only the overview follows the time of day. An open floor (Floor 5 monitoring, Floor 1, the floors under development) and the Ground Floor reception are lit exactly as before.
+- Not done: cast shadows (the scene has no shadow rendering; adding it would change how every floor is drawn). The trees' ground shades are as before.
+- To look at another time of day: `/test?daytime=day|afternoon|evening|night`. Without it the clock decides.
