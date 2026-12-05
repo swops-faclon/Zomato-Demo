@@ -519,5 +519,37 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Function: `getLastDataPoints`, in the dashboard's one request for all latest values.
 - Rule (user's): a reading of 1 or more is ON; anything else, or no reading, is OFF (`upsState` in `services/dashboard/runStatus.ts`). The age of the reading is not checked.
 - The card no longer shows the output load (`D56`–`D58`); those sensors are no longer requested.
-- Read only: no pop-up, no arrow, no write.
+- Read only: no write. The arrow of each card opens the UPS's own page (see "UPS pages").
 - Component `components/dashboard/UpsCard.tsx`; test `tests/ups.spec.ts`.
+
+### UPS pages (added 2026-12-05)
+
+One page per UPS at `/ups/<id>` (`ups-1` … `ups-4`), opened by the arrow of its card; "Back" returns to the main dashboard. Read only. Signed out, the page asks for sign-in (as every page except the home page).
+
+| Reading | Sensors (phase R, Y, B) | Unit |
+|---|---|---|
+| Input voltage | `D0`, `D1`, `D2` | V |
+| Input current | `D12`, `D13`, `D14` | A |
+| Input power factor | `D52`, `D53`, `D54` | – |
+| Output voltage | `D4`, `D5`, `D6` | V |
+| Output current | `D16`, `D17`, `D18` | A |
+| Output power | `D40`, `D41`, `D42` | kW |
+| Output load | `D56`, `D57`, `D58` | % |
+| Bypass voltage | `D8`, `D9`, `D10` | V |
+
+| Reading | Sensor |
+|---|---|
+| Input / output / bypass frequency | `D20` / `D21` / `D22` (Hz) |
+| Battery voltage +ve / −ve | `D24` / `D25` (V) |
+| Input Power Mode (UPS-1), UPS Running Status (UPS-2…4) | `D60`, shown as the number IOsense gives (its status table is not known) |
+| Network Strength, ON / OFF | `RSSI` |
+| UPS-1 only: battery capacity, discharge current, charging current, UPS temperature | `D33` (%), `D28` (A), `D30` (A), `D37` (°C) |
+| UPS-1 only: flags | `D61` Inverter Supply, `D62` UPS On Bypass, `D63` Rectifier Fault, `D64` Inverter Fault, `D65` Overload, `D66` Battery Low, `D67` Mains Frequency Abnormal, `D68` Mains Voltage Abnormal, `D69` Over Temperature |
+
+- On UPS-2, UPS-3 and UPS-4 the sensors `D28`–`D37` and `D61`–`D69` have no name and no data in IOsense, so their pages do not show those rows.
+- Key numbers: Output Load = mean of `D56`–`D58`; Output Power = sum of `D40`–`D42`.
+- Flags (assumed, not confirmed): 1 = Yes / ACTIVE, 0 = No / NORMAL. Fault flags are red when 1.
+- Not shown: Load Peak Ratio (`D48`–`D50`), negative battery currents (`D29`, `D31`), `D32`.
+- Latest values: `getLastDataPoints`, one request per page; route `GET /api/ups?unit=<id>` for the one-minute refresh (401 signed out, 400 unknown unit, 502 IOsense failure).
+- Chart: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=load|power|outputVoltage|inputVoltage`, one line per phase (keys `r`, `y`, `b`), hourly / daily / monthly mean over the page's own period (default Today).
+- Code: `services/dashboard/ups.ts`, `upsData.ts`, `config.ts` (`UPS_PAGE`), `app/ups/[unit]/page.tsx`, `components/ups/UpsDashboard.tsx`; test `tests/upsPage.spec.ts`.

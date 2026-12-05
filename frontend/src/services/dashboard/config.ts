@@ -255,12 +255,55 @@ export const RUN_STATUS_UNITS: RunStatusUnit[] = [
  * sensor (RSSI): a reading of 1 or more is ON, anything else is OFF.
  */
 export const UPS_UNITS = [
-  { label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1" },
-  { label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2" },
-  { label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3" },
-  { label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4" },
+  { id: "ups-1", label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1", extended: true },
+  { id: "ups-2", label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2", extended: false },
+  { id: "ups-3", label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3", extended: false },
+  { id: "ups-4", label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4", extended: false },
 ];
 export const UPS_STATUS_SENSOR = "RSSI";
+
+/**
+ * Sensors of a UPS's own page (/ups/<id>), the same on all four devices unless
+ * noted. Names are IOsense's. "extended" readings exist only on a unit marked
+ * `extended` (UPS-1): on the other three those sensors have no name and no data.
+ */
+export const UPS_PAGE = {
+  /** One row per quantity, one sensor per phase in the order R, Y, B. */
+  phases: [
+    { key: "inputVoltage", group: "Input", label: "Voltage", unit: "V", decimals: 1, sensors: ["D0", "D1", "D2"] },
+    { key: "inputCurrent", group: "Input", label: "Current", unit: "A", decimals: 1, sensors: ["D12", "D13", "D14"] },
+    { key: "inputPf", group: "Input", label: "Power Factor", unit: "", decimals: 2, sensors: ["D52", "D53", "D54"] },
+    { key: "outputVoltage", group: "Output", label: "Voltage", unit: "V", decimals: 1, sensors: ["D4", "D5", "D6"] },
+    { key: "outputCurrent", group: "Output", label: "Current", unit: "A", decimals: 1, sensors: ["D16", "D17", "D18"] },
+    { key: "outputPower", group: "Output", label: "Power", unit: "kW", decimals: 1, sensors: ["D40", "D41", "D42"] },
+    { key: "outputLoad", group: "Output", label: "Load", unit: "%", decimals: 1, sensors: ["D56", "D57", "D58"] },
+    { key: "bypassVoltage", group: "Bypass", label: "Voltage", unit: "V", decimals: 1, sensors: ["D8", "D9", "D10"] },
+  ],
+  frequency: { input: "D20", output: "D21", bypass: "D22" },
+  battery: { positive: "D24", negative: "D25" },
+  /** D60: "Input Power mode" on UPS-1, "UPS running status" on the others. Shown as the number IOsense gives. */
+  mode: "D60",
+  extended: {
+    battery: [
+      { key: "capacity", label: "Battery Capacity", unit: "%", sensor: "D33" },
+      { key: "discharge", label: "Discharge Current", unit: "A", sensor: "D28" },
+      { key: "charge", label: "Charging Current", unit: "A", sensor: "D30" },
+      { key: "temperature", label: "UPS Temperature", unit: "°C", sensor: "D37" },
+    ],
+    /** 0 / 1 flags. `fault` ones are shown in red when 1. */
+    flags: [
+      { key: "inverterSupply", label: "Inverter Supply", sensor: "D61", fault: false },
+      { key: "onBypass", label: "UPS On Bypass", sensor: "D62", fault: false },
+      { key: "rectifierFault", label: "Rectifier Fault", sensor: "D63", fault: true },
+      { key: "inverterFault", label: "Inverter Fault", sensor: "D64", fault: true },
+      { key: "overload", label: "Overload", sensor: "D65", fault: true },
+      { key: "batteryLow", label: "Battery Low", sensor: "D66", fault: true },
+      { key: "mainsFrequency", label: "Mains Frequency Abnormal", sensor: "D67", fault: true },
+      { key: "mainsVoltage", label: "Mains Voltage Abnormal", sensor: "D68", fault: true },
+      { key: "overTemperature", label: "Over Temperature", sensor: "D69", fault: true },
+    ],
+  },
+};
 
 export const SITE_TIMEZONE = "Asia/Kolkata";
 /** Offset of the site from UTC, used to find today's midnight. */

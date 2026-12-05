@@ -10,11 +10,11 @@ test("a Network Strength of 1 or more is ON, anything else is OFF; each UPS has 
   expect([1, 1.5, 20, 31].map((v) => upsState(v))).toEqual(["on", "on", "on", "on"]);
   expect([0, 0.99, -1, -70, null, undefined, Number.NaN].map((v) => upsState(v))).toEqual(["off", "off", "off", "off", "off", "off", "off"]);
   expect(UPS_STATUS_SENSOR).toBe("RSSI");
-  expect(UPS_UNITS).toEqual([
-    { label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1" },
-    { label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2" },
-    { label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3" },
-    { label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4" },
+  expect(UPS_UNITS.map(({ id, label, devID }) => ({ id, label, devID }))).toEqual([
+    { id: "ups-1", label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1" },
+    { id: "ups-2", label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2" },
+    { id: "ups-3", label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3" },
+    { id: "ups-4", label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4" },
   ]);
 });
 
@@ -23,7 +23,7 @@ test("signed out, the UPS cards show names only", async ({ page }) => {
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "false");
   for (const unit of UPS_UNITS) {
     const box = page.getByTestId(`ups-status-${runSlug(unit.label)}`);
-    await expect(box).toHaveText(unit.label);
+    await expect(box).toContainText(unit.label);
     await expect(box.locator("img")).toHaveCount(0);
   }
 });
@@ -52,7 +52,7 @@ test("signed in, each UPS card shows the ON or OFF image of its own live Network
     const expected = upsState(value);
     await expect(box).toHaveAttribute("data-status", expected);
     await expect(box.locator("img")).toHaveAttribute("alt", expected.toUpperCase());
-    await expect(box.locator("button")).toHaveCount(0);
+    await expect(box.getByRole("link")).toHaveAttribute("href", `/ups/${unit.id}`);
     report.push(`${unit.label}  ${unit.devID}/RSSI = ${value ?? "no reading"} at ${row?.time ?? "-"} -> ${expected.toUpperCase()}`);
   }
   console.log("\nUPS status, straight from IOsense:\n" + report.join("\n") + "\n");
