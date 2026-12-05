@@ -550,8 +550,6 @@ export function TestDashboard({
           </span>
         )}
         <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⟲ Reset view</button>
-        {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-        <img src="/dashboard/eternal-logo.png" alt="eternal" className="t3-logo" />
       </header>
       {error ? <p role="status" className="t3-error" data-testid="t3-error">Live refresh failed: {error}. Showing the last values received.</p> : null}
       {restricted ? <p role="alert" className="t3-restricted" data-testid="t3-restricted">{RESTRICTED_MESSAGE}</p> : null}

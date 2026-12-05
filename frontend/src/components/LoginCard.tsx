@@ -9,8 +9,6 @@ interface LoginCardProps {
 export function LoginCard({ error }: LoginCardProps) {
   return (
     <div className="flex w-full max-w-md flex-col items-center gap-4 text-center">
-      {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-      <img src="/dashboard/eternal-logo.png" alt="eternal" width={2678} height={880} className="h-10 w-auto" />
       {error ? (
         <p
           role="alert"

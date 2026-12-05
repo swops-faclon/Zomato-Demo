@@ -104,8 +104,6 @@ export function UpsHeader({ data, live }: { data: UpsDetail; live: boolean }) {
       {live ? null : (
         <p role="status" data-testid="ups-signed-out" className="text-[13px] text-[#667085]">Not signed in to IOsense: no values are shown.</p>
       )}
-      {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-      <img src="/dashboard/eternal-logo.png" alt="eternal" width={2678} height={880} className="h-[40px] w-auto shrink-0 mix-blend-multiply" />
     </header>
   );
 }

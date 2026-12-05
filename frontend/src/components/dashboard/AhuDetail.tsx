@@ -235,8 +235,6 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
     <>
       <TimePicker selection={selection} loading={trendLoading} onChange={setSelection} idPrefix="ahu-time" panel="centered" />
       <div className="flex shrink-0 items-center gap-4">
-        {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-        <img src="/dashboard/eternal-logo.png" alt="eternal" width={2678} height={880} className="h-[40px] w-auto mix-blend-multiply" />
         <button
           type="button"
           aria-label="Close"

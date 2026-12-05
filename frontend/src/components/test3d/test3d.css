@@ -19,7 +19,6 @@
 .t3-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .t3-live i { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
 .t3-live[data-live="false"] i { background: #8a96a3; box-shadow: none; }
-.t3-logo { margin-left: auto; height: 30px; width: auto; background: #fff; border-radius: 6px; padding: 3px 8px; }
 .t3-panel { position: absolute; background: rgba(8, 20, 27, 0.93); border: 1px solid #1c3a46; border-radius: 14px; padding: 12px; z-index: 20; overflow: auto; }
 .t3-left { left: 14px; top: 72px; bottom: 14px; width: clamp(210px, 15vw, 270px); }
 .t3-right { right: 14px; top: 72px; bottom: 14px; width: clamp(270px, 20vw, 360px); }

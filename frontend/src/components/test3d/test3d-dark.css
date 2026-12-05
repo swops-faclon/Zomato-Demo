@@ -178,7 +178,6 @@
 .t3-dark svg [stroke="#FFF" i] { stroke: #10252f; }
 .t3-dark svg [stroke="white" i] { stroke: #10252f; }
 .t3-dark [role="dialog"] { box-shadow: 0 0 0 1px #1f4250, 0 24px 70px rgba(0, 0, 0, 0.7); }
-.t3-dark img[src*="eternal-logo"] { mix-blend-mode: normal; background: #fff; border-radius: 6px; padding: 3px 8px; box-sizing: content-box; }
 .t3-dark input, .t3-dark select { background-color: #0a1921; color: #e6f4f3; border-color: #1f4250; }
 .t3-dark ::-webkit-scrollbar { width: 10px; height: 10px; }
 .t3-dark ::-webkit-scrollbar-thumb { background: #1f4250; border-radius: 5px; }
