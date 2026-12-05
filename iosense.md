@@ -644,3 +644,11 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Shown in the building overview only; everything stands still and fades out while a floor is open.
 - Decoration only: no API call, no sensor, no click. The building, its lights, the Floor 5 people, the camera and the floor selection are unchanged.
 - Small changes to the campus that the traffic needed: the car that stood at the entrance now drives, three walking people keep off the driveway and the inner road, and the kerb is open where the driveway joins the inner road.
+
+### 3D test page: furniture and people in the Floor 5 zones (2026-12-05)
+
+- Asked for by the user: workstations and staff in Zones A to D, meetings in Zone E, a cafeteria in Zone F.
+- `frontend/src/components/test3d/floor5Furniture.ts`: 105 tables and 524 chairs at the places the floor plan picture draws them. Zones A to E were read from the picture by the outline of each table and chair; the cafeteria's eleven tables and two counters were read off the drawing by hand.
+- `Floor5Life.tsx`: desks with screens and keyboards, meeting tables with a display and sometimes a presenter, cafeteria tables with plates and cups, and people who type, read, talk, listen, eat and drink, each on a different rhythm. About two thirds of the chairs are taken.
+- The plan also has meeting rooms inside Zones A to D; meetings are shown there too. The open tables of Zone E hold team meetings (laptops, no desktop screens), as the user asked for Zone E.
+- Decoration only: no API call, no sensor, no click. Zones, rooms, equipment, colours, camera and all monitoring are unchanged. The corridor walkers are now drawn at the same size as the seated people (smaller than before), to fit the furniture of the plan.

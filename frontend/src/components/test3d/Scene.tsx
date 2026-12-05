@@ -5,6 +5,7 @@ import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Campus } from "./Campus";
+import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { Sky } from "./CampusLife";
 import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR } from "./Building";
@@ -561,12 +562,14 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
         if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={ready && system === "zones" && !selected} />;
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
       })}
-      {/* Two people on every corridor, each keeping to one side. */}
+      {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}
       {WALKS.flatMap((path, i) =>
         [0, 1].map((k) => (
-          <Figure key={`${i}-${k}`} path={path} speed={0.5 + ((i + k) % 3) * 0.13} offset={i * 2.3 + k * 5.1} side={k ? 0.14 : -0.14} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} />
+          <Figure key={`${i}-${k}`} path={path} speed={0.36 + ((i + k) % 3) * 0.08} offset={i * 2.3 + k * 5.1} side={k ? 0.09 : -0.09} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} scale={PERSON_SCALE} />
         )),
       )}
+      {/* Furniture and people of the zones, where the plan draws tables and chairs. */}
+      <Floor5Life />
     </group>
   );
 }
