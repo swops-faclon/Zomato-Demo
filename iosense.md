@@ -635,3 +635,12 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - `frontend/src/components/test3d/Campus.tsx`: public road with footpaths and crossing, boundary wall, gate with security cabin and barriers, driveway, inner road, forecourt and entrance canopy, car park with parked cars, gardens with paths, seating circle, benches, flower beds, trees, shrubs, street lights, bins, sign boards and people. Shown only in the building overview; it fades out when a floor is opened.
 - Decoration only: no API call, no sensor, no click. The building, the Floor 5 people, the camera and the floor selection are unchanged.
 - There is no site drawing, so the campus is a general office campus, not a survey of the real site.
+
+### 3D test page: moving vehicles, sky, clouds and birds (2026-12-05)
+
+- Asked for by the user: living surroundings in the building overview.
+- `frontend/src/components/test3d/traffic.ts`: routes and movement of nine vehicles (sedans, SUVs, a van, a truck). Left-hand traffic; two of them visit the site through the gate (the barriers rise for them), stop at the entrance, and give way when they rejoin the public road. A 30-minute run of this logic showed no contact between vehicles and no jam.
+- `CampusLife.tsx`: the vehicles, nine drifting clouds, twelve birds (one group of five, one of three, one pair, two alone) and a daylight sky dome. `Merged.tsx` draws the still parts of the campus as a few merged shapes, to keep the page light.
+- Shown in the building overview only; everything stands still and fades out while a floor is open.
+- Decoration only: no API call, no sensor, no click. The building, its lights, the Floor 5 people, the camera and the floor selection are unchanged.
+- Small changes to the campus that the traffic needed: the car that stood at the entrance now drives, three walking people keep off the driveway and the inner road, and the kerb is open where the driveway joins the inner road.

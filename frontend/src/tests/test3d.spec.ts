@@ -66,8 +66,16 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   await expect(root).toHaveAttribute("data-moving", "false", { timeout: 10_000 });
 
   // Floor 5: the loading text, then the monitoring view with no construction text.
+  // The text is on screen for the 2.5 seconds of the move only, so the page itself notes that it was shown.
+  await page.evaluate(() => {
+    const w = window as unknown as { __loadingText?: string };
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-testid="t3-loading"]');
+      if (el) w.__loadingText = el.textContent ?? "";
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await page.getByTestId("t3-floor-5").click();
-  await expect(page.getByTestId("t3-loading")).toHaveText("Loading Floor 5 Monitoring...");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __loadingText?: string }).__loadingText)).toBe("Loading Floor 5 Monitoring...");
   await expect(root).toHaveAttribute("data-moving", "false", { timeout: 10_000 });
   await expect(page.getByTestId("t3-banner")).toHaveCount(0);
   await expect(page.getByTestId("t3-loading")).toHaveCount(0);

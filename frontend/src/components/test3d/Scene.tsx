@@ -5,6 +5,7 @@ import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Campus } from "./Campus";
+import { Sky } from "./CampusLife";
 import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR } from "./Building";
 import { Figure } from "./figures";
@@ -586,6 +587,7 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
             <FloorShell key={n} n={n} open={floor} onOpen={onFloor} />
           ))}
           {/* Whole building: the grounds round it. */}
+          <Sky show={floor === null} />
           <Campus y={floorY(1) - 0.54} show={floor === null} />
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
