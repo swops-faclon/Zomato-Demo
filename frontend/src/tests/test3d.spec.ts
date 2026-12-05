@@ -83,7 +83,7 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   // Every zone's tag carries its temperature and, under it, its humidity.
   const zoneTags = page.locator(".t3-labels .t3-tag").filter({ hasText: /Zone-/ });
   await expect(zoneTags).toHaveCount(6);
-  for (const tag of await zoneTags.all()) await expect(tag).toHaveText(/Zone-.*\d+\.\d °C\s*\d+\.\d % RH/);
+  for (const tag of await zoneTags.all()) await expect(tag).toHaveText(/Zone-.*\d+\.\d °C\s*\d+\.\d %$/);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-overview.png` });
 
   // The three cards carry real numbers.

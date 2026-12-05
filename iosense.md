@@ -655,5 +655,5 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 
 ### 3D test page: humidity on the zone tags (2026-12-05)
 
-- Asked for by the user: each zone's tag on Floor 5 shows its humidity under its temperature (for example "22.7 °C" and "65.5 % RH").
+- Asked for by the user: each zone's tag on Floor 5 shows its humidity under its temperature (for example "22.7 °C" and "65.5 %").
 - No new API call or mapping: the value is the zone's existing `humidity` reading of the dashboard data (`callouts.<zone>.humidity`), the same one the zone's info card and the main dashboard already show. A zone with no humidity reading shows the temperature only.
