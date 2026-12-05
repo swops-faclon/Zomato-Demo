@@ -555,6 +555,7 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=load|power|
 - Alarm rule (user's): 1 = red "Alarm", 0 = green "Normal", missing or any other value = grey "Unknown" (`alarmState` in `services/dashboard/ups.ts`). Each alarm has its own indicator.
 - Gauge scales are those of the user's reference image; IOsense holds no range for these sensors.
 - One time picker in the page header sets the period of all three charts. Gauges and alarms always show the latest reading.
+- Look (user's second reference, a card dashboard, 2026-12-05): five key numbers (Output Load = mean of `D56`–`D58`, Output Power = sum of `D40`–`D42`, Input Voltage = mean of `D0`–`D2`, Output Voltage = mean of `D4`–`D6`, Battery Voltage `D24`), a side rail that jumps to Input / Output / Bypass / Battery / Alarms, average / highest / lowest under each gauge group, the latest readings over each chart, and the alarm list with each alarm's datapoint. All derived from the same live readings; no new sensor.
 - Every sensor name was checked against the IOsense metadata of `ZMGBMS_Z1`.
 - Code: `components/ups/UpsMonitoring.tsx`, `components/ups/shared.tsx`, `config.ts` (`UPS_PAGE.alarms`, `UPS_PAGE.gauges`).
 
