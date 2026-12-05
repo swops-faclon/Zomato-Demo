@@ -44,3 +44,7 @@ next-env.d.ts
 # playwright
 /test-results/
 /playwright-report/
+
+# Application accounts (password hashes) and the key that signs the access cookie: kept on the server only.
+/config/users.json
+/config/.access-secret

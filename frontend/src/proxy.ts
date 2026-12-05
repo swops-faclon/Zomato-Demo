@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { ACCESS_COOKIE, opensFloors, readAccessToken } from "@/security/access";
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
 
 // Kept in sync with SESSION_COOKIE in auth/config.ts (that module is server-only).
@@ -28,15 +29,19 @@ const SESSION_COOKIE = "iosense_session";
  * - ON: every data API answers 403 and every monitoring page goes to the building overview
  *   (/test), so no floor reading leaves the server, whatever the browser asks for. Sign-in
  *   (/api/auth, /login) keeps working, and signing in does not open the floors.
+ *   The one exception is a user whose password was verified at reception (security/access.ts):
+ *   with a valid Admin access session the floors and their data open as with Security Mode OFF.
+ *   Choosing a role is not enough; only the signed cookie set after the password check counts.
  * - OFF: nothing below changes.
  */
 export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const hasSession = request.cookies.has(SESSION_COOKIE);
-  const secured = isSecurityModeOn();
+  // Restricted: Security Mode is ON and this browser holds no verified Admin access session.
+  const secured = isSecurityModeOn() && !opensFloors(readAccessToken(request.cookies.get(ACCESS_COOKIE)?.value));
 
   if (pathname.startsWith("/api/")) {
-    if (secured && !pathname.startsWith("/api/auth/") && pathname !== "/api/security-mode") {
+    if (secured && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/access/") && pathname !== "/api/security-mode") {
       return NextResponse.json(
         { success: false, error: RESTRICTED_MESSAGE, restricted: true },
         { status: 403, headers: { "Cache-Control": "no-store" } },

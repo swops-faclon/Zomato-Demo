@@ -1,4 +1,6 @@
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 // Security Mode, both states, and the reception on Floor 1. The setting is one file on the server;
@@ -15,7 +17,14 @@ const setMode = (enabled: boolean) => writeFileSync(FILE, JSON.stringify({ enabl
 
 test.describe.configure({ mode: "serial" });
 test.use({ actionTimeout: 20_000 });
-test.beforeAll(() => setMode(false));
+// The Admin account of the tests: the User ID of the real one, with a password made for this run only.
+const ADMIN_ID = "Aaditya01";
+const ADMIN_PASSWORD = `T-${randomBytes(9).toString("base64url")}$1`;
+test.beforeAll(() => {
+  setMode(false);
+  rmSync(process.env.USERS_FILE!, { force: true });
+  execFileSync("node", ["scripts/set-user.mjs", ADMIN_ID, "admin", "Aaditya"], { env: { ...process.env, USER_PASSWORD: ADMIN_PASSWORD } });
+});
 test.afterAll(() => setMode(false));
 
 async function signIn(page: Page, baseURL: string) {
@@ -125,7 +134,7 @@ test("ON: every monitoring page leads to the building overview, and signed out i
   setMode(true);
   await page.goto("/");
   await expect(page).toHaveURL(/\/login\?next=%2Ftest$/);
-  await expect(page.getByTestId("signed-out-message")).toBeVisible();
+  await expect(page.getByTestId("signed-out-message").last()).toBeVisible();
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await signIn(page, baseURL!);
   for (const url of ["/", "/ups", "/ups/ups-1", "/test?floor=5", "/anything/else"]) {
@@ -212,14 +221,17 @@ test("ON: the overview works, Login opens the sign-in page, and no floor opens b
   // No data API gave an answer other than a refusal (the page asks for none).
   expect(dataAnswers.filter((a) => !a.startsWith("403 "))).toEqual([]);
 
-  // Login: enabled, and it opens the existing sign-in page. Signing in does not open the floors.
+  // Login: enabled, and it shows exactly the three roles. Choosing nothing opens nothing.
   const login = page.getByTestId("t3-login");
   await expect(login).toBeEnabled();
-  await expect(login).toHaveAttribute("href", "/login");
   await login.click();
-  await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByTestId("signed-out-message")).toBeVisible();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/security-on-login.png` });
+  await expect(page.getByTestId("j-roles")).toBeVisible();
+  await expect(page.locator(".j-role b")).toHaveText(["Admin", "Employer", "Visitor"]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/security-on-roles.png` });
+  await page.getByTestId("j-roles-close").click();
+  await expect(page.getByTestId("j-roles")).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(root).toHaveAttribute("data-floor", "overview");
   expect(errors).toEqual([]);
 });
 
@@ -248,4 +260,208 @@ test("a change of the setting reaches an open page: ON closes an open floor, OFF
   await expect(page.getByTestId("t3-system-hvac")).toBeVisible();
   await page.goto("/");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+});
+
+// ---------------------------------------------------------------- the sign-in journey
+
+const WALK = { timeout: 240_000 };
+
+/** From the Login button to the password dialog: role, walk into the lobby, Jenny's greeting. */
+async function toPassword(page: Page) {
+  const root = page.getByTestId("t3-page");
+  // Notes from inside the page when Jenny's typing indicator is shown (it is on screen for about a second).
+  await page.evaluate(() => {
+    const w = window as unknown as { sawTyping?: boolean };
+    w.sawTyping = false;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="j-typing"]')) w.sawTyping = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByTestId("t3-login").click();
+  await expect(page.locator(".j-role b")).toHaveText(["Admin", "Employer", "Visitor"]);
+  await page.getByTestId("j-role-admin").click();
+  await expect(root).toHaveAttribute("data-journey", "approach");
+  await expect(page.getByTestId("j-place")).toContainText("Ground Floor");
+  // No Ground Floor in the list of floors, and no floor panel during the walk.
+  await expect(page.getByTestId("t3-floor").locator("option")).toHaveText(["Building Overview", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Floor ${n}`)]);
+  await expect(page.getByTestId("t3-floors")).toHaveCount(0);
+  // The walk in ends at the desk; Jenny types, then greets by the time of day.
+  await expect(page.getByTestId("j-chat")).toBeVisible(WALK);
+  await expect(page.getByTestId("j-chat-name")).toHaveText("Jenny – Receptionist");
+  await expect(page.getByTestId("j-sound")).toHaveAttribute("aria-pressed", "true");
+  const hour = await page.evaluate(() => new Date().getHours());
+  const hello = hour >= 5 && hour < 12 ? "Good Morning" : hour >= 12 && hour < 17 ? "Good Afternoon" : "Good Evening";
+  const lines = page.getByTestId("j-line");
+  await expect(lines).toHaveText([`Jenny` + `Hello, ${hello} Aaditya Sir.`, `Aaditya` + `${hello}.`, `Jenny` + "Please enter your password, Sir."], { timeout: 30_000 });
+  expect(await page.evaluate(() => (window as unknown as { sawTyping?: boolean }).sawTyping)).toBe(true);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-jenny.png` });
+  await expect(page.getByTestId("j-password")).toBeVisible({ timeout: 15_000 });
+  await expect(root).toHaveAttribute("data-journey", "password");
+}
+
+/** From the right password to the floor dialog in the lift. */
+async function toFloors(page: Page) {
+  const root = page.getByTestId("t3-page");
+  await page.getByTestId("j-userid").fill(ADMIN_ID);
+  await page.getByTestId("j-pass").fill(ADMIN_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-password")).toHaveCount(0, { timeout: 15_000 });
+  await expect(root).toHaveAttribute("data-access", "admin");
+  const lines = page.getByTestId("j-line");
+  await expect(lines.nth(3)).toHaveText("Jenny" + "Thank you, Sir.", { timeout: 15_000 });
+  await expect(lines.nth(4)).toHaveText("Jenny" + "Please proceed to the elevator, Sir.", { timeout: 15_000 });
+  // The walk to the lift and in at the open doors; inside, the floor is asked for at once, before the lift moves.
+  await expect(root).toHaveAttribute("data-journey", "walkToLift", { timeout: 15_000 });
+  const lift = page.getByTestId("j-lift");
+  await expect(lift).toBeVisible(WALK);
+  await expect(lift).toHaveAttribute("data-doors", "open");
+  await expect(lift).toHaveAttribute("data-level", "G");
+  await expect(page.getByTestId("j-floors")).toBeVisible(WALK);
+  await expect(lift).toHaveAttribute("data-doors", "open");
+  await expect(lift).toHaveAttribute("data-level", "G");
+  await expect(lift).toHaveAttribute("data-moving", "no");
+  await expect(page.locator("#j-floors-title")).toHaveText("Which floor would you like to visit, Aaditya Sir?");
+  await expect(page.locator(".j-floor small")).toHaveText([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Floor ${n}`));
+}
+
+async function rideTo(page: Page, n: number) {
+  const root = page.getByTestId("t3-page");
+  await page.getByTestId(`j-floor-${n}`).click();
+  await expect(page.getByTestId("j-floors")).toHaveCount(0);
+  const lift = page.getByTestId("j-lift");
+  // Only now the doors close and the lift goes up, its indicator counting the floors.
+  await expect(lift).toHaveAttribute("data-doors", "closed");
+  await expect(lift).toHaveAttribute("data-moving", "up", { timeout: 15_000 });
+  await expect(lift).toHaveAttribute("data-level", String(n), { timeout: 30_000 });
+  await expect(root).toHaveAttribute("data-journey", "exitLift", { timeout: 20_000 });
+  await expect(lift).toHaveAttribute("data-doors", "open");
+  // Out of the lift, onto the chosen floor.
+  await expect(root).toHaveAttribute("data-journey", "idle", WALK);
+  await expect(root).toHaveAttribute("data-floor", String(n));
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 30_000 });
+  await expect(page.getByTestId("j-veil")).toHaveAttribute("data-on", "false");
+}
+
+test("ON, Admin journey: roles, Jenny's greeting, a wrong password is refused, the right one leads by lift to Floor 4", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(900_000);
+  setMode(true);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error" && !/status of 40[13]/.test(m.text())) errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page, baseURL!);
+  await page.goto("/test");
+  const root = page.getByTestId("t3-page");
+  await expect(root).toHaveAttribute("data-security", "on");
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
+  // Nothing that reaches the browser holds a password or its hash.
+  const html = await (await page.request.get("/test")).text();
+  expect(html).not.toContain(ADMIN_PASSWORD);
+  expect(html).not.toMatch(/scrypt|"hash"|"salt"/);
+
+  await toPassword(page);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-reception-password.png` });
+  // The dialog: the User ID is shown, the password is masked, and Show / Hide works.
+  await expect(page.getByTestId("j-userid")).toHaveValue(ADMIN_ID);
+  const pass = page.getByTestId("j-pass");
+  await expect(pass).toHaveAttribute("type", "password");
+  await pass.fill("not-the-password");
+  await page.getByTestId("j-show").click();
+  await expect(pass).toHaveAttribute("type", "text");
+  await page.getByTestId("j-show").click();
+  await expect(pass).toHaveAttribute("type", "password");
+  // A wrong password, then a wrong User ID with the right password: refused, still at reception, nothing opens.
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText("Invalid User ID or Password. Please try again.");
+  await page.getByTestId("j-userid").fill("Aaditya02");
+  await pass.fill(ADMIN_PASSWORD);
+  await page.getByTestId("j-submit").click();
+  await expect(page.getByTestId("j-error")).toHaveText("Invalid User ID or Password. Please try again.");
+  await expect(root).toHaveAttribute("data-journey", "password");
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(page.getByTestId("j-lift")).toHaveCount(0);
+  await expect(page.getByTestId("j-floors")).toHaveCount(0);
+  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
+  expect((await page.context().cookies()).some((c) => c.name === "bms_access")).toBe(false);
+
+  await toFloors(page);
+  const cookie = (await page.context().cookies()).find((c) => c.name === "bms_access");
+  expect(cookie?.httpOnly).toBe(true);
+  expect(cookie?.value).not.toContain(ADMIN_PASSWORD);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-lift-floors.png` });
+  await rideTo(page, 4);
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 4 – UNDER DEVELOPMENT");
+  await expect(page.getByTestId("t3-system-hvac")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-floor4.png` });
+
+  // The same session: no password again. The page opens signed in, and the floors open directly.
+  await page.reload();
+  await expect(root).toHaveAttribute("data-access", "admin");
+  await expect(page.getByTestId("t3-user")).toHaveText("Aaditya · Admin");
+  await expect(page.getByTestId("t3-login")).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await openFloor(page, 3);
+  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 3 – UNDER DEVELOPMENT");
+  // Log out: the overview only again, and the data is refused again.
+  await page.getByTestId("t3-logout").click();
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(root).toHaveAttribute("data-floor", "overview");
+  await expect(page.getByTestId("t3-login")).toBeEnabled();
+  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
+  expect(errors).toEqual([]);
+});
+
+test("ON, Admin journey to Floor 5: the existing BMS dashboard opens with live values", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(900_000);
+  setMode(true);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page, baseURL!);
+  await page.goto("/test");
+  const root = page.getByTestId("t3-page");
+  await expect(root).toHaveAttribute("data-access", "none");
+  await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
+  await toPassword(page);
+  await toFloors(page);
+  await rideTo(page, 5);
+  await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await expect(root).toHaveAttribute("data-items", "43");
+  await expect(page.getByTestId("t3-system-hvac")).toBeVisible();
+  await expect(page.locator(".t3-picker")).toBeVisible();
+  await expect(page.getByTestId("t3-live")).toContainText("Live ·");
+  await expect(page.locator(".t3-tag", { hasText: /Zone-.*\d+\.\d °C/ }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("t3-banner")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-floor5.png` });
+  // With the Admin session the main dashboard opens too.
+  await page.goto("/");
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+});
+
+test("ON, Employer and Visitor: reception only, no password dialog, nothing opens", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(600_000);
+  setMode(true);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page, baseURL!);
+  await page.goto("/test");
+  const root = page.getByTestId("t3-page");
+  await expect(page.getByTestId("t3-canvas").locator("canvas")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("t3-login").click();
+  await page.getByTestId("j-role-employer").click();
+  await expect(page.getByTestId("j-chat")).toBeVisible(WALK);
+  await expect(page.getByTestId("j-line").nth(1)).toHaveText("Jenny" + "Employer access has not been set up yet. Please contact the administrator.", { timeout: 30_000 });
+  await expect(page.getByTestId("j-password")).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-access", "none");
+  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
+  await page.getByTestId("j-return").click();
+  await expect(root).toHaveAttribute("data-journey", "idle");
+  await expect(root).toHaveAttribute("data-floor", "overview");
+  await expect(page.getByTestId("t3-floors")).toBeVisible();
+  // A made-up access cookie opens nothing.
+  await page.context().addCookies([{ name: "bms_access", value: `${Buffer.from(JSON.stringify({ userId: "Aaditya01", role: "admin", displayName: "Aaditya", exp: Date.now() + 3_600_000 })).toString("base64url")}.AAAA`, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.get("/api/dashboard")).status()).toBe(403);
+  await page.reload();
+  await expect(root).toHaveAttribute("data-access", "none");
 });

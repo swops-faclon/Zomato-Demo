@@ -1,7 +1,7 @@
 "use client";
 
 import { Html, OrbitControls } from "@react-three/drei";
-import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Campus } from "./Campus";
@@ -9,6 +9,9 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { Sky } from "./CampusLife";
 import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { GroundLobby } from "./journey/GroundLobby";
+import { inLobby, type Journey } from "./journey/useJourney";
+import { Walker } from "./journey/Walker";
 import { ReceptionFloor } from "./Reception";
 import { Figure } from "./figures";
 import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, ZONES, type Item, type SystemId, type Vec2 } from "./model";
@@ -485,13 +488,26 @@ const SHIRTS = ["#3B82F6", "#F59E0B", "#10B981", "#EC4899", "#8B5CF6", "#EF4444"
  * Turn, zoom and pan with the mouse. Moves smoothly (2 to 3 seconds) to the whole building, to an
  * open floor, or to a selected thing on the floor.
  */
-function Rig({ focus, resetTick, floor }: { focus: Vec2 | null; resetTick: number; floor: number | null }) {
+function Rig({ focus, resetTick, floor, paused }: { focus: Vec2 | null; resetTick: number; floor: number | null; paused?: boolean }) {
+  const get = useThree((s) => s.get);
+  const wasPaused = useRef(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the controls object of drei
   const controls = useRef<any>(null);
   const goal = useRef<{ position: THREE.Vector3; target: THREE.Vector3; speed: number } | null>(null);
   const fx = focus?.[0];
   const fz = focus?.[1];
   useEffect(() => {
+    // The sign-in journey moves the camera itself; this rig takes over again, from where the camera is, when it ends.
+    if (paused) {
+      wasPaused.current = true;
+      goal.current = null;
+      return;
+    }
+    if (wasPaused.current) {
+      wasPaused.current = false;
+      const camera = get().camera;
+      controls.current?.target.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(6));
+    }
     if (floor === null) goal.current = { position: OVERVIEW_POSITION.clone(), target: OVERVIEW_TARGET.clone(), speed: 1.7 };
     else {
       const up = new THREE.Vector3(0, floorY(floor), 0);
@@ -500,10 +516,16 @@ function Rig({ focus, resetTick, floor }: { focus: Vec2 | null; resetTick: numbe
           ? { position: HOME_POSITION.clone().add(up), target: HOME_TARGET.clone().add(up), speed: 1.7 }
           : { position: new THREE.Vector3(fx, 9, fz + 10.5).add(up), target: new THREE.Vector3(fx, 0.3, fz).add(up), speed: 4 };
     }
-  }, [fx, fz, resetTick, floor]);
+  }, [fx, fz, resetTick, floor, paused, get]);
   useFrame((state, dt) => {
     const g = goal.current;
     const c = controls.current;
+    // Back to the normal lens after the wider one of the journey.
+    const camera = state.camera as THREE.PerspectiveCamera;
+    if (!paused && Math.abs(camera.fov - 38) > 0.05) {
+      camera.fov += (38 - camera.fov) * (1 - Math.exp(-dt * 2));
+      camera.updateProjectionMatrix();
+    }
     if (!g || !c) return;
     const k = 1 - Math.exp(-dt * g.speed);
     state.camera.position.lerp(g.position, k);
@@ -515,6 +537,7 @@ function Rig({ focus, resetTick, floor }: { focus: Vec2 | null; resetTick: numbe
     <OrbitControls
       ref={controls}
       makeDefault
+      enabled={!paused}
       enableDamping
       maxPolarAngle={Math.PI / 2.05}
       minDistance={3}
@@ -540,6 +563,8 @@ export interface SceneProps {
   onFloor: (n: number) => void;
   /** Security Mode ON: the floors are marked as restricted (the page refuses to open them). */
   locked?: boolean;
+  /** The sign-in journey: while it is on, the ground-floor lobby is drawn and the camera is the user's eyes. */
+  journey?: Journey;
 }
 
 /** The monitored floor: zones, rooms, equipment and walking people. */
@@ -578,7 +603,8 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked, journey }: SceneProps) {
+  const walking = !!journey && inLobby(journey.phase);
   const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
   return (
@@ -589,9 +615,14 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           <directionalLight position={[8, 30, 14]} intensity={1.6} />
           <directionalLight position={[-14, 10, -8]} intensity={0.5} color="#8FE9E0" />
           <gridHelper args={[200, 100, "#1D4A58", "#12313C"]} position-y={floorY(floor ?? 1) - 0.56} raycast={noRaycast} />
-          {FLOORS.map((n) => (
-            <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked} />
-          ))}
+          {/* During the journey the entrance level is the lobby itself, so its glass shell is not drawn. */}
+          {FLOORS.map((n) => (walking && n === RECEPTION_FLOOR ? null : <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked} inert={walking} />))}
+          {walking && journey ? (
+            <>
+              <GroundLobby journey={journey} />
+              <Walker phase={journey.phase} dest={journey.dest} moving={journey.moving} onArrive={journey.arrive} />
+            </>
+          ) : null}
           {/* Whole building: the grounds round it. */}
           <Sky show={floor === null} />
           <Campus y={floorY(1) - 0.54} show={floor === null} />
@@ -600,7 +631,7 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
           {floor !== null && floor !== LIVE_FLOOR && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
-          <Rig focus={focus} resetTick={resetTick} floor={floor} />
+          <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />
         </TagLayer.Provider>
       </Canvas>
       <div ref={layer} className="t3-labels" />

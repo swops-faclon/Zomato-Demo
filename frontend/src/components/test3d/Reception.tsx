@@ -18,17 +18,17 @@ import { noRaycast, Tag } from "./tags";
 
 const W = FLOOR.width + 0.5;
 const D = FLOOR.depth + 0.5;
-const HW = FLOOR.width / 2;
-const HD = FLOOR.depth / 2;
+export const HW = FLOOR.width / 2;
+export const HD = FLOOR.depth / 2;
 /** People here are the size of the people on the other building floors. */
-const PERSON = 0.78;
+export const PERSON = 0.78;
 const SEAT = 0.24;
 const DESK = 0.44;
-const WALL = 2.3;
+export const WALL = 2.3;
 
 type V3 = [number, number, number];
 
-function Box({ at, size, color, turn = 0 }: { at: V3; size: V3; color: string; turn?: number }) {
+export function Box({ at, size, color, turn = 0 }: { at: V3; size: V3; color: string; turn?: number }) {
   return (
     <mesh position={at} rotation-y={turn} raycast={noRaycast}>
       <boxGeometry args={size} />
@@ -38,7 +38,7 @@ function Box({ at, size, color, turn = 0 }: { at: V3; size: V3; color: string; t
 }
 
 /** A lit surface: a screen, a light strip, a lamp. */
-function Glow({ at, size, color, turn = 0 }: { at: V3; size: V3; color: string; turn?: number }) {
+export function Glow({ at, size, color, turn = 0 }: { at: V3; size: V3; color: string; turn?: number }) {
   return (
     <mesh position={at} rotation-y={turn} raycast={noRaycast}>
       <boxGeometry args={size} />
@@ -47,7 +47,7 @@ function Glow({ at, size, color, turn = 0 }: { at: V3; size: V3; color: string; 
   );
 }
 
-function Drum({ at, radius, height, color, top }: { at: V3; radius: number; height: number; color: string; top?: number }) {
+export function Drum({ at, radius, height, color, top }: { at: V3; radius: number; height: number; color: string; top?: number }) {
   return (
     <mesh position={at} raycast={noRaycast}>
       <cylinderGeometry args={[top ?? radius, radius, height, 18]} />
@@ -57,7 +57,7 @@ function Drum({ at, radius, height, color, top }: { at: V3; radius: number; heig
 }
 
 /** A computer on a desk: monitor on its stand, keyboard and mouse. `turn` 0: the screen faces -z (towards a person sitting behind it). */
-function Computer({ at, turn = 0, wide }: { at: V3; turn?: number; wide?: boolean }) {
+export function Computer({ at, turn = 0, wide }: { at: V3; turn?: number; wide?: boolean }) {
   const w = wide ? 0.62 : 0.42;
   return (
     <group position={at} rotation-y={turn}>
@@ -72,7 +72,7 @@ function Computer({ at, turn = 0, wide }: { at: V3; turn?: number; wide?: boolea
 }
 
 /** An office chair: seat, back and a centre post. The back is on the -z side at turn 0. */
-function Chair({ at, turn = 0, color = "#27323C" }: { at: [number, number]; turn?: number; color?: string }) {
+export function Chair({ at, turn = 0, color = "#27323C" }: { at: [number, number]; turn?: number; color?: string }) {
   return (
     <group position={[at[0], 0, at[1]]} rotation-y={turn}>
       <Drum at={[0, 0.02, 0]} radius={0.17} height={0.03} color="#1B2228" />
@@ -102,7 +102,7 @@ function Sofa({ at, width, turn = 0, color }: { at: [number, number]; width: num
 }
 
 /** A plant in a pot. */
-function Plant({ at, tall }: { at: [number, number]; tall?: boolean }) {
+export function Plant({ at, tall }: { at: [number, number]; tall?: boolean }) {
   const h = tall ? 0.95 : 0.55;
   return (
     <group position={[at[0], 0, at[1]]}>
@@ -138,7 +138,7 @@ const SKINS = ["#E8BE9C", "#C99A76", "#A9744F", "#F0CDB0", "#8D5B3C"];
 const UNIFORM = "#1E2B45";
 
 /** Where the furniture stands (x to the right, z towards the entrance at the front). */
-const DESK_Z = -2.4;
+export const DESK_Z = -2.4;
 const LOUNGE: [number, number] = [-9.4, 1.1];
 const LOUNGE_2: [number, number] = [9.6, -2.6];
 const SECURITY: [number, number] = [4.0, 3.5];
@@ -177,12 +177,33 @@ const PEOPLE: Partial<FigureProps>[] = [
   { activity: "inspect", path: [[-2.9, -1.0], [-6.9, -1.0]], speed: 0.32, offset: 3 },
 ];
 
+/** An opening in the back wall for a lift door: its centre, width and height. */
+export interface WallOpening {
+  x: number;
+  width: number;
+  height: number;
+}
+
+/** Floor 1 of the building: the reception, as it was. */
 export function ReceptionFloor() {
+  return (
+    <group position-y={floorY(RECEPTION_FLOOR)}>
+      <ReceptionRoom />
+    </group>
+  );
+}
+
+/**
+ * The reception room itself, on the floor it is put on. Floor 1 uses it as it is. The ground-floor
+ * lobby of the sign-in journey uses the same room with a door opening for the lift (`opening`),
+ * without the floor tags, and without the people named in `skip` (their index in PEOPLE).
+ */
+export function ReceptionRoom({ opening, skip, tags = true }: { opening?: WallOpening; skip?: number[]; tags?: boolean }) {
   const columns = [-12, -6, 0, 6, 12].flatMap((x) => [-4.2, 4.2].map((z) => [x, z] as const));
   const people = PEOPLE.map((p, i) => ({ shirt: SHIRTS[i % SHIRTS.length], trousers: TROUSERS[i % TROUSERS.length], hair: HAIR[(i * 3) % HAIR.length], skin: SKINS[(i * 2) % SKINS.length], scale: PERSON, ...p }) as FigureProps);
 
   return (
-    <group position-y={floorY(RECEPTION_FLOOR)}>
+    <group>
       <Merged>
         {/* The slab of the floor, and a polished stone floor on it. */}
         <Box at={[0, -0.26, 0]} size={[W, 0.5, D]} color="#5E656C" />
@@ -198,7 +219,15 @@ export function ReceptionFloor() {
         <Box at={[LOUNGE_2[0], 0.012, LOUNGE_2[1]]} size={[4.4, 0.008, 3.2]} color="#5C6F68" />
 
         {/* Walls at the back and the sides; the front is glass with the entrance in the middle. */}
-        <Box at={[0, WALL / 2, -HD + 0.1]} size={[FLOOR.width, WALL, 0.2]} color="#EEF0F2" />
+        {opening ? (
+          <>
+            <Box at={[(-HW + opening.x - opening.width / 2) / 2, WALL / 2, -HD + 0.1]} size={[opening.x - opening.width / 2 + HW, WALL, 0.2]} color="#EEF0F2" />
+            <Box at={[(HW + opening.x + opening.width / 2) / 2, WALL / 2, -HD + 0.1]} size={[HW - opening.x - opening.width / 2, WALL, 0.2]} color="#EEF0F2" />
+            <Box at={[opening.x, (WALL + opening.height) / 2, -HD + 0.1]} size={[opening.width, WALL - opening.height, 0.2]} color="#EEF0F2" />
+          </>
+        ) : (
+          <Box at={[0, WALL / 2, -HD + 0.1]} size={[FLOOR.width, WALL, 0.2]} color="#EEF0F2" />
+        )}
         <Box at={[-HW + 0.1, WALL / 2, 0]} size={[0.2, WALL, FLOOR.depth]} color="#E6E9EC" />
         <Box at={[HW - 0.1, WALL / 2, 0]} size={[0.2, WALL, FLOOR.depth]} color="#E6E9EC" />
         {[-1, 1].map((s) => (
@@ -340,10 +369,10 @@ export function ReceptionFloor() {
       <pointLight position={[LOUNGE[0], 2.0, LOUNGE[1]]} intensity={12} distance={10} color="#FFE2A8" />
       <pointLight position={[LOUNGE_2[0], 2.0, LOUNGE_2[1]]} intensity={12} distance={10} color="#FFE2A8" />
 
-      {people.map((person, i) => (
-        <Figure key={i} {...person} />
-      ))}
+      {people.map((person, i) => (skip?.includes(i) ? null : <Figure key={i} {...person} />))}
 
+      {tags ? (
+      <>
       <group position={[0, 1.25, DESK_Z]}>
         <Tag y={0} title="Reception Desk" color="#5EF2E4" />
       </group>
@@ -356,6 +385,8 @@ export function ReceptionFloor() {
       <group position={[SECURITY[0], 1.45, SECURITY[1]]}>
         <Tag y={0} title="Security Desk" color="#FBBF24" />
       </group>
+      </>
+      ) : null}
     </group>
   );
 }

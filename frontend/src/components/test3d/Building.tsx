@@ -23,7 +23,7 @@ const SHELL_HEIGHT = FLOOR_GAP - 0.5;
  * One floor of the building overview: a glass storey on its slab. It is drawn while the whole
  * building is shown and fades away when a floor is opened. A click opens the floor.
  */
-export function FloorShell({ n, open, onOpen, locked }: { n: number; open: number | null; onOpen: (n: number) => void; locked?: boolean }) {
+export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open: number | null; onOpen: (n: number) => void; locked?: boolean; inert?: boolean }) {
   const group = useRef<THREE.Group>(null);
   const shown = useRef(1);
   const [hover, setHover] = useState(false);
@@ -56,7 +56,8 @@ export function FloorShell({ n, open, onOpen, locked }: { n: number; open: numbe
 
   const live = n === LIVE_FLOOR;
   const glass = hover && overview ? "#5EF2E4" : live ? "#2BB8B0" : "#1B6B70";
-  const pick = overview
+  // `inert`: the user is walking in the lobby; the building is only looked at.
+  const pick = overview && !inert
     ? {
         onClick: (e: ThreeEvent<MouseEvent>) => {
           if (e.delta > 5) return;
@@ -89,7 +90,7 @@ export function FloorShell({ n, open, onOpen, locked }: { n: number; open: numbe
       <lineSegments geometry={fins} position-y={SHELL_HEIGHT / 2} raycast={noRaycast}>
         <lineBasicMaterial color="#8FF0E6" transparent userData={{ base: 0.35 }} />
       </lineSegments>
-      {overview ? (
+      {overview && !inert ? (
         <group position={[-W / 2 - 2.6, SHELL_HEIGHT / 2, D / 2]}>
           <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
         </group>

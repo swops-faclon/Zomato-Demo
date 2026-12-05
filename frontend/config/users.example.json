@@ -1,0 +1,10 @@
+{
+  "users": [
+    {
+      "userId": "ExampleUser01",
+      "role": "admin",
+      "displayName": "Example",
+      "password": { "algorithm": "scrypt", "salt": "<made by scripts/set-user.mjs>", "hash": "<made by scripts/set-user.mjs>" }
+    }
+  ]
+}
