@@ -20,7 +20,7 @@ test("1 is ON, 0 is OFF, anything else is neither; each equipment has its own se
 /** The card's box names, in the order of RUN_STATUS_UNITS. */
 const BOX_NAMES = ["AHU(ST1)", "AHU(ST3)", "Cafeteria Csu"];
 
-test("signed in, each box shows the ON or OFF image of its own live reading, and its details", async ({ page, baseURL }) => {
+test("signed in, each box shows the ON or OFF image of its own live reading, and opens its pop-up dashboard", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   await page.goto("/");
@@ -53,19 +53,34 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       await expect(box).toContainText("N/A");
       await expect(box.locator("img")).toHaveCount(0);
     }
-    // The arrow opens the details: the actual reading, its sensor, and the mode the box showed before.
+    // The arrow opens the equipment's pop-up dashboard.
     await page.getByTestId(`run-status-${slug}-open`).click();
-    const details = page.getByTestId(`run-status-${slug}-details`);
-    await expect(details).toContainText(`${unit.devID} / ${unit.sensor}`);
-    await expect(page.getByTestId(`run-status-${slug}-text`)).toHaveText(expected ? expected.toUpperCase() : "Unavailable");
-    if (expected) await expect(page.getByTestId(`run-status-${slug}-reading`)).toHaveText(String(row!.value));
-    await expect(page.getByTestId(`run-status-${slug}-mode`)).not.toHaveText("");
-    const shown = (await details.boundingBox())!;
+    const dialog = page.getByTestId("ahu-dialog");
+    await expect(dialog).toHaveAttribute("data-device", unit.devID);
+    await expect(dialog).toHaveAttribute("data-sensor", unit.sensor);
+    await expect(page.getByTestId("ahu-title")).toHaveText(["AHU 1", "AHU 2", "CSU"][i]);
+    await expect(page.getByTestId("ahu-place")).toHaveText(["5th Floor (ST-01)", "5th Floor (ST-03)", "5th Floor (Cafeteria)"][i]);
+    // Status and Control Mode are the dashboard's own live values.
+    if (expected) await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", `/dashboard/unit-${expected}.svg`);
+    else await expect(page.getByTestId("ahu-status")).toContainText("Unavailable");
+    await expect(page.getByTestId("ahu-mode")).toContainText(/Auto|Manual|Off|On|Trip|Unavailable/);
+    // Every other parameter of the layout is there, with no value: nothing is mapped and nothing is made up.
+    for (const name of ["Return Air Temp", "Supply Air Temp", "ΔT", "Filter Status-1", "Filter Status-2", "Open Status-1", "Open Status-2", "Level", "Chilled Water Valve Feedback", "Fresh Air Damper Feedback", "Return Air Temp Setpoint", "Setpoint"]) {
+      await expect(dialog.getByText(name, { exact: false }).first()).toBeVisible();
+    }
+    await expect(dialog.getByText("—", { exact: true })).toHaveCount(12);
+    expect(await dialog.evaluate((el) => /\d\s*(°C|ppm|%)/.test((el as HTMLElement).innerText))).toBe(false);
+    await expect(page.getByTestId("ahu-trend")).toContainText("Supply And Return Air Temperature");
+    await expect(page.getByTestId("ahu-trend")).toContainText("No readings in this period");
+    // Its own time picker, on Today; the dashboard's picker is not touched.
+    await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
+    await expect(page.getByTestId("dashboard")).toHaveAttribute("data-preset", "currentMonth");
+    const shown = (await dialog.boundingBox())!;
     const view = page.viewportSize()!;
     expect(shown.x >= 0 && shown.y >= 0 && shown.x + shown.width <= view.width && shown.y + shown.height <= view.height).toBe(true);
-    if (i === 0) await page.screenshot({ path: "test-results/screenshots/run-status-details.png" });
+    if (i === 0) await page.screenshot({ path: "test-results/screenshots/ahu-popup.png" });
     await page.keyboard.press("Escape");
-    await expect(details).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
   }
   // The card is the size it was: the boxes sit inside it on one line.
   expect((await card.boundingBox())!.height).toBe(cardBox.height);
@@ -99,9 +114,11 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await expect(csu).toContainText("N/A");
   await expect(csu.locator("img")).toHaveCount(0);
   await page.getByTestId("run-status-csu-open").click();
-  await expect(page.getByTestId("run-status-csu-text")).toHaveText("Unavailable");
-  await expect(page.getByTestId("run-status-csu-reading")).toHaveText("7");
-  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("ahu-status")).toContainText("Unavailable");
+  await page.getByTestId("ahu-close").click();
+  await page.getByTestId("run-status-ahu-st-1-open").click();
+  await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
+  await page.getByTestId("ahu-close").click();
   await page.getByTestId("ahu-card").screenshot({ path: "test-results/screenshots/run-status-states.png" });
 });
 
@@ -112,4 +129,10 @@ test("signed out, the three names are shown and nothing is claimed", async ({ pa
     await expect(box).toHaveText(BOX_NAMES[i]);
     await expect(box.locator("img")).toHaveCount(0);
   }
+  // The pop-up still opens, with the layout only.
+  await page.getByTestId("run-status-ahu-st-1-open").click();
+  await expect(page.getByTestId("ahu-title")).toHaveText("AHU 1");
+  await expect(page.getByTestId("ahu-status").locator("img")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("ahu-dialog")).toHaveCount(0);
 });

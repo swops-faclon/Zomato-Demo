@@ -332,3 +332,9 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Read with the dashboard's existing latest-value call (functionId `getLastDPsofDevicesAndSensorCalibrated`); three pairs added to the same request. Served as `runStatus` in `/api/dashboard`; refreshed every 60 seconds with the rest.
 - Shown inside the three boxes of the "AHU / CSU Status" card (`components/dashboard/AhuCsuCard.tsx`), as in the user's reference picture: ON / OFF image, name, and an arrow. The arrow opens the details: status, actual reading, device / sensor, time of the reading, and the operating mode (AHU) or panel state (CSU) from `D2`–`D8` that the box showed as text before. A reading that is neither 1 nor 0 shows a grey "N/A" in the box and "Unavailable" in the details.
 - Checked signed in on 2026-12-05 07:45 UTC: all three read 0 (OFF).
+
+### AHU / CSU pop-up dashboard (added 2026-12-05)
+- The arrow in each box of the "AHU / CSU Status" card opens a pop-up dashboard (`components/dashboard/AhuDetail.tsx`), laid out after the user's reference picture: title card, parameter list, unit diagram, "Supply And Return Air Temperature" chart, its own time picker (Today).
+- Asked for by the user: no parameters configured. Only two rows carry values, both already read by the dashboard: Status (run status, `D39` / `D55` / `D9`) and Control Mode (AHU mode or CSU panel state from `BMSINT_PP40` `D2`–`D8`).
+- NOT mapped, shown as "—" with no value (nothing is made up): Return Air Temp, Supply Air Temp, ΔT, Filter Status-1/2, Fire Damper Open Status-1/2, Indoor CO2 Level, Chilled Water Valve Feedback, Fresh Air Damper Feedback, Return Air Temp Setpoint, CO2 Setpoint, and both lines of the chart. They need device and sensor IDs from the owner.
+- No new IOsense call. Titles are mine and need the owner's confirmation: "AHU 1 / 5th Floor (ST-01)" (from the picture), "AHU 2 / 5th Floor (ST-03)", "CSU / 5th Floor (Cafeteria)".
