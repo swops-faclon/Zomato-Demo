@@ -8,6 +8,7 @@ import { consumptionChange } from "@/components/dashboard/ConsumptionCard";
 import { fetchDashboard } from "@/components/dashboard/Dashboard";
 import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "@/components/dashboard/EnergyDetail";
 import { TimePicker, type TimeSelection } from "@/components/dashboard/TimePicker";
+import { markAppReady, resetAppReady } from "@/components/loading/ready";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/components/dashboard/YogaOffHistory";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
@@ -152,6 +153,11 @@ export function TestDashboard({ initialData, live }: { initialData: DashboardDat
   const [moving, setMoving] = useState(false);
   const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (moveTimer.current) clearTimeout(moveTimer.current); }, []);
+  // The page is on screen with its first values: the loading screen may go.
+  useEffect(() => {
+    markAppReady();
+    return resetAppReady;
+  }, []);
   /** Opens a floor, or the whole building with null. One move at a time: a pick during a move is ignored. */
   const goTo = useCallback(
     (next: number | null) => {

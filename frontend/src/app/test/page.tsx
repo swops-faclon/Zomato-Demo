@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
 import { getSession } from "@/auth/session";
+import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
 import { getDashboardData } from "@/services/dashboard/data";
 import type { DashboardData } from "@/services/dashboard/types";
@@ -27,8 +28,12 @@ async function TestLoader() {
 /** /test: the 3D floor of the BMS, apart from the main dashboard. New layout work is done here. */
 export default function TestPage() {
   return (
-    <Suspense fallback={null}>
-      <TestLoader />
-    </Suspense>
+    <>
+      {/* Over the page from the press of the Test button until the 3D view is ready (2.5 seconds at least). */}
+      <BmsLoadingScreen />
+      <Suspense fallback={null}>
+        <TestLoader />
+      </Suspense>
+    </>
   );
 }

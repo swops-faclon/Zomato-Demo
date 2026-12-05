@@ -616,3 +616,9 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - **Colours.** Opened from `/test`, the time picker, every pop-up (zone, VRV, energy, AHU, CSU, Yoga) and their line charts use the page's dark colours (`components/test3d/test3d-dark.css`: rules under `.t3-dark` only, so the same components stay light on the main dashboard). The floor plan is drawn as light lines on dark teal, and two people walk on each corridor (14 in all).
 - **UPS.** "Open UPS dashboard" now opens the UPS dashboard inside `/test`, in the dark colours, with one tab for each UPS (same `UpsMonitoring` component, same `GET /api/ups` and `GET /api/ahu-trend` requests). The pages `/ups` and `/ups/<id>` are unchanged.
 - Code: `components/test3d/Building.tsx`, `figures.tsx`, `tags.tsx`, `UpsOverlay.tsx`, `test3d-dark.css`; test `tests/test3d.spec.ts`.
+
+### Loading animation moved to the 3D test page (2026-12-05)
+
+- Asked for by the user: the main dashboard opens with no loading animation; the animation shows when the Test button is pressed.
+- `BmsLoadingScreen` is now on `/test` only (`src/app/test/page.tsx`): it comes on at the press of the Test button (or an open / refresh of `/test`), stays at least 2.5 seconds and until the 3D page is on screen, then fades out.
+- No API call is involved; no IOsense function or mapping changed.

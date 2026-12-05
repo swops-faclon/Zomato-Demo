@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_PRESET, presetPeriod, type Period } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData } from "@/services/dashboard/types";
-import { markAppReady } from "@/components/loading/ready";
 import { AhuCsuCard } from "./AhuCsuCard";
 import { DashboardHeader } from "./DashboardHeader";
 import { EnergyCard } from "./EnergyCard";
@@ -64,8 +63,6 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
   const [openUnit, setOpenUnit] = useState<string | null>(null);
   const closeUnit = useCallback(() => setOpenUnit(null), []);
   const unit = openUnit ? data.vrv.find((u) => u.label === openUnit) : undefined;
-  // The dashboard is on screen with its first values: the loading screen may go. Marked once only.
-  useEffect(() => markAppReady(), []);
   // The range the values on screen were read for; a change of range reloads at once.
   const shown = useRef(initialData.period);
   const { preset } = selection;
