@@ -132,21 +132,27 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
         expect(label.x + label.width).toBeLessThan(picture.x + picture.width);
       }
     } else {
-      // The CSU pop-up has its own card (see csu.spec.ts): no AHU rows, no unit picture, no chart, no period.
+      // The CSU pop-up has the same layout from its own readings (see csu.spec.ts), and none of the AHU's rows.
       await expect(page.getByTestId("csu-toggle")).toHaveAttribute("data-state", expected ?? "unknown");
-      for (const id of ["ahu-return", "ahu-parameters", "ahu-diagram", "ahu-trend", "ahu-time-preset"]) await expect(page.getByTestId(id)).toHaveCount(0);
+      for (const id of ["ahu-return", "ahu-parameters", "ahu-diagram"]) await expect(page.getByTestId(id)).toHaveCount(0);
     }
     const trend = page.getByTestId("ahu-trend");
+    await expect(trend).toContainText(c ? "Supply And Return Air Temperature" : "BTU Temperature 1 And 2");
     if (c) {
-      await expect(trend).toContainText("Supply And Return Air Temperature");
       // The fan turns and the air moves only while the unit runs.
       await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", String(expected === "on"));
       await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
     }
     // The card: red frame, pale red heading and a red turning fan while it runs; grey and still otherwise.
     await expect(page.getByTestId("ahu-unit-card")).toHaveAttribute("data-running", String(expected === "on"));
-    // Stopped: the AHU heading has no frame; the CSU card keeps its grey one.
-    await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", expected === "on" ? "rgb(255, 128, 128)" : c ? "rgba(0, 0, 0, 0)" : "rgb(140, 140, 140)");
+    // Stopped: no frame. Running: the red frame goes around the name and its status only, not along the whole line.
+    await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", expected === "on" ? "rgb(255, 128, 128)" : "rgba(0, 0, 0, 0)");
+    const framed = (await page.getByTestId("ahu-unit-card").boundingBox())!;
+    const status = (await page.getByTestId("ahu-status").boundingBox())!;
+    const modeBox = (await page.getByTestId("ahu-mode").boundingBox())!;
+    expect(status.x + status.width).toBeLessThanOrEqual(framed.x + framed.width);
+    expect(framed.x + framed.width).toBeLessThanOrEqual(modeBox.x);
+    expect(framed.width).toBeLessThan((await dialog.boundingBox())!.width / 2);
     await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", expected === "on" ? "rgb(239, 68, 68)" : "rgb(154, 161, 171)");
     if (c) {
       // Today's supply and return air temperature of the unit, hour by hour.
@@ -162,7 +168,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       if (setpoint !== null) await expect(trend.getByTestId("chart-reference")).toHaveAttribute("data-value", String(setpoint));
     }
     // Its own time picker, on Today; the dashboard's picker is not touched.
-    if (c) await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
+    await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
     await expect(page.getByTestId("dashboard")).toHaveAttribute("data-preset", "currentMonth");
     const shown = (await dialog.boundingBox())!;
     const view = page.viewportSize()!;
@@ -204,7 +210,6 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await expect(csu.locator("img")).toHaveCount(0);
   await page.getByTestId("run-status-csu-open").click();
   await expect(page.getByTestId("ahu-status")).toContainText("Unknown");
-  await expect(page.getByTestId("csu-feedback")).toContainText("Unknown");
   await expect(page.getByTestId("csu-toggle")).toHaveAttribute("data-state", "unknown");
   await page.getByTestId("ahu-close").click();
   await page.getByTestId("run-status-ahu-st-3-open").click();
@@ -212,7 +217,7 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await expect(page.locator(".ahu-fan-run")).toHaveCount(0);
   // Stopped: no frame, white heading, grey fan that does not turn.
   await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
-  await expect(page.getByTestId("ahu-title").locator("xpath=../..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", "rgb(154, 161, 171)");
   expect(await page.getByTestId("ahu-fan-mark").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-off.svg");
@@ -221,7 +226,11 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
   // Running: red frame (#FF8080), pale red heading (#FFF1F1), red fan that turns, ON badge.
   await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", "rgb(255, 128, 128)");
-  await expect(page.getByTestId("ahu-title").locator("xpath=../..")).toHaveCSS("background-color", "rgb(255, 241, 241)");
+  await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("background-color", "rgb(255, 241, 241)");
+  // The red part ends after the ON mark; the rest of the heading line stays white.
+  const redPart = (await page.getByTestId("ahu-unit-card").boundingBox())!;
+  expect(redPart.x + redPart.width).toBeLessThanOrEqual((await page.getByTestId("ahu-mode").boundingBox())!.x);
+  await expect(page.getByTestId("ahu-unit-card").locator("xpath=..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", "rgb(239, 68, 68)");
   expect(await page.getByTestId("ahu-fan-mark").evaluate((el) => getComputedStyle(el).animationName)).toBe("bms-spin");
   // Running: the fan turns and the air moves through the unit.
@@ -391,7 +400,10 @@ test("signed in, the chart of AHU 1 is the hourly mean of supply (D33) and retur
   }
   expect(compared3).toBeGreaterThan(0);
   console.log(`AHU 2 trend, yesterday: ${st3.points.length} hours, ${compared3} values equal to IOsense`);
-  expect((await page.request.get(`/api/ahu-trend?unit=csu&start=${start}&end=${end}`)).status()).toBe(400);
+  // The CSU charts the two temperatures of its BTU meter; a unit that does not exist is refused.
+  const csu = (await (await page.request.get(`/api/ahu-trend?unit=csu&start=${start}&end=${end}`)).json()).data;
+  expect(csu).toMatchObject({ devID: "BMSINT_PP29", sensors: { supply: "D4", return: "D5" }, periodicity: "hour" });
+  expect((await page.request.get(`/api/ahu-trend?unit=nope&start=${start}&end=${end}`)).status()).toBe(400);
   expect((await page.request.get(`/api/ahu-trend?unit=ahu-st-1&start=${end}&end=${start}`)).status()).toBe(400);
 });
 

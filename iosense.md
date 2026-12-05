@@ -478,3 +478,11 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Note: `D7`/`D8` of `BMSINT_PP40` were first recorded here as "ST3 auto/manual" (`CSU.st3Auto`/`st3Manual`, still read for the dashboard API). The owner now gives them as the CSU's control mode; the CSU pop-up uses them that way.
 - Checked 2026-12-05 on the live account: `D9` = 0 (OFF), `D4` = 0 (No Trip), `D7` = 0 and `D8` = 1 (MANUAL), flow 0 l/h, Temp-1 19.74 °C, Temp-2 19.82 °C, ΔT 0.08 °C; each equal to a direct read. The page sends no non-GET request while the card is open and used.
 - Code: `src/services/dashboard/csu.ts` (rules), `config.ts` (`CSU_MONITOR`), `data.ts`, `src/components/dashboard/CsuUnitView.tsx`; tests in `src/tests/csu.spec.ts`.
+
+### CSU pop-up in the layout of the AHUs; shorter red highlight (2026-12-05)
+- Asked for by the user. **No sensor, mapping or rule changed.**
+- CSU pop-up: same layout as AHU 1 / AHU 2, built from the CSU's own readings. Heading: name, place, run status (`BMSINT_PP40` `D9`), control mode (`D7` / `D8`), "Updated hh:mm", the pop-up's time picker. Four key numbers from the BTU meter `BMSINT_PP29`: Flow Rate (`D1`), BTU Temperature 1 (`D4`), BTU Temperature 2 (`D5`), ΔT (`D5 - D4`). Unit picture: BTU meter with the flow, the CSU with the read-only ON / OFF switch (`D9`) and Trip Indication (`D4` of `BMSINT_PP40`).
+- The separate "Equipment Feedback" row is removed (it repeated `D9`). `D9` is still shown as the run status and the switch.
+- New for the CSU: a chart of BTU Temperature 1 and 2 over the pop-up's own period (default Today). `GET /api/ahu-trend?unit=csu&start=&end=` → `getWidgetData` mean of `BMSINT_PP29` `D4` and `D5` per hour, day or month; in the answer `sensors.supply` is `D4` and `sensors.return` is `D5`. Still read only.
+- Heading of all three pop-ups: while the unit runs, the red frame and pale red ground go around the fan mark, name, place and ON mark only; the rest of the line (mode, time, picker, logo) stays white.
+- Code: `src/components/dashboard/CsuUnitView.tsx`, `AhuUnitView.tsx` (`UnitHeader`), `AhuDetail.tsx`, `src/services/dashboard/ahuTrend.ts`.

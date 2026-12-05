@@ -7,7 +7,7 @@ import { runSlug } from "@/services/dashboard/runStatus";
 import { periodicityFor } from "@/services/dashboard/zone";
 import type { RunStatusItem, StatusItem } from "@/services/dashboard/types";
 import { FanMark, NOT_MAPPED, Row, RunBadge, upToOne, usable } from "./AhuParts";
-import { CsuUnitView, isCsu } from "./CsuUnitView";
+import { CsuUnitHeader, CsuUnitView, isCsu } from "./CsuUnitView";
 import { AhuUnitHeader, AhuUnitView, isMapped } from "./AhuUnitView";
 import { TimePicker, type TimeSelection } from "./TimePicker";
 import { TrendChart, type ChartSeries } from "./TrendChart";
@@ -115,8 +115,10 @@ interface AhuDetailProps {
  * AhuUnitView: heading with status and mode, four key numbers, the unit's
  * picture with each reading on its part, and the chart of its supply and
  * return air temperature over the pop-up's own period, with the return air
- * set point as a dashed line. The CSU uses CsuUnitView: status and BTU meter,
- * read only, with no chart and no period. A unit with nothing mapped falls
+ * set point as a dashed line. The CSU uses the same layout from its own
+ * readings (CsuUnitView): BTU meter numbers, the unit with its read-only
+ * switch and trip indication, and the chart of its two BTU temperatures.
+ * A unit with nothing mapped falls
  * back to the first layout, drawn without values.
  */
 export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailProps) {
@@ -139,8 +141,8 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   const status = live ? (run?.status ?? null) : null;
   const running = status === "on";
 
-  // The chart: read for a unit whose supply and return air sensors are mapped, over the pop-up's own period.
-  const unit = run?.card ? runSlug(run.label) : null;
+  // The chart: read for a unit that has two temperatures to chart (an AHU's supply and return air, the CSU's BTU temperatures), over the pop-up's own period.
+  const unit = run && (run.card || run.csu) ? runSlug(run.label) : null;
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
   const key = `${unit}/${preset}/${startTime}/${endTime}`;
@@ -173,16 +175,16 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   const trendFailed = trendError?.key === key ? trendError.message : "";
   const trendLoading = live && !!unit && !trend && !trendFailed;
   const mapped = isMapped(run) ? run : null;
+  const csu = isCsu(run) ? run : null;
   // The return air set point: a level across the chart, when it is read.
   const setpointValue = mapped?.parameters.returnSetpoint.value;
   const setpoint = live && usable(setpointValue) ? setpointValue : null;
   const ticks = trend ? sharedTicks(trend.points, mapped ? setpoint : null) : undefined;
-  const series = SERIES.map((line) => ({ ...line, ticks }));
-  const csu = isCsu(run) ? run : null;
+  // The CSU's two lines are its BTU temperatures.
+  const series = SERIES.map((line, i) => ({ ...line, ...(csu ? { label: `BTU Temperature ${i + 1}` } : null), ticks }));
   const controls = (
     <>
-      {/* The CSU has no chart, so no period to pick: its values are the latest readings. */}
-      {csu ? <span /> : <TimePicker selection={selection} loading={trendLoading} onChange={setSelection} idPrefix="ahu-time" panel="centered" />}
+      <TimePicker selection={selection} loading={trendLoading} onChange={setSelection} idPrefix="ahu-time" panel="centered" />
       <div className="flex shrink-0 items-center gap-4">
         {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
         <img src="/dashboard/eternal-logo.png" alt="eternal" width={2678} height={880} className="h-[40px] w-auto mix-blend-multiply" />
@@ -228,8 +230,8 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
           </>
         ) : csu ? (
           <>
-            <div className="flex shrink-0 items-center justify-between gap-4 rounded bg-white px-4 py-2">{controls}</div>
-            <CsuUnitView title={title} place={place} run={csu} live={live} status={status} />
+            <CsuUnitHeader title={title} place={place} run={csu} live={live} status={status} controls={controls} />
+            <CsuUnitView run={csu} live={live} status={status} />
           </>
         ) : (
           <>
@@ -282,34 +284,32 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
           </>
         )}
 
-        {csu ? null : (
-          <section
-            data-testid="ahu-trend"
-            data-loading={trendLoading}
-            data-points={trend ? trend.points.length : ""}
-            data-period={trend ? `${trend.period.startTime}/${trend.period.endTime}` : ""}
-            data-sensors={trend ? `${trend.devID}/${trend.sensors.supply},${trend.devID}/${trend.sensors.return}` : ""}
-            className="shrink-0 rounded bg-white p-3"
-          >
-            <h3 className="mb-2 text-[16px] font-semibold">Supply And Return Air Temperature</h3>
-            {trendFailed ? (
-              <p role="status" data-testid="ahu-trend-error" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{trendFailed}</p>
-            ) : null}
-            {/* Without mapped sensors (CSU) the chart has no points and says so. */}
-            <TrendChart
-              points={trend ? trend.points : []}
-              series={series}
-              periodicity={trend ? trend.periodicity : periodicityFor(selection.period)}
-              loading={trendLoading}
-              showPoints
-              showLabels={false}
-              showLegend
-              gradient={false}
-              sharedAxis={mapped ? "Air Temperature (°C)" : undefined}
-              reference={mapped && setpoint !== null ? { value: setpoint, label: `Return setpoint ${upToOne(setpoint)} °C`, color: "#0A8A26" } : undefined}
-            />
-          </section>
-        )}
+        <section
+          data-testid="ahu-trend"
+          data-loading={trendLoading}
+          data-points={trend ? trend.points.length : ""}
+          data-period={trend ? `${trend.period.startTime}/${trend.period.endTime}` : ""}
+          data-sensors={trend ? `${trend.devID}/${trend.sensors.supply},${trend.devID}/${trend.sensors.return}` : ""}
+          className="shrink-0 rounded bg-white p-3"
+        >
+          <h3 className="mb-2 text-[16px] font-semibold">{csu ? "BTU Temperature 1 And 2" : "Supply And Return Air Temperature"}</h3>
+          {trendFailed ? (
+            <p role="status" data-testid="ahu-trend-error" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{trendFailed}</p>
+          ) : null}
+          {/* Without mapped sensors the chart has no points and says so. */}
+          <TrendChart
+            points={trend ? trend.points : []}
+            series={series}
+            periodicity={trend ? trend.periodicity : periodicityFor(selection.period)}
+            loading={trendLoading}
+            showPoints
+            showLabels={false}
+            showLegend
+            gradient={false}
+            sharedAxis={mapped ? "Air Temperature (°C)" : csu ? "Temperature (°C)" : undefined}
+            reference={mapped && setpoint !== null ? { value: setpoint, label: `Return setpoint ${upToOne(setpoint)} °C`, color: "#0A8A26" } : undefined}
+          />
+        </section>
       </div>
     </div>
   );

@@ -44,6 +44,7 @@ export type AhuParameter = keyof AhuParameterSensors;
 export interface AhuTrend {
   unit: string;
   devID: string;
+  /** An AHU: supply and return air. The CSU: BTU temperature 1 (supply) and BTU temperature 2 (return). */
   sensors: { supply: string; return: string };
   period: { startTime: number; endTime: number };
   periodicity: "hour" | "day" | "month";

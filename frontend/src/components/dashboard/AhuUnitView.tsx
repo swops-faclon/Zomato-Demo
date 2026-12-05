@@ -11,7 +11,7 @@ type MappedRun = RunStatusItem & { card: NonNullable<RunStatusItem["card"]>; par
 export const isMapped = (run: RunStatusItem | undefined): run is MappedRun => !!run?.card && !!run.parameters;
 
 /** "14:21" at the site, from the ISO time of a reading. */
-function clock(time: string | null): string | null {
+export function clock(time: string | null): string | null {
   const at = time ? new Date(time) : null;
   if (!at || Number.isNaN(at.getTime())) return null;
   return at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: SITE_TIMEZONE });
@@ -20,47 +20,69 @@ function clock(time: string | null): string | null {
 interface HeaderProps {
   title: string;
   place: string;
-  run: MappedRun;
   live: boolean;
   status: "on" | "off" | null;
+  /** Where the run status comes from, for the tooltip. */
+  statusTitle: string;
+  /** The control mode, already worded. */
+  mode: ReactNode;
+  /** ISO time of the readings; null when there is none. */
+  time: string | null;
   /** The pop-up's time picker, logo and close button. */
   controls: ReactNode;
+  /** The words for a run status that is not known; default "Unavailable". */
+  unknown?: string;
 }
 
 /**
- * The heading of a mapped unit's pop-up: its name and place, run status and
- * control mode on one line. A running unit gets the red frame and pale red
- * ground of the owner's design, and a red turning fan.
+ * The heading of a unit's pop-up (AHU 1, AHU 2, CSU): its name and place, run
+ * status and control mode on one line. While the unit runs, the name and its
+ * status are framed in red on a pale red ground, with a red turning fan; the
+ * rest of the line stays as it is.
  */
-export function AhuUnitHeader({ title, place, run, live, status, controls }: HeaderProps) {
+export function UnitHeader({ title, place, live, status, statusTitle, mode, time, controls, unknown }: HeaderProps) {
   const running = status === "on";
-  const updated = live ? clock(run.time) : null;
+  const updated = live ? clock(time) : null;
   return (
-    <section
-      data-testid="ahu-unit-card"
-      data-running={running}
-      className={`flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded border-2 px-4 py-2 ${running ? "border-[#FF8080] bg-[#FFF1F1]" : "border-transparent bg-white"}`}
-    >
-      <div className="flex min-w-0 items-center gap-3">
+    <section className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded bg-white px-4 py-2">
+      <div
+        data-testid="ahu-unit-card"
+        data-running={running}
+        className={`flex min-w-0 items-center gap-3 rounded border-2 px-[10px] py-[4px] ${running ? "border-[#FF8080] bg-[#FFF1F1]" : "border-transparent"}`}
+      >
         <FanMark running={running} hub={running ? "#FFF1F1" : "#FFFFFF"} />
         <h2 data-testid="ahu-title" className="truncate text-[22px] font-semibold leading-tight">{title}</h2>
         <p data-testid="ahu-place" className="truncate text-[15px] text-[#5B6370]">{place}</p>
+        <span data-testid="ahu-status" className="flex items-center text-[14px]">
+          <RunBadge status={status} live={live} title={statusTitle} unknown={unknown} />
+        </span>
       </div>
-      <span data-testid="ahu-status" className="flex items-center text-[14px]">
-        <RunBadge status={status} live={live} title={`${run.devID} / ${run.sensor}: ${run.value}`} />
-      </span>
-      <span data-testid="ahu-mode" className="rounded border border-[#D5DBE3] bg-[#EEF2F7] px-2 py-[3px] text-[12px] font-bold leading-none">
-        <span data-value={run.card.mode ?? ""} title={`${run.devID} / ${run.card.sensors.mode}`}>{live && run.card.mode ? run.card.mode : NO_READING}</span>
-      </span>
+      <span data-testid="ahu-mode" className="rounded border border-[#D5DBE3] bg-[#EEF2F7] px-2 py-[3px] text-[12px] font-bold leading-none">{mode}</span>
       <span className="flex-1" />
-      {updated ? <span data-testid="ahu-updated" className="text-[12px] text-[#7A828E]" title={run.time ?? undefined}>Updated {updated}</span> : null}
+      {updated ? <span data-testid="ahu-updated" className="text-[12px] text-[#7A828E]" title={time ?? undefined}>Updated {updated}</span> : null}
       {controls}
     </section>
   );
 }
 
+/** The heading of a mapped AHU. */
+export function AhuUnitHeader({ title, place, run, live, status, controls }: { title: string; place: string; run: MappedRun; live: boolean; status: "on" | "off" | null; controls: ReactNode }) {
+  return (
+    <UnitHeader
+      title={title}
+      place={place}
+      live={live}
+      status={status}
+      statusTitle={`${run.devID} / ${run.sensor}: ${run.value}`}
+      mode={<span data-value={run.card.mode ?? ""} title={`${run.devID} / ${run.card.sensors.mode}`}>{live && run.card.mode ? run.card.mode : NO_READING}</span>}
+      time={run.time}
+      controls={controls}
+    />
+  );
+}
+
 /** One large number with its name; below it, an optional line about its set point. */
-function Tile({ name, children, below }: { name: ReactNode; children: ReactNode; below?: ReactNode }) {
+export function Tile({ name, children, below }: { name: ReactNode; children: ReactNode; below?: ReactNode }) {
   return (
     <div className="rounded bg-white px-4 py-3">
       <p className="text-[12px] uppercase tracking-[0.04em] text-[#5B6370]">{name}</p>
@@ -126,7 +148,7 @@ function FlowPicture({ running }: { running: boolean }) {
 }
 
 /** Text placed over or under a part of the picture, centred on it. */
-function At({ x, children, className = "" }: { x: number; children: ReactNode; className?: string }) {
+export function At({ x, children, className = "" }: { x: number; children: ReactNode; className?: string }) {
   return (
     <div className={`absolute flex -translate-x-1/2 flex-col items-center gap-1.5 whitespace-nowrap ${className}`} style={{ left: `${x / 10}%` }}>
       {children}

@@ -59,10 +59,10 @@ test("signed in, the CSU card shows the live reading of each of its sensors, and
   await expect(toggle).toHaveAttribute("aria-checked", String(run === "on"));
   await expect(toggle).toHaveAttribute("title", new RegExp(`^${RUN.devID} / ${RUN.sensor}: `));
   await expect(toggle).toContainText(run ? run.toUpperCase() : "--");
-  for (const id of ["ahu-status", "csu-feedback"]) {
-    if (run) await expect(page.getByTestId(id).locator("img")).toHaveAttribute("src", `/dashboard/unit-${run}.svg`);
-    else await expect(page.getByTestId(id)).toContainText("Unknown");
-  }
+  if (run) await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", `/dashboard/unit-${run}.svg`);
+  else await expect(page.getByTestId("ahu-status")).toContainText("Unknown");
+  // Equipment Feedback is not shown as a separate row.
+  await expect(page.getByTestId("ahu-dialog").getByText("Equipment Feedback")).toHaveCount(0);
   const trip = tripState(value(CSU_MONITOR.devID, CSU_MONITOR.trip));
   const tripCell = page.getByTestId("csu-trip").locator("[data-state]");
   await expect(tripCell).toHaveAttribute("title", "BMSINT_PP40 / D4");
@@ -99,7 +99,17 @@ test("signed in, the CSU card shows the live reading of each of its sensors, and
   await toggle.dispatchEvent("click");
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("data-state", run ?? "unknown");
-  await expect(page.getByTestId("ahu-dialog").locator("button")).toHaveCount(1); // only Close
+  // The only controls of the card are the period picker and Close.
+  await expect(page.getByTestId("csu-unit").locator("button, input, a")).toHaveCount(0);
+  await expect(page.getByTestId("csu-btu").locator("button, input, a")).toHaveCount(0);
+
+  // The chart: the two BTU temperatures over the pop-up's own period, today by default.
+  const trend = page.getByTestId("ahu-trend");
+  await expect(trend).toContainText("BTU Temperature 1 And 2");
+  await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  await expect(trend).toHaveAttribute("data-sensors", "BMSINT_PP29/D4,BMSINT_PP29/D5");
+  expect(Number(await trend.getAttribute("data-points"))).toBeGreaterThan(0);
+  await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
   await page.waitForTimeout(500);
   expect(sent.slice(before).filter((r) => !r.startsWith("GET "))).toEqual([]);
   expect(sent.filter((r) => !r.startsWith("GET ") && !r.includes("/_next/"))).toEqual([]);
@@ -149,7 +159,8 @@ test("signed in, the CSU card follows changed readings: on, trip, modes, missing
   await expect(toggle).toContainText("ON");
   await expect(toggle.locator("span").first()).toHaveCSS("background-color", "rgb(10, 138, 38)");
   await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
-  await expect(page.getByTestId("csu-feedback").locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
+  await expect(page.getByTestId("csu-diagram")).toHaveAttribute("data-running", "true");
+  await expect(page.getByTestId("csu-flow-arrows").locator("path")).toHaveCount(3);
   await expect(page.getByTestId("csu-trip")).toContainText("TRIP");
   await expect(page.getByTestId("csu-trip").locator("[data-state] span")).toHaveCSS("background-color", "rgb(217, 45, 32)");
   await expect(page.getByTestId("ahu-mode")).toContainText("AUTO");
@@ -168,6 +179,8 @@ test("signed in, the CSU card follows changed readings: on, trip, modes, missing
   await expect(toggle).toHaveAttribute("data-state", "off", { timeout: 60_000 });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle.locator("span").first()).toHaveCSS("background-color", "rgb(75, 75, 75)");
+  await expect(page.getByTestId("csu-diagram")).toHaveAttribute("data-running", "false");
+  await expect(page.getByTestId("csu-flow-arrows")).toHaveCount(0);
   await expect(page.getByTestId("csu-trip")).toContainText("No Trip");
   await expect(page.getByTestId("csu-trip").locator("[data-state] span")).toHaveCSS("background-color", "rgb(10, 138, 38)");
   await expect(page.getByTestId("ahu-mode")).toContainText("MANUAL");
@@ -183,7 +196,6 @@ test("signed in, the CSU card follows changed readings: on, trip, modes, missing
   await expect(page.getByTestId("ahu-mode")).toContainText("Invalid Mode", { timeout: 60_000 });
   await expect(toggle).toHaveAttribute("data-state", "unknown");
   await expect(page.getByTestId("ahu-status")).toContainText("Unknown");
-  await expect(page.getByTestId("csu-feedback")).toContainText("Unknown");
   await expect(page.getByTestId("csu-trip")).toContainText("Unknown");
   await expect(page.getByTestId("csu-flow").locator("[data-value]")).toHaveText("--");
   await expect(page.getByTestId("csu-delta").locator("[data-value]")).toHaveText("--");

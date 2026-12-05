@@ -1,7 +1,7 @@
 import "server-only";
 import { getWidgetData } from "@/services/iosense";
 import type { AhuTrend } from "./ahu";
-import { RUN_STATUS_UNITS, SITE_TIMEZONE } from "./config";
+import { CSU_MONITOR, RUN_STATUS_UNITS, SITE_TIMEZONE } from "./config";
 import { PeriodError } from "./data";
 import { periodProblem, type Period } from "./period";
 import { runSlug } from "./runStatus";
@@ -13,8 +13,17 @@ const TIME_BUCKET: Record<Periodicity, string[]> = {
   month: ["year", "month"],
 };
 
-/** A unit whose supply and return air temperature are mapped, by its slug. */
-export const trendUnit = (slug: string) => RUN_STATUS_UNITS.find((u) => u.card && runSlug(u.label) === slug);
+/**
+ * The two temperatures charted for a unit, by its slug: an AHU's supply and
+ * return air, or the CSU's BTU temperature 1 (as "supply") and 2 (as "return").
+ * Undefined for a unit that has none.
+ */
+export function trendUnit(slug: string): { devID: string; supply: string; return: string } | undefined {
+  const unit = RUN_STATUS_UNITS.find((u) => runSlug(u.label) === slug);
+  if (unit?.card) return { devID: unit.devID, supply: unit.card.supplyAir, return: unit.card.returnAir };
+  if (unit?.label === "CSU") return { devID: CSU_MONITOR.btu.devID, supply: CSU_MONITOR.btu.temp1, return: CSU_MONITOR.btu.temp2 };
+  return undefined;
+}
 
 /**
  * The chart of a unit's pop-up: its supply and return air temperature, as the
@@ -23,7 +32,7 @@ export const trendUnit = (slug: string) => RUN_STATUS_UNITS.find((u) => u.card &
  */
 export async function getAhuTrend(token: string, slug: string, asked: Period): Promise<AhuTrend> {
   const unit = trendUnit(slug);
-  if (!unit?.card) throw new PeriodError("Unknown unit.");
+  if (!unit) throw new PeriodError("Unknown unit.");
   const now = Date.now();
   const problem = periodProblem(asked, now);
   if (problem) throw new PeriodError(problem);
@@ -31,8 +40,8 @@ export async function getAhuTrend(token: string, slug: string, asked: Period): P
   const period: Period = { startTime: asked.startTime, endTime: Math.min(asked.endTime, now) };
   const periodicity = periodicityFor(period);
   const lines = [
-    { key: "supply", sensor: unit.card.supplyAir },
-    { key: "return", sensor: unit.card.returnAir },
+    { key: "supply", sensor: unit.supply },
+    { key: "return", sensor: unit.return },
   ];
 
   const widget = await getWidgetData(token, {
@@ -62,7 +71,7 @@ export async function getAhuTrend(token: string, slug: string, asked: Period): P
   return {
     unit: slug,
     devID: unit.devID,
-    sensors: { supply: unit.card.supplyAir, return: unit.card.returnAir },
+    sensors: { supply: unit.supply, return: unit.return },
     period,
     periodicity,
     points,
