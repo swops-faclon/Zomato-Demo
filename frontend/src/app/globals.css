@@ -200,3 +200,21 @@ body {
   .bmso-floor { animation: none; fill: #fde68a; }
   .bmso-trace { animation: none; stroke-dashoffset: 0; }
 }
+
+/* ---- AHU pop-up (components/dashboard/AhuDetail.tsx): the fan and the air, only while the unit runs ---- */
+.ahu-fan-run {
+  animation: bms-spin 1.1s linear infinite;
+}
+.ahu-air {
+  opacity: 0;
+  animation: ahu-air 2.4s linear infinite;
+}
+@keyframes ahu-air {
+  0% { transform: translateX(60px); opacity: 0; }
+  12%, 85% { opacity: 0.85; }
+  100% { transform: translateX(585px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ahu-fan-run { animation: none; }
+  .ahu-air { animation: none; opacity: 0.6; transform: translateX(320px); }
+}

@@ -58,8 +58,11 @@ test("signed in, an incomer's pop-up charts EB by default and DG on request, fro
   await signIn(page, baseURL!);
   const before = await page.getByTestId("dashboard").getAttribute("data-period");
 
-  await page.getByTestId("energy-info-ZMGBMS_T1").click();
-  await expect(page.getByTestId("energy-title")).toHaveText("HVAC Panel S-1 (Incomer No.1)");
+  // The first click can come before the page reacts to clicks: try again until the pop-up is open.
+  await expect(async () => {
+    await page.getByTestId("energy-info-ZMGBMS_T1").click();
+    await expect(page.getByTestId("energy-title")).toHaveText("HVAC Panel S-1 (Incomer No.1)", { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   // EB first, its own picker on Today, not linked.
   await expect(page.getByTestId("energy-source")).toHaveValue("eb");
   await expect(page.getByTestId("energy-source").locator("option")).toHaveText(["EB", "DG"]);

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { damperState, filterState, type AhuParameter } from "@/services/dashboard/ahu";
-import { presetPeriod } from "@/services/dashboard/period";
+import { damperState, filterState, type AhuParameter, type AhuTrend } from "@/services/dashboard/ahu";
+import { presetPeriod, type Period } from "@/services/dashboard/period";
+import { runSlug } from "@/services/dashboard/runStatus";
 import { periodicityFor } from "@/services/dashboard/zone";
 import type { RunStatusItem, StatusItem } from "@/services/dashboard/types";
 import { formatNumber } from "./format";
@@ -61,33 +62,76 @@ function FanMark() {
   );
 }
 
-/** The unit seen from the side: dampers at both ends, a filter, the cooling and heating coils, the fan. */
-function UnitDiagram() {
+/**
+ * The unit seen from the side: dampers at both ends, a filter, the cooling and
+ * heating coils, the fan. While the unit runs, the fan turns and air moves
+ * through it from left to right; stopped, the picture is still.
+ */
+function UnitDiagram({ running }: { running: boolean }) {
   return (
-    <svg viewBox="0 0 660 130" role="img" aria-label="Air handling unit" className="h-auto w-full max-w-[660px]">
-      <rect x="120" y="5" width="372" height="120" fill="#E4EEF9" />
-      <rect x="126" y="12" width="40" height="106" fill="#9DB7D5" />
-      <rect x="446" y="12" width="40" height="106" fill="#9DB7D5" />
+    <svg viewBox="0 0 660 190" role="img" aria-label={running ? "Air handling unit, running" : "Air handling unit, stopped"} data-testid="ahu-diagram" data-running={running} className="h-auto w-full max-w-[660px]">
       <defs>
-        <pattern id="ahu-mesh" width="6" height="6" patternUnits="userSpaceOnUse">
-          <path d="M0 0l6 6M6 0L0 6" stroke="#8FA3BD" strokeWidth="1" />
+        <pattern id="ahu-mesh" width="7" height="7" patternUnits="userSpaceOnUse">
+          <rect width="7" height="7" fill="#8FA3BD" />
+          <path d="M0 0l7 7M7 0L0 7" stroke="#DCE6F2" strokeWidth="1.4" />
         </pattern>
       </defs>
-      <rect x="186" y="8" width="26" height="114" fill="#C9D6E6" />
-      <rect x="186" y="8" width="26" height="114" fill="url(#ahu-mesh)" />
-      <rect x="230" y="8" width="26" height="114" fill="#D3E3F5" />
-      <path d="M240 16c10 6-8 10 0 16s-8 10 0 16-8 10 0 16-8 10 0 16-8 10 0 16" fill="none" stroke="#3B82F6" strokeWidth="2" strokeLinecap="round" />
-      <rect x="270" y="8" width="26" height="114" fill="#D3E3F5" />
-      <path d="M280 16c10 6-8 10 0 16s-8 10 0 16-8 10 0 16-8 10 0 16-8 10 0 16" fill="none" stroke="#EF6A6A" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="390" cy="65" r="56" fill="#C6D5EA" />
-      <circle cx="390" cy="65" r="44" fill="#3B4658" />
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-        <path key={a} transform={`rotate(${a} 390 65)`} d="M390 65c8-10 9-24 2-38-10 2-16 8-18 16 4 10 9 17 16 22z" fill="#8FA9CB" />
-      ))}
-      <circle cx="390" cy="65" r="13" fill="#C6D5EA" />
+      <rect x="105" y="20" width="430" height="150" fill="#EAF3FE" />
+      <rect x="105" y="20" width="5" height="150" fill="#D5E0EE" />
+      <rect x="530" y="20" width="5" height="150" fill="#D5E0EE" />
+      {/* Inlet and outlet */}
+      <rect x="50" y="30" width="55" height="130" fill="#A3BCD8" />
+      <rect x="45" y="26" width="5" height="138" fill="#D5E0EE" />
+      <rect x="535" y="30" width="55" height="130" fill="#A3BCD8" />
+      <rect x="590" y="26" width="5" height="138" fill="#D5E0EE" />
+      {/* Filter, cooling coil, heating coil */}
+      <rect x="132" y="24" width="34" height="142" fill="#D5E0EE" />
+      <rect x="135" y="27" width="28" height="136" fill="url(#ahu-mesh)" />
+      <rect x="190" y="24" width="34" height="142" fill="#D5E0EE" />
+      <path d="M204 32c12 7-10 12 0 19s-10 12 0 19-10 12 0 19-10 12 0 19-10 12 0 19-10 12 0 19" fill="none" stroke="#4F9BF5" strokeWidth="2.4" strokeLinecap="round" />
+      <rect x="240" y="24" width="34" height="142" fill="#D5E0EE" />
+      <path d="M254 32c12 7-10 12 0 19s-10 12 0 19-10 12 0 19-10 12 0 19-10 12 0 19-10 12 0 19" fill="none" stroke="#F27A7A" strokeWidth="2.4" strokeLinecap="round" />
+      {/* Fan */}
+      <circle cx="405" cy="95" r="70" fill="#C6D5EA" />
+      <circle cx="405" cy="95" r="56" fill="#3B4658" />
+      <g className={running ? "ahu-fan-run" : undefined} style={{ transformOrigin: "405px 95px" }}>
+        {[0, 40, 80, 120, 160, 200, 240, 280, 320].map((a) => (
+          <path key={a} transform={`rotate(${a} 405 95)`} d="M405 95c7-14 7-30-2-46-11 2-19 9-22 19 5 12 13 21 24 27z" fill="#8FA4C4" />
+        ))}
+      </g>
+      <circle cx="405" cy="95" r="18" fill="#C6D5EA" />
+      {/* Air moving through the unit, only while it runs */}
+      {running ? (
+        <g data-testid="ahu-airflow" fill="none" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          {[52, 95, 138].map((y, row) =>
+            [0, 1, 2].map((n) => (
+              <path key={`${y}-${n}`} d={`M-14 ${y}h18m-7-6 7 6-7 6`} className="ahu-air" style={{ animationDelay: `${n * 0.8 + row * 0.27}s` }} />
+            )),
+          )}
+        </g>
+      ) : null}
     </svg>
   );
 }
+
+/** A shared axis for the two temperature lines: five round values that hold every point of both. */
+function sharedTicks(points: AhuTrend["points"]): number[] | undefined {
+  const values = points.flatMap((p) => Object.values(p.values)).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!values.length) return undefined;
+  const low = Math.floor(Math.min(...values));
+  const high = Math.ceil(Math.max(...values));
+  const step = Math.max(1, Math.ceil((high - low) / 4));
+  return [0, 1, 2, 3, 4].map((i) => low + i * step);
+}
+
+async function fetchTrend(unit: string, period: Period, signal: AbortSignal): Promise<AhuTrend> {
+  const res = await fetch(`/api/ahu-trend?${new URLSearchParams({ unit, start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the temperature trend");
+  return json.data as AhuTrend;
+}
+
+const REFRESH_MS = 60_000;
 
 const SERIES: ChartSeries[] = [
   { key: "supply", label: "Supply Air Temperature", unit: "°C", color: "#1D6FE0", marker: "circle" },
@@ -111,8 +155,9 @@ interface AhuDetailProps {
  * The layout follows the owner's reference picture. Status and Control Mode
  * show what the dashboard already reads. A unit with card sensors (AHU 1)
  * also shows its control mode, return and supply air temperature and ΔT from
- * them. No device or sensor is mapped to the other parameters yet, so they
- * are drawn without a value and the chart is empty.
+ * them, its parameter list, a fan that turns while it runs, and the chart of
+ * its supply and return air temperature over the pop-up's own period. A unit
+ * without mapped sensors (AHU 2, CSU) is drawn without values and with an empty chart.
  */
 export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailProps) {
   // The pop-up's own period, apart from the dashboard's; it is ready for the chart once its sensors are mapped.
@@ -132,6 +177,42 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   useEffect(() => dialog.current?.focus(), []);
 
   const status = live ? (run?.status ?? null) : null;
+
+  // The chart: read for a unit whose supply and return air sensors are mapped, over the pop-up's own period.
+  const unit = run?.card ? runSlug(run.label) : null;
+  const { preset } = selection;
+  const { startTime, endTime } = selection.period;
+  const key = `${unit}/${preset}/${startTime}/${endTime}`;
+  const [loaded, setLoaded] = useState<{ key: string; data: AhuTrend } | null>(null);
+  const [trendError, setTrendError] = useState<{ key: string; message: string } | null>(null);
+  useEffect(() => {
+    if (!live || !unit) return;
+    const controller = new AbortController();
+    const load = () => {
+      // A ready-made range follows the clock ("Today" ends now, not when it was picked).
+      const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
+      fetchTrend(unit, period, controller.signal)
+        .then((data) => {
+          setLoaded({ key, data });
+          setTrendError(null);
+        })
+        .catch((e) => {
+          if (!controller.signal.aborted) setTrendError({ key, message: (e as Error)?.message || "Could not read the temperature trend" });
+        });
+    };
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [live, unit, preset, startTime, endTime, key]);
+  // Data read for another period is not shown under this one's name.
+  const trend = loaded?.key === key ? loaded.data : null;
+  const trendFailed = trendError?.key === key ? trendError.message : "";
+  const trendLoading = live && !!unit && !trend && !trendFailed;
+  const ticks = trend ? sharedTicks(trend.points) : undefined;
+  const series = SERIES.map((line) => ({ ...line, ticks }));
   const card = run?.card;
   const parameters = run?.parameters;
   /** A row whose reading is a number with a unit. */
@@ -178,7 +259,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
         className="flex max-h-full w-full max-w-[1500px] flex-col gap-3 overflow-y-auto rounded-lg bg-[#EFEFEF] p-3 text-[#2B2B2B] shadow-[0_12px_40px_rgba(0,0,0,0.3)] outline-none"
       >
         <div className="flex shrink-0 items-center justify-between gap-4 rounded bg-white px-4 py-2">
-          <TimePicker selection={selection} loading={false} onChange={setSelection} idPrefix="ahu-time" panel="centered" />
+          <TimePicker selection={selection} loading={trendLoading} onChange={setSelection} idPrefix="ahu-time" panel="centered" />
           <div className="flex shrink-0 items-center gap-4">
             {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
             <img src="/dashboard/eternal-logo.png" alt="eternal" width={2678} height={880} className="h-[40px] w-auto" />
@@ -290,14 +371,33 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
           </section>
 
           <section className="flex min-h-[200px] items-center justify-center rounded bg-white p-6">
-            <UnitDiagram />
+            <UnitDiagram running={status === "on"} />
           </section>
         </div>
 
-        <section data-testid="ahu-trend" className="shrink-0 rounded bg-white p-3">
+        <section
+          data-testid="ahu-trend"
+          data-loading={trendLoading}
+          data-points={trend ? trend.points.length : ""}
+          data-period={trend ? `${trend.period.startTime}/${trend.period.endTime}` : ""}
+          data-sensors={trend ? `${trend.devID}/${trend.sensors.supply},${trend.devID}/${trend.sensors.return}` : ""}
+          className="shrink-0 rounded bg-white p-3"
+        >
           <h3 className="mb-2 text-[16px] font-semibold">Supply And Return Air Temperature</h3>
-          {/* No sensor is mapped to the two lines yet, so the chart has no points and says so. */}
-          <TrendChart points={[]} series={SERIES} periodicity={periodicityFor(selection.period)} loading={false} showPoints showLabels={false} showLegend gradient={false} />
+          {trendFailed ? (
+            <p role="status" data-testid="ahu-trend-error" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{trendFailed}</p>
+          ) : null}
+          {/* Without mapped sensors (AHU 2, CSU) the chart has no points and says so. */}
+          <TrendChart
+            points={trend ? trend.points : []}
+            series={series}
+            periodicity={trend ? trend.periodicity : periodicityFor(selection.period)}
+            loading={trendLoading}
+            showPoints
+            showLabels={false}
+            showLegend
+            gradient={false}
+          />
         </section>
       </div>
     </div>

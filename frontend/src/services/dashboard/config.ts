@@ -184,24 +184,25 @@ export interface RunStatusUnit {
  * In the order of the AHU / CSU Status card's boxes: AHU(ST1), AHU(ST3), Cafeteria Csu.
  */
 export const RUN_STATUS_UNITS: RunStatusUnit[] = [
-  // AHU 1's card (given by the owner, 2026-12-05): control mode D56 (0 manual, 1 auto),
-  // return air D48, supply air D49; Delta T is return minus supply.
   {
+    // AHU 1 (ST-01) is the first block of the AHU device: D0 to D12 (given by the owner, 2026-12-05).
+    // Run status D7 also turns the fan of its pop-up; control mode D8 is 0 manual, 1 auto;
+    // Delta T is return air (D0) minus supply air (D1), the two lines of its chart.
     label: "AHU ST-1",
     devID: "ZMGBMS_AC1",
-    sensor: "D39",
-    card: { mode: "D56", returnAir: "D48", supplyAir: "D49" },
-    // The parameter list (given by the owner, 2026-12-05): filter 0 clean / 1 dirty, damper 0 close / 1 open.
+    sensor: "D7",
+    card: { mode: "D8", returnAir: "D0", supplyAir: "D1" },
+    // The parameter list: filter 0 clean / 1 dirty, damper 0 close / 1 open.
     parameters: {
-      co2: "D50",
-      chilledWater: "D51",
-      freshAirDamper: "D52",
-      returnSetpoint: "D53",
-      co2Setpoint: "D54",
-      filter1: "D57",
-      filter2: "D58",
-      damper1: "D59",
-      damper2: "D60",
+      co2: "D2",
+      chilledWater: "D3",
+      freshAirDamper: "D4",
+      returnSetpoint: "D5",
+      co2Setpoint: "D6",
+      filter1: "D9",
+      filter2: "D10",
+      damper1: "D11",
+      damper2: "D12",
     },
   },
   { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },

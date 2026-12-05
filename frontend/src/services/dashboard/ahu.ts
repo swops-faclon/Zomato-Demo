@@ -39,3 +39,15 @@ export interface AhuParameterSensors {
   damper2: string;
 }
 export type AhuParameter = keyof AhuParameterSensors;
+
+/** Answer of GET /api/ahu-trend: the supply and return air temperature of one unit over a period. */
+export interface AhuTrend {
+  unit: string;
+  devID: string;
+  sensors: { supply: string; return: string };
+  period: { startTime: number; endTime: number };
+  periodicity: "hour" | "day" | "month";
+  /** One point per hour, day or month: the mean of each temperature in it (null without readings). */
+  points: { time: number; values: Record<string, number | null> }[];
+  generatedAt: string;
+}

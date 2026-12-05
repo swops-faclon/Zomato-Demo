@@ -375,3 +375,28 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Rules in `services/dashboard/ahu.ts`; a reading that is missing or not 0 / 1 shows "--". Read with the dashboard's existing latest-value call (nine pairs added); served in `runStatus[0].parameters` of `/api/dashboard`; refreshed every 60 seconds.
 - Still not mapped: the two lines of the "Supply And Return Air Temperature" chart.
 - Checked signed in on 2026-12-05: 385 ppm, 2.1 %, 0.3 %, 20 °C, 500 ppm, Clean, Clean, Close, Close.
+
+### AHU 1 (ST-01) moved to sensors D0–D12; fan animation; temperature chart (changed 2026-12-05)
+- Asked for by the user. **This replaces the earlier mapping of AHU 1** (`D39` run status, `D48`–`D60` card and list). The tables above for AHU 1 are kept as history only. AHU ST-3 (`D55`) and CSU (`BMSINT_PP40` `D9`) are not changed.
+- Device `ZMGBMS_AC1`, read with `getLastDataPoints` in the dashboard's one request:
+
+| Shown as | Sensor | Rule |
+|---|---|---|
+| Return Air Temp | `D0` | °C |
+| Supply Air Temp | `D1` | °C |
+| ΔT | calculated | `D0 - D1`; "--" unless both are read |
+| Indoor CO2 Level | `D2` | ppm |
+| Chilled Water Valve Feedback | `D3` | % |
+| Fresh Air Damper Feedback | `D4` | % |
+| Return Air Temp Setpoint | `D5` | °C |
+| CO2 Setpoint | `D6` | ppm |
+| Status (also the AHU(ST1) box on the main page, and the fan) | `D7` | 0 = OFF, 1 = ON, anything else Unavailable |
+| Control Mode | `D8` | 0 = MANUAL, 1 = AUTO |
+| Filter Status-1 / -2 | `D9` / `D10` | 0 = Clean, 1 = Dirty |
+| Fresh Air Damper Status-1 / -2 | `D11` / `D12` | 0 = Close, 1 = Open |
+
+- Fan and airflow in the pop-up's picture: `D7` = 1 → the fan turns and air arrows move left to right; 0, missing or any other value → still, no arrows. No extra request (same reading as Status).
+- Chart "Supply And Return Air Temperature": app route `GET /api/ahu-trend?unit=ahu-st-1&start=&end=` → `getWidgetData` (`type: "combinedBarLineChartV2"`, `cycleTime: "00:00"`, timezone `Asia/Kolkata`), operator `mean` of `D1` (supply) and `D0` (return) per hour, day or month of the pop-up's own period (default Today). Both lines share one axis scale. Refreshed every 60 s. Units without mapped temperature sensors (AHU 2, CSU) get 400 from the route and an empty chart.
+- Readings are shown as IOsense gives them. On 2026-12-05 `D3` read -24.94 % and `D4` read -0.1 %: negative feedback values come from the device, not from the app.
+- Checked 2026-12-05 on the live account: 24 hourly points of yesterday, all 48 values equal to a direct `getWidgetData` read; card and list values equal to a direct `getLastDataPoints` read.
+- Code: `src/services/dashboard/config.ts` (`RUN_STATUS_UNITS`), `ahuTrend.ts`, `src/app/api/ahu-trend/route.ts`, `src/components/dashboard/AhuDetail.tsx`; tests in `src/tests/runStatus.spec.ts`.
