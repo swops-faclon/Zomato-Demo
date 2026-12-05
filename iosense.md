@@ -628,3 +628,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Asked for by the user: in the view of the whole building, people are seen on Floor 5 through the facade.
 - `frontend/src/components/test3d/OfficePeople.tsx`: 20 office people (walking, standing, talking, working on a tablet), drawn only while the whole building is shown. Decoration only: no API call, no sensor, no click.
 - The building, its colours, the camera and the other floors are unchanged. No desks or furniture were added, because the plan does not give their places.
+
+### 3D test page: campus round the building (2026-12-05)
+
+- Asked for by the user: an outdoor environment round the nine-floor building in the building overview.
+- `frontend/src/components/test3d/Campus.tsx`: public road with footpaths and crossing, boundary wall, gate with security cabin and barriers, driveway, inner road, forecourt and entrance canopy, car park with parked cars, gardens with paths, seating circle, benches, flower beds, trees, shrubs, street lights, bins, sign boards and people. Shown only in the building overview; it fades out when a floor is opened.
+- Decoration only: no API call, no sensor, no click. The building, the Floor 5 people, the camera and the floor selection are unchanged.
+- There is no site drawing, so the campus is a general office campus, not a survey of the real site.
