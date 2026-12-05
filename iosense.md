@@ -745,3 +745,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Only the overview follows the time of day. An open floor (Floor 5 monitoring, Floor 1, the floors under development) and the Ground Floor reception are lit exactly as before.
 - Not done: cast shadows (the scene has no shadow rendering; adding it would change how every floor is drawn). The trees' ground shades are as before.
 - To look at another time of day: `/test?daytime=day|afternoon|evening|night`. Without it the clock decides.
+
+## 3D test page: Floor 5 warm white light at night (2026-12-05)
+
+- Visual only. No IOsense API call, device, sensor or reading is added or changed.
+- At night (and partly in the evening) only Floor 5, the live floor, is lit from inside with a warm white light. All other floors stay dark.
+- Files: `frontend/src/components/test3d/nightLight.ts` (shared light level), `DayNight.tsx` (interior light of Floor 5), `Building.tsx` (glass of Floor 5 turns warm).
+- Day and afternoon look the same as before. The opened Floor 5 view is not changed.

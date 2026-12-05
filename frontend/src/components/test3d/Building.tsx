@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Figure, type FigureProps } from "./figures";
 import { FLOOR } from "./model";
+import { nightWarm } from "./nightLight";
 import { noRaycast, Tag } from "./tags";
 
 /** Height from one floor to the next, and where each floor's slab top is (Floor 5 is at 0). */
@@ -18,6 +19,9 @@ export const floorY = (n: number) => (n - LIVE_FLOOR) * FLOOR_GAP;
 const W = FLOOR.width + 0.5;
 const D = FLOOR.depth + 0.5;
 const SHELL_HEIGHT = FLOOR_GAP - 0.5;
+const LIVE_EMISSIVE = "#0E6B66";
+const WARM_GLASS = new THREE.Color("#FFE2AE");
+const WARM_EMISSIVE = new THREE.Color("#9C7636");
 
 /**
  * One floor of the building overview: a glass storey on its slab. It is drawn while the whole
@@ -26,6 +30,7 @@ const SHELL_HEIGHT = FLOOR_GAP - 0.5;
 export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open: number | null; onOpen: (n: number) => void; locked?: boolean; inert?: boolean }) {
   const group = useRef<THREE.Group>(null);
   const shown = useRef(1);
+  const glassRef = useRef<THREE.MeshStandardMaterial>(null);
   const [hover, setHover] = useState(false);
   const overview = open === null;
   const box = useMemo(() => new THREE.BoxGeometry(W, SHELL_HEIGHT, D), []);
@@ -41,6 +46,8 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
     return g;
   }, []);
 
+  const live = n === LIVE_FLOOR;
+  const glass = hover && overview ? "#5EF2E4" : live ? "#2BB8B0" : "#1B6B70";
   useFrame((_, dt) => {
     const g = group.current;
     if (!g) return;
@@ -52,10 +59,15 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
       const material = (o as THREE.Mesh).material as THREE.Material | undefined;
       if (material && !Array.isArray(material)) material.opacity = (material.userData.base ?? 1) * m;
     });
+    // In the evening and at night the glass of the working floor takes the colour of the warm light inside it.
+    const pane = glassRef.current;
+    if (pane && live) {
+      const w = nightWarm();
+      pane.color.set(glass).lerp(WARM_GLASS, w * 0.8);
+      pane.emissive.set(LIVE_EMISSIVE).lerp(WARM_EMISSIVE, w);
+    }
   });
 
-  const live = n === LIVE_FLOOR;
-  const glass = hover && overview ? "#5EF2E4" : live ? "#2BB8B0" : "#1B6B70";
   // `inert`: the user is walking in the lobby; the building is only looked at.
   const pick = overview && !inert
     ? {
@@ -82,7 +94,7 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
         <meshStandardMaterial color="#0E3A44" transparent userData={{ base: 1 }} />
       </mesh>
       <mesh geometry={box} position-y={SHELL_HEIGHT / 2} {...pick}>
-        <meshStandardMaterial color={glass} transparent depthWrite={false} userData={{ base: hover && overview ? 0.75 : live ? 0.62 : 0.5 }} emissive={live ? "#0E6B66" : "#000"} />
+        <meshStandardMaterial ref={glassRef} color={glass} transparent depthWrite={false} userData={{ base: hover && overview ? 0.75 : live ? 0.62 : 0.5 }} emissive={live ? LIVE_EMISSIVE : "#000"} />
       </mesh>
       <lineSegments geometry={edges} position-y={SHELL_HEIGHT / 2} raycast={noRaycast}>
         <lineBasicMaterial color={live ? "#C8FFFA" : "#7FE3DC"} transparent userData={{ base: 1 }} />

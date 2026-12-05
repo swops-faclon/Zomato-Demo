@@ -3,10 +3,11 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { FLOOR_GAP, FLOORS, floorY } from "./Building";
+import { FLOOR_GAP, floorY, LIVE_FLOOR } from "./Building";
 import { LAND_COLOUR } from "./CampusLife";
 import { DAY_MODES, type DayMode } from "./daytime";
 import { FLOOR } from "./model";
+import { setNightWarm } from "./nightLight";
 import { noRaycast } from "./tags";
 
 /**
@@ -26,7 +27,7 @@ interface Look {
   fill: [number, string];
   /** Lamps, entrance and garden lights: 0 off, 1 fully on. */
   lamps: number;
-  /** Light inside the building, seen through the glass. */
+  /** Light inside the 5th floor, seen through the glass. */
   windows: number;
   stars: number;
   sun: [number, string, [number, number, number]];
@@ -59,6 +60,9 @@ const D = FLOOR.depth + 0.5;
 const POOLS: [number, number][] = [...[-40, -24, -8, 8, 24, 40].map((x): [number, number] => [x, 28.65]), ...[-30, -16, 14, 28].map((x): [number, number] => [x, 18.05]), [43.45, -1.8], [23.35, -7.5]];
 /** Lamps that light what stands near them at dusk and at night: [x, height, z, strength, reach]. */
 const LAMPS: [number, number, number, number, number][] = [[0, 3.2, 12, 46, 20], [33, 5.5, 1, 70, 30], [-24, 5, 6, 60, 30], [0, 5.5, 27, 80, 40]];
+
+/** Rows of ceiling lights of the 5th floor: [x, z]. */
+const CEILING_LIGHTS: [number, number][] = [-10.5, -7, -3.5, 0, 3.5, 7, 10.5].flatMap((x) => [-4.2, 0, 4.2].map((z): [number, number] => [x * (W / 29), z * (D / 14)]));
 
 const css = (v: number[], i: number, dim = 1) => `rgb(${Math.round(v[i] * 255 * dim)}, ${Math.round(v[i + 1] * 255 * dim)}, ${Math.round(v[i + 2] * 255 * dim)})`;
 
@@ -205,10 +209,11 @@ export function DayNight({ mode, overview, lit, groundY }: { mode: DayMode; over
       for (const child of pools.current.children) ((child as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = on * 0.2;
     }
     if (lamps.current) for (const [i, child] of lamps.current.children.entries()) (child as THREE.PointLight).intensity = on * LAMPS[i][3];
+    const lightInside = v[I.windows] * s;
+    setNightWarm(lightInside);
     if (glow.current) {
-      const lightInside = v[I.windows] * s;
       glow.current.visible = lightInside > 0.01;
-      for (const child of glow.current.children) ((child as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = lightInside * 0.3;
+      for (const child of glow.current.children) ((child as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = lightInside * (child.userData.share as number);
     }
   });
 
@@ -254,12 +259,20 @@ export function DayNight({ mode, overview, lit, groundY }: { mode: DayMode; over
           ))}
         </group>
       </group>
-      {/* Light inside each storey, seen through the glass. */}
-      <group ref={glow} visible={false}>
-        {FLOORS.map((n) => (
-          <mesh key={n} position-y={floorY(n) + (FLOOR_GAP - 0.5) / 2} raycast={noRaycast}>
-            <boxGeometry args={[W - 0.5, FLOOR_GAP - 0.9, D - 0.5]} />
-            <meshBasicMaterial color="#FFD9A0" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      {/* The 5th floor, the one floor at work, lit from inside with warm white light: the lit floor, the far walls, and rows of ceiling lights. */}
+      <group ref={glow} visible={false} position-y={floorY(LIVE_FLOOR)}>
+        <mesh position-y={0.03} rotation-x={-Math.PI / 2} raycast={noRaycast} userData={{ share: 0.8 }}>
+          <planeGeometry args={[W - 0.6, D - 0.6]} />
+          <meshBasicMaterial color="#FFE6BC" transparent opacity={0} depthWrite={false} toneMapped={false} />
+        </mesh>
+        <mesh position-y={(FLOOR_GAP - 0.5) / 2} raycast={noRaycast} userData={{ share: 0.3 }}>
+          <boxGeometry args={[W - 0.4, FLOOR_GAP - 0.7, D - 0.4]} />
+          <meshBasicMaterial color="#FFDFAE" side={THREE.BackSide} transparent opacity={0} depthWrite={false} toneMapped={false} />
+        </mesh>
+        {CEILING_LIGHTS.map(([x, z]) => (
+          <mesh key={`${x}/${z}`} position={[x, FLOOR_GAP - 0.72, z]} raycast={noRaycast} userData={{ share: 0.95 }}>
+            <boxGeometry args={[1.5, 0.05, 0.16]} />
+            <meshBasicMaterial color="#FFF6E4" transparent opacity={0} depthWrite={false} toneMapped={false} />
           </mesh>
         ))}
       </group>
