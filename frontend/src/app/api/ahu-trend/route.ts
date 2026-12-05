@@ -5,7 +5,7 @@ import { getAhuTrend, trendUnit } from "@/services/dashboard/ahuTrend";
 import { IOsenseError } from "@/services/iosense";
 
 /**
- * The chart of an AHU or CSU pop-up: one metric of one unit (default its temperatures).
+ * The chart of an AHU or CSU pop-up, or of a UPS page: one metric of one unit (default its temperatures).
  * GET /api/ahu-trend?unit=<slug>&start=<epoch ms>&end=<epoch ms>[&metric=temperature|co2|valve|flow]; the period is the
  * pop-up's own and has nothing to do with the dashboard's time picker.
  */

@@ -526,30 +526,40 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 
 One page per UPS at `/ups/<id>` (`ups-1` … `ups-4`), opened by the arrow of its card; "Back" returns to the main dashboard. Read only. Signed out, the page asks for sign-in (as every page except the home page).
 
-| Reading | Sensors (phase R, Y, B) | Unit |
-|---|---|---|
-| Input voltage | `D0`, `D1`, `D2` | V |
-| Input current | `D12`, `D13`, `D14` | A |
-| Input power factor | `D52`, `D53`, `D54` | – |
-| Output voltage | `D4`, `D5`, `D6` | V |
-| Output current | `D16`, `D17`, `D18` | A |
-| Output power | `D40`, `D41`, `D42` | kW |
-| Output load | `D56`, `D57`, `D58` | % |
-| Bypass voltage | `D8`, `D9`, `D10` | V |
+Latest values: `getLastDataPoints`, one request per page; route `GET /api/ups?unit=<id>` for the one-minute refresh (401 signed out, 400 unknown unit, 502 IOsense failure).
+Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=load|power|outputCurrent|outputVoltage|inputVoltage|battery`; hourly / daily / monthly mean of each line over the page's period (default Today), site timezone Asia/Kolkata.
 
-| Reading | Sensor |
-|---|---|
-| Input / output / bypass frequency | `D20` / `D21` / `D22` (Hz) |
-| Battery voltage +ve / −ve | `D24` / `D25` (V) |
-| Input Power Mode (UPS-1), UPS Running Status (UPS-2…4) | `D60`, shown as the number IOsense gives (its status table is not known) |
-| Network Strength, ON / OFF | `RSSI` |
-| UPS-1 only: battery capacity, discharge current, charging current, UPS temperature | `D33` (%), `D28` (A), `D30` (A), `D37` (°C) |
-| UPS-1 only: flags | `D61` Inverter Supply, `D62` UPS On Bypass, `D63` Rectifier Fault, `D64` Inverter Fault, `D65` Overload, `D66` Battery Low, `D67` Mains Frequency Abnormal, `D68` Mains Voltage Abnormal, `D69` Over Temperature |
+#### UPS-1 (`ZMGBMS_Z1`): electrical monitoring layout (user's spec and reference image, 2026-12-05)
 
-- On UPS-2, UPS-3 and UPS-4 the sensors `D28`–`D37` and `D61`–`D69` have no name and no data in IOsense, so their pages do not show those rows.
-- Key numbers: Output Load = mean of `D56`–`D58`; Output Power = sum of `D40`–`D42`.
-- Flags (assumed, not confirmed): 1 = Yes / ACTIVE, 0 = No / NORMAL. Fault flags are red when 1.
-- Not shown: Load Peak Ratio (`D48`–`D50`), negative battery currents (`D29`, `D31`), `D32`.
-- Latest values: `getLastDataPoints`, one request per page; route `GET /api/ups?unit=<id>` for the one-minute refresh (401 signed out, 400 unknown unit, 502 IOsense failure).
-- Chart: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=load|power|outputVoltage|inputVoltage`, one line per phase (keys `r`, `y`, `b`), hourly / daily / monthly mean over the page's own period (default Today).
-- Code: `services/dashboard/ups.ts`, `upsData.ts`, `config.ts` (`UPS_PAGE`), `app/ups/[unit]/page.tsx`, `components/ups/UpsDashboard.tsx`; test `tests/upsPage.spec.ts`.
+| Section | Kind | Parameter | Sensor |
+|---|---|---|---|
+| Alarm Status | indicator | Input Power Mode | `D60` |
+| Alarm Status | indicator | Inverter Supply | `D61` |
+| Alarm Status | indicator | UPS On Bypass | `D62` |
+| Alarm Status | indicator | Rectifier Fault | `D63` |
+| Alarm Status | indicator | Inverter Fault | `D64` |
+| Alarm Status | indicator | Over Load | `D65` |
+| Alarm Status | indicator | Battery Low | `D66` |
+| Alarm Status | indicator | Mains Frequency Abnormal | `D67` |
+| Alarm Status | indicator | Mains Voltage Abnormal | `D68` |
+| Alarm Status | indicator | Over Temperature | `D69` |
+| Input Voltage | gauges, 0–500 V | Phase R / Y / B | `D0` / `D1` / `D2` |
+| Input Current | gauges, 0–500 A | Phase R / Y / B | `D12` / `D13` / `D14` |
+| Output Power | line chart (kW) | Phase R / Y / B | `D40` / `D41` / `D42` |
+| Output Voltage | gauges, 0–500 V | Phase R / Y / B | `D4` / `D5` / `D6` |
+| Output Load % | gauges, 0–100 % | Phase R / Y / B | `D56` / `D57` / `D58` |
+| Output Current | line chart (A) | Phase R / Y / B | `D16` / `D17` / `D18` |
+| Bypass Voltage | gauges, 0–500 V | Phase R / Y / B | `D8` / `D9` / `D10` |
+| Battery Voltage | line chart (V) | +ve / −ve | `D24` / `D25` |
+
+- Alarm rule (user's): 1 = red "Alarm", 0 = green "Normal", missing or any other value = grey "Unknown" (`alarmState` in `services/dashboard/ups.ts`). Each alarm has its own indicator.
+- Gauge scales are those of the user's reference image; IOsense holds no range for these sensors.
+- One time picker in the page header sets the period of all three charts. Gauges and alarms always show the latest reading.
+- Every sensor name was checked against the IOsense metadata of `ZMGBMS_Z1`.
+- Code: `components/ups/UpsMonitoring.tsx`, `components/ups/shared.tsx`, `config.ts` (`UPS_PAGE.alarms`, `UPS_PAGE.gauges`).
+
+#### UPS-2, UPS-3, UPS-4 (`ZMGBMS_Z2`–`Z4`): summary layout (unchanged by the spec above)
+
+- Key numbers (Output Load = mean of `D56`–`D58`; Output Power = sum of `D40`–`D42`; battery voltage `D24`; output frequency `D21`), the three-phase table (`D0`–`D2`, `D12`–`D14`, `D52`–`D54`, `D4`–`D6`, `D16`–`D18`, `D40`–`D42`, `D56`–`D58`, `D8`–`D10`), battery `D24` / `D25`, frequency `D20` / `D21` / `D22`, Network Strength `RSSI`, UPS Running Status `D60` (shown as the number; its status table is not known), and one chart with tabs.
+- On these devices `D61`–`D69` have no name and no data in IOsense.
+- Code: `components/ups/UpsDashboard.tsx`; tests `tests/upsPage.spec.ts`.

@@ -1,22 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AhuTrend } from "@/services/dashboard/ahu";
-import { presetPeriod, type Period } from "@/services/dashboard/period";
-import { flagState, type UpsDetail, type UpsReading } from "@/services/dashboard/ups";
+import { presetPeriod } from "@/services/dashboard/period";
+import type { UpsDetail, UpsReading } from "@/services/dashboard/ups";
 import { periodicityFor } from "@/services/dashboard/zone";
-import { Chip, Fact, NO_READING, NOT_MAPPED, Panel, RunBadge, usable } from "../dashboard/AhuParts";
+import { Fact, NO_READING, NOT_MAPPED, Panel, usable } from "../dashboard/AhuParts";
 import { formatNumber } from "../dashboard/format";
 import { TimePicker, type TimeSelection } from "../dashboard/TimePicker";
 import { TrendChart, type ChartSeries } from "../dashboard/TrendChart";
-
-const REFRESH_MS = 60_000;
-const PHASES = [
-  { key: "r", name: "R", color: "#EF4444" },
-  { key: "y", name: "Y", color: "#EAAA08" },
-  { key: "b", name: "B", color: "#1D6FE0" },
-];
+import { fetchUpsTrend, PHASES, REFRESH_MS, sharedTicks, UpsHeader, useUpsDetail } from "./shared";
 
 /** What the chart can show: the tabs over it. Each has one line per phase. */
 const METRICS = [
@@ -25,32 +18,6 @@ const METRICS = [
   { key: "outputVoltage", tab: "Output Voltage", title: "Output Voltage By Phase", unit: "V", axis: "Output Voltage (V)" },
   { key: "inputVoltage", tab: "Input Voltage", title: "Input Voltage By Phase", unit: "V", axis: "Input Voltage (V)" },
 ];
-
-async function fetchDetail(unit: string, signal: AbortSignal): Promise<UpsDetail> {
-  const res = await fetch(`/api/ups?${new URLSearchParams({ unit })}`, { cache: "no-store", signal });
-  const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the UPS");
-  return json.data as UpsDetail;
-}
-
-async function fetchTrend(unit: string, metric: string, period: Period, signal: AbortSignal): Promise<AhuTrend> {
-  const res = await fetch(`/api/ahu-trend?${new URLSearchParams({ unit, metric, start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
-  const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the trend");
-  return json.data as AhuTrend;
-}
-
-/** Five round steps that hold every point of the three lines. */
-function sharedTicks(points: AhuTrend["points"]): number[] | undefined {
-  const values = points.flatMap((p) => Object.values(p.values)).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-  if (!values.length) return undefined;
-  const low = Math.floor(Math.min(...values));
-  const step = Math.max(1, Math.ceil((Math.ceil(Math.max(...values)) - low) / 4));
-  return [0, 1, 2, 3, 4].map((i) => low + i * step);
-}
-
-const clock = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
 
 /** A reading with its unit; "--" when signed in without a reading, "—" when signed out. */
 function Value({ reading, unit, decimals = 1, live }: { reading: UpsReading | { value: number | null }; unit: string; decimals?: number; live: boolean }) {
@@ -75,34 +42,13 @@ function Kpi({ name, testId, children, note }: { name: string; testId: string; c
 }
 
 /**
- * The page of one UPS (/ups/<id>): a Back button to the main dashboard, the
+ * The summary page of a UPS (/ups/<id>; UPS-2, UPS-3, UPS-4): a Back button to the main dashboard, the
  * unit's ON / OFF, four key numbers, the readings of its three phases, its
  * battery, and a chart by phase over the page's own period. Read only.
  */
 export function UpsDashboard({ initialData, live }: { initialData: UpsDetail; live: boolean }) {
-  const [data, setData] = useState(initialData);
-  const [failed, setFailed] = useState("");
+  const { data, failed } = useUpsDetail(initialData, live);
   const { id } = initialData;
-
-  // The readings follow IOsense every minute.
-  useEffect(() => {
-    if (!live) return;
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      fetchDetail(id, controller.signal)
-        .then((next) => {
-          setData(next);
-          setFailed("");
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) setFailed((e as Error)?.message || "Could not read the UPS");
-        });
-    }, REFRESH_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [live, id]);
 
   // The chart, over the page's own period.
   const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
@@ -119,7 +65,7 @@ export function UpsDashboard({ initialData, live }: { initialData: UpsDetail; li
     const load = () => {
       // A ready-made range follows the clock ("Today" ends now, not when it was picked).
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
-      fetchTrend(id, metric.key, period, controller.signal)
+      fetchUpsTrend(id, metric.key, period, controller.signal)
         .then((next) => {
           setLoaded({ key, data: next });
           setTrendError(null);
@@ -152,37 +98,7 @@ export function UpsDashboard({ initialData, live }: { initialData: UpsDetail; li
       data-generated-at={data.generatedAt}
       className="flex min-h-dvh flex-col gap-[12px] bg-[#EFEFEF] p-[12px] text-[#2B2B2B]"
     >
-      <header className="flex flex-wrap items-center gap-x-[16px] gap-y-[8px] rounded-[8px] bg-white px-[16px] py-[10px]">
-        <Link
-          href="/"
-          prefetch={false}
-          data-testid="ups-back"
-          aria-label="Back to the main dashboard"
-          className="flex h-[36px] shrink-0 items-center gap-[8px] rounded-[6px] border border-[#D0D5DD] px-[12px] text-[14px] font-semibold text-[#1F2933] outline-none hover:bg-[#F3F4F6] focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" className="h-[14px] w-[14px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9.5 3.5 5 8l4.5 4.5" />
-          </svg>
-          Back
-        </Link>
-        <div className="min-w-0">
-          <div className="flex items-center gap-[10px]">
-            <h1 data-testid="ups-title" className="truncate text-[20px] font-semibold leading-tight">{data.label}</h1>
-            <span data-testid="ups-status" title={live ? `${data.devID} / ${data.network.sensor}: ${data.network.value ?? "no reading"}` : undefined} className="flex items-center">
-              <RunBadge status={live ? data.status : null} live={live} />
-            </span>
-          </div>
-          <p className="mt-[2px] text-[12px] text-[#667085]">
-            UPS Room · 5th Floor{live && data.time ? ` · Updated ${clock(data.time)}` : ""}
-          </p>
-        </div>
-        <span className="flex-1" />
-        {live ? null : (
-          <p role="status" data-testid="ups-signed-out" className="text-[13px] text-[#667085]">Not signed in to IOsense: no values are shown.</p>
-        )}
-        {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-        <img src="/dashboard/eternal-logo.png" alt="eternal" width={2678} height={880} className="h-[40px] w-auto shrink-0 mix-blend-multiply" />
-      </header>
+      <UpsHeader data={data} live={live} />
 
       {failed ? (
         <p role="status" data-testid="ups-error" className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{failed}</p>
@@ -291,9 +207,6 @@ export function UpsDashboard({ initialData, live }: { initialData: UpsDetail; li
           <Panel title="Battery" testId="ups-battery">
             <Fact name="Battery Voltage +ve" testId="ups-battery-positive"><Value reading={data.battery.positive} unit="V" live={live} /></Fact>
             <Fact name="Battery Voltage −ve" testId="ups-battery-negative"><Value reading={data.battery.negative} unit="V" live={live} /></Fact>
-            {data.extended?.battery.map((x) => (
-              <Fact key={x.key} name={x.label} testId={`ups-${x.key}`}><Value reading={x} unit={x.unit} live={live} /></Fact>
-            ))}
           </Panel>
 
           <Panel title="Frequency" testId="ups-frequency">
@@ -304,21 +217,7 @@ export function UpsDashboard({ initialData, live }: { initialData: UpsDetail; li
 
           <Panel title="Status" testId="ups-state">
             <Fact name="Network Strength" testId="ups-network"><Value reading={data.network} unit="" decimals={0} live={live} /></Fact>
-            <Fact name={data.extended ? "Input Power Mode" : "UPS Running Status"} testId="ups-mode"><Value reading={data.mode} unit="" decimals={0} live={live} /></Fact>
-            {data.extended?.flags.map((flag) => {
-              const state = flagState(flag.value);
-              return (
-                <Fact key={flag.key} name={flag.label} testId={`ups-flag-${flag.key}`}>
-                  {!live || !state ? (
-                    <span className="font-normal text-[#9AA1AB]">{live ? NO_READING : NOT_MAPPED}</span>
-                  ) : flag.fault ? (
-                    <Chip text={state === "Yes" ? "ACTIVE" : "NORMAL"} tone={state === "Yes" ? "bad" : "good"} />
-                  ) : (
-                    <Chip text={state.toUpperCase()} tone="neutral" />
-                  )}
-                </Fact>
-              );
-            })}
+            <Fact name="UPS Running Status" testId="ups-mode"><Value reading={data.mode} unit="" decimals={0} live={live} /></Fact>
           </Panel>
         </div>
       </div>

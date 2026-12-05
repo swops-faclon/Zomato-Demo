@@ -32,17 +32,16 @@ export interface UpsDetail {
   frequency: { input: UpsReading; output: UpsReading; bypass: UpsReading };
   battery: { positive: UpsReading; negative: UpsReading };
   mode: UpsReading;
-  /** Only on a unit whose device carries these sensors (UPS-1). */
-  extended?: {
-    battery: (UpsReading & { key: string; label: string; unit: string })[];
-    flags: (UpsReading & { key: string; label: string; fault: boolean })[];
-  };
+  /** Alarm Status of the monitoring layout; only on a unit that has it (UPS-1). */
+  alarms?: (UpsReading & { key: string; label: string })[];
   /** ISO time of the newest reading; null when there is none. */
   time: string | null;
   generatedAt: string;
 }
 
-/** A 0 / 1 flag: 1 is "Yes", 0 is "No", anything else is not known. */
-export function flagState(value: number | null | undefined): "Yes" | "No" | null {
-  return value === 1 ? "Yes" : value === 0 ? "No" : null;
+export type AlarmState = "alarm" | "normal" | "unknown";
+
+/** An alarm reading: 1 is an alarm, 0 is normal, anything else (missing, not a number, another value) is unknown. */
+export function alarmState(value: number | null | undefined): AlarmState {
+  return value === 1 ? "alarm" : value === 0 ? "normal" : "unknown";
 }

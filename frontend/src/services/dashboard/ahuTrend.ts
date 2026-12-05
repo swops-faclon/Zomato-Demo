@@ -18,8 +18,9 @@ const TIME_BUCKET: Record<Periodicity, string[]> = {
  * the sensor of each line. An AHU: temperature (supply and return air), co2,
  * valve (chilled water valve and fresh air damper feedback). The CSU:
  * temperature (BTU temperature 1 as "supply", 2 as "return") and flow.
- * A UPS (slug = its id, "ups-1" …): load, power, outputVoltage and
- * inputVoltage, each with one line per phase (r, y, b).
+ * A UPS (slug = its id, "ups-1" …): load, power, outputCurrent, outputVoltage
+ * and inputVoltage, each with one line per phase (r, y, b), and battery
+ * (positive and negative battery voltage).
  * Undefined for a unit that has no chart.
  */
 export function trendUnit(slug: string): { devID: string; metrics: Record<string, Record<string, string>> } | undefined {
@@ -42,7 +43,15 @@ export function trendUnit(slug: string): { devID: string; metrics: Record<string
       const [r, y, b] = UPS_PAGE.phases.find((row) => row.key === key)!.sensors;
       return { r, y, b };
     };
-    return { devID: ups.devID, metrics: { load: phases("outputLoad"), power: phases("outputPower"), outputVoltage: phases("outputVoltage"), inputVoltage: phases("inputVoltage") } };
+    return { devID: ups.devID, metrics: {
+        load: phases("outputLoad"),
+        power: phases("outputPower"),
+        outputCurrent: phases("outputCurrent"),
+        outputVoltage: phases("outputVoltage"),
+        inputVoltage: phases("inputVoltage"),
+        battery: { ...UPS_PAGE.battery },
+      },
+    };
   }
   return undefined;
 }

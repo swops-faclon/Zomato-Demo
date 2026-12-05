@@ -7,7 +7,7 @@ import type { UpsDetail, UpsPhaseRow, UpsReading } from "./ups";
 export const upsUnit = (id: string) => UPS_UNITS.find((u) => u.id === id);
 
 /** Every sensor of one UPS's page. */
-function sensorsOf(extended: boolean): string[] {
+function sensorsOf(monitoring: boolean): string[] {
   const { phases, frequency, battery, mode } = UPS_PAGE;
   return [
     UPS_STATUS_SENSOR,
@@ -15,7 +15,7 @@ function sensorsOf(extended: boolean): string[] {
     ...Object.values(frequency),
     ...Object.values(battery),
     mode,
-    ...(extended ? [...UPS_PAGE.extended.battery, ...UPS_PAGE.extended.flags].map((x) => x.sensor) : []),
+    ...(monitoring ? UPS_PAGE.alarms.map((x) => x.sensor) : []),
   ];
 }
 
@@ -26,7 +26,7 @@ function sensorsOf(extended: boolean): string[] {
 export async function getUpsDetail(token: string | null, id: string): Promise<UpsDetail | null> {
   const unit = upsUnit(id);
   if (!unit) return null;
-  const pairs: DeviceSensorPair[] = sensorsOf(unit.extended).map((sensor) => ({ devID: unit.devID, sensor }));
+  const pairs: DeviceSensorPair[] = sensorsOf(unit.monitoring).map((sensor) => ({ devID: unit.devID, sensor }));
   const points = token ? await getLastDataPoints(token, pairs) : [];
   const latest = new Map<string, LastDataPoint>(points.filter((p) => p.devID === unit.devID).map((p) => [p.sensor, p]));
   let newest: string | null = null;
@@ -62,11 +62,8 @@ export async function getUpsDetail(token: string | null, id: string): Promise<Up
     time: null,
     generatedAt: new Date().toISOString(),
   };
-  if (unit.extended) {
-    detail.extended = {
-      battery: UPS_PAGE.extended.battery.map(({ sensor, ...x }) => ({ ...x, ...read(sensor) })),
-      flags: UPS_PAGE.extended.flags.map(({ sensor, ...x }) => ({ ...x, ...read(sensor) })),
-    };
+  if (unit.monitoring) {
+    detail.alarms = UPS_PAGE.alarms.map(({ sensor, ...x }) => ({ ...x, ...read(sensor) }));
   }
   detail.time = newest;
   return detail;

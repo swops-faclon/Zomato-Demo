@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
 import { getSession } from "@/auth/session";
 import { UpsDashboard } from "@/components/ups/UpsDashboard";
+import { UpsMonitoring } from "@/components/ups/UpsMonitoring";
 import { getUpsDetail, upsUnit } from "@/services/dashboard/upsData";
 import type { UpsDetail } from "@/services/dashboard/ups";
 import { IOsenseError } from "@/services/iosense";
@@ -27,9 +28,11 @@ async function UpsLoader({ params }: { params: Promise<{ unit: string }> }) {
       console.error("[ups] could not load live data:", (e as Error)?.message);
     }
   }
-  if (live) return <UpsDashboard initialData={live} live />;
-  const empty = await getUpsDetail(null, id);
-  return empty ? <UpsDashboard initialData={empty} live={false} /> : null;
+  const data = live ?? (await getUpsDetail(null, id));
+  if (!data) return null;
+  // UPS-1 has the electrical monitoring layout; the others keep the summary layout.
+  const Layout = data.alarms ? UpsMonitoring : UpsDashboard;
+  return <Layout initialData={data} live={!!live} />;
 }
 
 /** /ups/<id>: the dashboard of one UPS (ups-1 … ups-4). */
