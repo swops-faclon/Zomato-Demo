@@ -6,18 +6,8 @@ import type { UpsDetail, UpsPhaseRow, UpsReading } from "./ups";
 
 export const upsUnit = (id: string) => UPS_UNITS.find((u) => u.id === id);
 
-/** Every sensor of one UPS's page. */
-function sensorsOf(monitoring: boolean): string[] {
-  const { phases, frequency, battery, mode } = UPS_PAGE;
-  return [
-    UPS_STATUS_SENSOR,
-    ...phases.flatMap((row) => row.sensors),
-    ...Object.values(frequency),
-    ...Object.values(battery),
-    mode,
-    ...(monitoring ? UPS_PAGE.alarms.map((x) => x.sensor) : []),
-  ];
-}
+/** Every sensor of a UPS's page. */
+const PAGE_SENSORS = [UPS_STATUS_SENSOR, ...UPS_PAGE.phases.flatMap((row) => row.sensors), ...Object.values(UPS_PAGE.battery), ...UPS_PAGE.alarms.map((x) => x.sensor)];
 
 /**
  * The readings of one UPS's page, in one IOsense request. Without a token
@@ -26,7 +16,7 @@ function sensorsOf(monitoring: boolean): string[] {
 export async function getUpsDetail(token: string | null, id: string): Promise<UpsDetail | null> {
   const unit = upsUnit(id);
   if (!unit) return null;
-  const pairs: DeviceSensorPair[] = sensorsOf(unit.monitoring).map((sensor) => ({ devID: unit.devID, sensor }));
+  const pairs: DeviceSensorPair[] = PAGE_SENSORS.map((sensor) => ({ devID: unit.devID, sensor }));
   const points = token ? await getLastDataPoints(token, pairs) : [];
   const latest = new Map<string, LastDataPoint>(points.filter((p) => p.devID === unit.devID).map((p) => [p.sensor, p]));
   let newest: string | null = null;
@@ -45,7 +35,7 @@ export async function getUpsDetail(token: string | null, id: string): Promise<Up
   const load = known(phases.find((row) => row.key === "outputLoad")!.values);
   const power = known(phases.find((row) => row.key === "outputPower")!.values);
   const network = read(UPS_STATUS_SENSOR);
-  const { frequency, battery } = UPS_PAGE;
+  const { battery } = UPS_PAGE;
 
   const detail: UpsDetail = {
     id: unit.id,
@@ -56,15 +46,11 @@ export async function getUpsDetail(token: string | null, id: string): Promise<Up
     phases,
     loadPercent: load.length ? load.reduce((a, b) => a + b, 0) / load.length : null,
     outputKw: power.length ? power.reduce((a, b) => a + b, 0) : null,
-    frequency: { input: read(frequency.input), output: read(frequency.output), bypass: read(frequency.bypass) },
     battery: { positive: read(battery.positive), negative: read(battery.negative) },
-    mode: read(UPS_PAGE.mode),
+    alarms: UPS_PAGE.alarms.map(({ sensor, ...x }) => ({ ...x, ...read(sensor) })),
     time: null,
     generatedAt: new Date().toISOString(),
   };
-  if (unit.monitoring) {
-    detail.alarms = UPS_PAGE.alarms.map(({ sensor, ...x }) => ({ ...x, ...read(sensor) }));
-  }
   detail.time = newest;
   return detail;
 }

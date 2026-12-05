@@ -527,7 +527,7 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 One page per UPS at `/ups/<id>` (`ups-1` … `ups-4`), opened by the arrow of its card; "Back" returns to the main dashboard. Read only. Signed out, the page asks for sign-in (as every page except the home page).
 
 Latest values: `getLastDataPoints`, one request per page; route `GET /api/ups?unit=<id>` for the one-minute refresh (401 signed out, 400 unknown unit, 502 IOsense failure).
-Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=load|power|outputCurrent|outputVoltage|inputVoltage|battery`; hourly / daily / monthly mean of each line over the page's period (default Today), site timezone Asia/Kolkata.
+Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outputCurrent|battery`; hourly / daily / monthly mean of each line over the chart's own period (default Today), site timezone Asia/Kolkata.
 
 #### UPS-1 (`ZMGBMS_Z1`): electrical monitoring layout (user's spec and reference image, 2026-12-05)
 
@@ -559,8 +559,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=load|power|
 - Every sensor name was checked against the IOsense metadata of `ZMGBMS_Z1`.
 - Code: `components/ups/UpsMonitoring.tsx`, `components/ups/shared.tsx`, `config.ts` (`UPS_PAGE.alarms`, `UPS_PAGE.gauges`).
 
-#### UPS-2, UPS-3, UPS-4 (`ZMGBMS_Z2`–`Z4`): summary layout (unchanged by the spec above)
+#### All four UPS pages share this layout (user's request, 2026-12-05)
 
-- Key numbers (Output Load = mean of `D56`–`D58`; Output Power = sum of `D40`–`D42`; battery voltage `D24`; output frequency `D21`), the three-phase table (`D0`–`D2`, `D12`–`D14`, `D52`–`D54`, `D4`–`D6`, `D16`–`D18`, `D40`–`D42`, `D56`–`D58`, `D8`–`D10`), battery `D24` / `D25`, frequency `D20` / `D21` / `D22`, Network Strength `RSSI`, UPS Running Status `D60` (shown as the number; its status table is not known), and one chart with tabs.
-- On these devices `D61`–`D69` have no name and no data in IOsense.
-- Code: `components/ups/UpsDashboard.tsx`; tests `tests/upsPage.spec.ts`.
+- UPS-2 (`ZMGBMS_Z2`), UPS-3 (`ZMGBMS_Z3`) and UPS-4 (`ZMGBMS_Z4`) now use the same page and the same datapoints as UPS-1, each on its own device. The earlier summary layout is removed.
+- On `ZMGBMS_Z2`–`Z4`, `D61`–`D69` have no data in IOsense and `D60` reads 4 (a running-status code, not 0 / 1), so all ten alarms show grey "Unknown" there.
+- The time picker at the top of the page is removed. Each line chart (Output Power, Output Current, Battery Voltage) has its own time picker (default Today) and its own period; changing one does not change the others. This replaces "one time picker for all three charts" above.
+- Chart metrics of `GET /api/ahu-trend` for a UPS are now `power`, `outputCurrent`, `battery`. Frequency (`D20`–`D22`) and power factor (`D52`–`D54`) are no longer requested or shown.
+- Code: `components/ups/UpsMonitoring.tsx`, `components/ups/shared.tsx`; tests `tests/upsPage.spec.ts`.

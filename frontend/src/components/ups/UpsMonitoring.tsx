@@ -178,8 +178,10 @@ const CHARTS: Record<"power" | "current" | "battery", ChartSpec> = {
   },
 };
 
-/** A line chart of the page: its own lines, over the page's one period, with the latest readings over it. */
-function ChartCard({ unit, spec, selection, live, now, id }: { id?: string; unit: string; spec: ChartSpec; selection: TimeSelection; live: boolean; now: { label: string; reading: UpsReading | { value: number | null }; unit: string; color?: string }[] }) {
+/** A line chart of the page: its own lines over its own period (its own time picker), with the latest readings over it. */
+function ChartCard({ unit, spec, live, now, id }: { id?: string; unit: string; spec: ChartSpec; live: boolean; now: { label: string; reading: UpsReading | { value: number | null }; unit: string; color?: string }[] }) {
+  // The chart's own period, apart from the other charts'.
+  const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
   const key = `${unit}/${spec.metric}/${preset}/${startTime}/${endTime}`;
@@ -250,6 +252,9 @@ function ChartCard({ unit, spec, selection, live, now, id }: { id?: string; unit
           ))}
         </div>
       </div>
+      <div className="mb-[8px]">
+        <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix={`ups-time-${spec.metric}`} panel="centered" />
+      </div>
       {failed ? (
         <p role="status" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{failed}</p>
       ) : null}
@@ -291,16 +296,13 @@ function Rail({ alarmsActive }: { alarmsActive: number }) {
 }
 
 /**
- * The electrical monitoring page of a UPS (/ups/ups-1), as a card dashboard:
+ * The page of a UPS (/ups/<id>), as a card dashboard:
  * key numbers, then Input, Output, Bypass and Battery in the order power
  * flows, with the Alarm Status list beside them. Gauges and alarms show the
- * latest readings; the line charts follow the one period of the page's time
- * picker. Read only.
+ * latest readings; each line chart has its own time picker. Read only.
  */
 export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; live: boolean }) {
   const { data, failed } = useUpsDetail(initialData, live);
-  // One period for every chart of the page.
-  const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
   const row = (key: string) => data.phases.find((r) => r.key === key);
   const gauge = (key: string, stage: Stage, id?: string) => {
     const section = UPS_PAGE.gauges.find((g) => g.key === key);
@@ -308,7 +310,7 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
     return section && phases ? <GaugeCard id={id} row={phases} section={section} stage={stage} live={live} /> : null;
   };
   const phaseNow = (key: string) => (row(key)?.values ?? []).map((reading, i) => ({ label: `Phase ${PHASES[i].name}`, reading, unit: row(key)!.unit, color: PHASES[i].color }));
-  const alarms = data.alarms ?? [];
+  const { alarms } = data;
   const active = live ? alarms.filter((a) => alarmState(a.value) === "alarm").length : 0;
   const unknown = live ? alarms.filter((a) => alarmState(a.value) === "unknown").length : 0;
   const perPhase = (key: string, decimals = 1) => (row(key)?.values ?? []).map((r, i) => `${PHASES[i].name} ${usable(r.value) ? formatNumber(r.value, decimals) : NO_READING}`).join(" · ");
@@ -325,9 +327,7 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
       data-generated-at={data.generatedAt}
       className="flex min-h-dvh flex-col gap-[14px] bg-[#F3F5F9] p-[12px] text-[#2B2B2B]"
     >
-      <UpsHeader data={data} live={live}>
-        <TimePicker selection={selection} loading={false} onChange={setSelection} idPrefix="ups-time" />
-      </UpsHeader>
+      <UpsHeader data={data} live={live} />
 
       {failed ? (
         <p role="status" data-testid="ups-error" className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{failed}</p>
@@ -356,8 +356,9 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
                   <h2 className={`mt-[2px] ${CARD_TITLE}`}>Alarm Status</h2>
                 </div>
                 {live ? (
-                  <span className={`rounded-[6px] px-[9px] py-[4px] text-[11px] font-bold ${active ? "bg-[#FEE4E2] text-[#B42318]" : "bg-[#E7F6EC] text-[#067647]"}`}>
-                    {active ? `${active} ACTIVE` : "NO ACTIVE ALARM"}
+                  <span data-testid="ups-alarms-summary" className={`rounded-[6px] px-[9px] py-[4px] text-[11px] font-bold ${active ? "bg-[#FEE4E2] text-[#B42318]" : unknown === alarms.length ? "bg-[#EEF0F3] text-[#475467]" : "bg-[#E7F6EC] text-[#067647]"}`}>
+                    {/* With no alarm reading at all, the page does not claim that nothing is wrong. */}
+                    {active ? `${active} ACTIVE` : unknown === alarms.length ? "NO ALARM DATA" : "NO ACTIVE ALARM"}
                   </span>
                 ) : null}
               </div>
@@ -378,8 +379,8 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
           </div>
 
           <div className="grid grid-cols-1 gap-[14px] xl:grid-cols-2">
-            <ChartCard unit={data.id} spec={CHARTS.power} selection={selection} live={live} now={[{ label: "Total now", reading: { value: data.outputKw }, unit: "kW" }, ...phaseNow("outputPower")]} />
-            <ChartCard unit={data.id} spec={CHARTS.current} selection={selection} live={live} now={phaseNow("outputCurrent")} />
+            <ChartCard unit={data.id} spec={CHARTS.power} live={live} now={[{ label: "Total now", reading: { value: data.outputKw }, unit: "kW" }, ...phaseNow("outputPower")]} />
+            <ChartCard unit={data.id} spec={CHARTS.current} live={live} now={phaseNow("outputCurrent")} />
           </div>
 
           <div className="grid grid-cols-1 gap-[14px] xl:grid-cols-2">
@@ -388,7 +389,6 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
               id="ups-battery"
               unit={data.id}
               spec={CHARTS.battery}
-              selection={selection}
               live={live}
               now={[
                 { label: "Positive now", reading: data.battery.positive, unit: "V", color: "#7A5AF8" },

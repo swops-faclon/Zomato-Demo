@@ -255,36 +255,31 @@ export const RUN_STATUS_UNITS: RunStatusUnit[] = [
  * sensor (RSSI): a reading of 1 or more is ON, anything else is OFF.
  */
 export const UPS_UNITS = [
-  { id: "ups-1", label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1", monitoring: true },
-  { id: "ups-2", label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2", monitoring: false },
-  { id: "ups-3", label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3", monitoring: false },
-  { id: "ups-4", label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4", monitoring: false },
+  { id: "ups-1", label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1" },
+  { id: "ups-2", label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2" },
+  { id: "ups-3", label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3" },
+  { id: "ups-4", label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4" },
 ];
 export const UPS_STATUS_SENSOR = "RSSI";
 
 /**
- * Sensors of a UPS's own page (/ups/<id>), the same on all four devices unless
- * noted. Names are IOsense's. A unit marked `monitoring` (UPS-1) has the
- * electrical monitoring layout: alarms, gauges and line charts. Its alarm
- * sensors have no name and no data on the other three devices.
+ * Sensors of a UPS's own page (/ups/<id>), the same on all four devices.
+ * Names are IOsense's (of ZMGBMS_Z1). On ZMGBMS_Z2, Z3 and Z4 the alarm sensors
+ * D61–D69 have no name and no data, so those alarms read "unknown" there.
  */
 export const UPS_PAGE = {
   /** One row per quantity, one sensor per phase in the order R, Y, B. */
   phases: [
     { key: "inputVoltage", group: "Input", label: "Voltage", unit: "V", decimals: 1, sensors: ["D0", "D1", "D2"] },
     { key: "inputCurrent", group: "Input", label: "Current", unit: "A", decimals: 1, sensors: ["D12", "D13", "D14"] },
-    { key: "inputPf", group: "Input", label: "Power Factor", unit: "", decimals: 2, sensors: ["D52", "D53", "D54"] },
     { key: "outputVoltage", group: "Output", label: "Voltage", unit: "V", decimals: 1, sensors: ["D4", "D5", "D6"] },
     { key: "outputCurrent", group: "Output", label: "Current", unit: "A", decimals: 1, sensors: ["D16", "D17", "D18"] },
     { key: "outputPower", group: "Output", label: "Power", unit: "kW", decimals: 1, sensors: ["D40", "D41", "D42"] },
     { key: "outputLoad", group: "Output", label: "Load", unit: "%", decimals: 1, sensors: ["D56", "D57", "D58"] },
     { key: "bypassVoltage", group: "Bypass", label: "Voltage", unit: "V", decimals: 1, sensors: ["D8", "D9", "D10"] },
   ],
-  frequency: { input: "D20", output: "D21", bypass: "D22" },
   battery: { positive: "D24", negative: "D25" },
-  /** D60 on a unit without the monitoring layout: "UPS running status", shown as the number IOsense gives. */
-  mode: "D60",
-  /** Alarm Status of the monitoring layout, in the order shown. 1 = alarm (red), 0 = normal (green), anything else = unknown (grey). */
+  /** Alarm Status, in the order shown. 1 = alarm (red), 0 = normal (green), anything else = unknown (grey). */
   alarms: [
     { key: "inputPowerMode", label: "Input Power Mode", sensor: "D60" },
     { key: "inverterSupply", label: "Inverter Supply", sensor: "D61" },
@@ -297,7 +292,7 @@ export const UPS_PAGE = {
     { key: "mainsVoltage", label: "Mains Voltage Abnormal", sensor: "D68" },
     { key: "overTemperature", label: "Over Temperature", sensor: "D69" },
   ],
-  /** Gauge sections of the monitoring layout: a row of UPS_PAGE.phases and the top of its scale, as in the user's reference layout (0–500 V, 0–500 A, 0–100 %). */
+  /** Gauge sections: a row of UPS_PAGE.phases and the top of its scale, as in the user's reference layout (0–500 V, 0–500 A, 0–100 %). */
   gauges: [
     { key: "inputVoltage", title: "Input Voltage", max: 500 },
     { key: "inputCurrent", title: "Input Current", max: 500 },

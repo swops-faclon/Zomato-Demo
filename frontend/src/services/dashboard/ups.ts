@@ -29,11 +29,9 @@ export interface UpsDetail {
   /** Mean of the three output load readings (%), and the sum of the three output powers (kW). */
   loadPercent: number | null;
   outputKw: number | null;
-  frequency: { input: UpsReading; output: UpsReading; bypass: UpsReading };
   battery: { positive: UpsReading; negative: UpsReading };
-  mode: UpsReading;
-  /** Alarm Status of the monitoring layout; only on a unit that has it (UPS-1). */
-  alarms?: (UpsReading & { key: string; label: string })[];
+  /** Alarm Status: one reading per alarm, in the order shown. */
+  alarms: (UpsReading & { key: string; label: string })[];
   /** ISO time of the newest reading; null when there is none. */
   time: string | null;
   generatedAt: string;

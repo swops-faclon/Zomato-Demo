@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { AhuTrend } from "@/services/dashboard/ahu";
 import type { Period } from "@/services/dashboard/period";
 import type { UpsDetail } from "@/services/dashboard/ups";
@@ -68,8 +68,8 @@ export function sharedTicks(points: AhuTrend["points"]): number[] | undefined {
 const clock = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
 
-/** Top bar of a UPS page: Back to the main dashboard, the unit's name and ON / OFF, and (children) its controls. */
-export function UpsHeader({ data, live, children }: { data: UpsDetail; live: boolean; children?: ReactNode }) {
+/** Top bar of a UPS page: Back to the main dashboard, the unit's name and ON / OFF. */
+export function UpsHeader({ data, live }: { data: UpsDetail; live: boolean }) {
   return (
     <header className="flex flex-wrap items-center gap-x-[16px] gap-y-[8px] rounded-[8px] bg-white px-[16px] py-[10px]">
       <Link
@@ -95,7 +95,6 @@ export function UpsHeader({ data, live, children }: { data: UpsDetail; live: boo
           UPS Room · 5th Floor{live && data.time ? ` · Updated ${clock(data.time)}` : ""}
         </p>
       </div>
-      {children}
       <span className="flex-1" />
       {live ? null : (
         <p role="status" data-testid="ups-signed-out" className="text-[13px] text-[#667085]">Not signed in to IOsense: no values are shown.</p>
