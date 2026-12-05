@@ -1,0 +1,58 @@
+/* The 3D test page. Sizes are in px: the main dashboard's rem scale does not apply here. */
+.t3 { position: fixed; inset: 0; overflow: hidden; color: #dcedec; font-size: 13px; line-height: 1.35;
+  background: radial-gradient(1200px 800px at 48% 45%, #103444 0%, #081a24 55%, #050f16 100%); }
+.t3 button { font: inherit; color: inherit; cursor: pointer; }
+.t3-canvas { position: absolute; inset: 0; }
+.t3-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.t3-bar { position: absolute; left: 14px; right: 14px; top: 10px; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 6px 12px;
+  background: rgba(10, 25, 33, 0.94); border: 1px solid #1c3a46; border-radius: 12px; z-index: 30; }
+.t3-title { font-size: 16px; font-weight: 700; color: #fff; white-space: nowrap; }
+.t3-sub { color: #8fb1b6; font-size: 12px; white-space: nowrap; }
+.t3-btn { background: #12262f; border: 1px solid #1f4250; border-radius: 8px; padding: 6px 11px; white-space: nowrap; text-decoration: none; color: #dcedec; }
+.t3-btn:hover { border-color: #5ef2e4; }
+.t3-picker { background: #fff; border-radius: 8px; padding: 2px 6px; color: #2b2b2b; font-size: 14px; }
+.t3-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.t3-live i { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.t3-live[data-live="false"] i { background: #8a96a3; box-shadow: none; }
+.t3-logo { margin-left: auto; height: 30px; width: auto; background: #fff; border-radius: 6px; padding: 3px 8px; }
+.t3-panel { position: absolute; background: rgba(8, 20, 27, 0.93); border: 1px solid #1c3a46; border-radius: 14px; padding: 12px; z-index: 20; overflow: auto; }
+.t3-left { left: 14px; top: 72px; bottom: 14px; width: clamp(210px, 15vw, 270px); }
+.t3-right { right: 14px; top: 72px; bottom: 14px; width: clamp(270px, 20vw, 360px); }
+.t3-bottom { left: calc(clamp(210px, 15vw, 270px) + 26px); right: calc(clamp(270px, 20vw, 360px) + 26px); bottom: 14px; display: flex; gap: 12px; padding: 10px 12px; max-height: 172px; }
+.t3-h { display: flex; justify-content: space-between; gap: 8px; margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #6e9198; }
+.t3-h:first-child { margin-top: 0; }
+.t3-li { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 9px; border-radius: 8px; border: 1px solid transparent; background: none; text-align: left; color: #b8d2d4; }
+.t3-li:hover { background: #0f222b; }
+.t3-li[aria-pressed="true"], .t3-li[aria-current="true"] { background: #12262f; border-color: #5ef2e4; color: #fff; font-weight: 700; }
+.t3-li > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3-li > b { font-weight: 600; font-size: 12px; color: #dcedec; white-space: nowrap; }
+.t3-li > small { font-size: 11px; color: #6e9198; white-space: nowrap; }
+.t3-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; }
+.t3-card { display: block; width: 100%; text-align: left; background: #0f222b; border: 1px solid #1c3a46; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.t3-card:hover { border-color: #5ef2e4; }
+.t3-card-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #8fb1b6; }
+.t3-card-value { font-size: 22px; font-weight: 700; color: #fff; }
+.t3-card-value small { font-size: 12px; font-weight: 500; color: #6e9198; }
+.t3-card-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin-top: 4px; font-size: 12px; color: #a9c6c9; }
+.t3-card-rows b { color: #fff; text-align: right; }
+.t3-chip { font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 1px 6px; color: #06141b; white-space: nowrap; }
+.t3-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-top: 1px solid #12262f; font-size: 12.5px; color: #b8d2d4; }
+.t3-row b { color: #fff; text-align: right; }
+.t3-group { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.t3-group-title { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #6e9198; margin-bottom: 6px; white-space: nowrap; }
+.t3-chips { display: flex; flex-wrap: wrap; gap: 5px; overflow: auto; }
+.t3-eq { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; background: #0f222b; border: 1px solid #1c3a46; border-radius: 7px; padding: 3px 8px; font-size: 12px; color: #dcedec; }
+.t3-eq:hover, .t3-eq[aria-pressed="true"] { border-color: #3b82f6; background: #12263f; }
+.t3-eq span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3-info { position: absolute; top: 72px; left: calc(clamp(210px, 15vw, 270px) + 26px); width: 300px; z-index: 25; background: rgba(8, 20, 27, 0.96); border: 1px solid #3b82f6; border-radius: 12px; padding: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); }
+.t3-info h3 { margin: 0; font-size: 15px; color: #fff; }
+.t3-info-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.t3-open { display: block; width: 100%; margin-top: 10px; background: #fff; color: #06141b !important; font-weight: 700; text-align: center; border: 0; border-radius: 7px; padding: 7px; text-decoration: none; }
+.t3-note { margin-top: 8px; font-size: 11.5px; color: #e8b34b; }
+.t3-error { position: absolute; left: 50%; top: 72px; transform: translateX(-50%); z-index: 40; background: #3a1414; border: 1px solid #ef4444; color: #fecaca; border-radius: 8px; padding: 6px 12px; }
+.t3-tag { display: flex; flex-direction: column; gap: 1px; background: rgba(8, 20, 27, 0.92); border: 1.5px solid; border-radius: 7px; padding: 3px 8px; white-space: nowrap; font-size: 11px; color: #f2fbfa; transform: translateY(-50%); }
+.t3-tag b { font-size: 10.5px; letter-spacing: 0.02em; }
+.t3-tag span { font-weight: 700; font-size: 12.5px; }
+.t3-tag-strong { box-shadow: 0 0 14px rgba(59, 130, 246, 0.7); }
+.t3-dock-note { white-space: nowrap; font-size: 11px; color: #e8b34b; background: rgba(8, 20, 27, 0.85); border: 1px dashed #e8b34b; border-radius: 6px; padding: 2px 8px; }
+.t3-hint { position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%); z-index: 10; font-size: 11.5px; color: #6e9198; white-space: nowrap; pointer-events: none; }

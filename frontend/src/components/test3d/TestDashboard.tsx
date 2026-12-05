@@ -1,0 +1,421 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AhuDetail } from "@/components/dashboard/AhuDetail";
+import { consumptionChange } from "@/components/dashboard/ConsumptionCard";
+import { fetchDashboard } from "@/components/dashboard/Dashboard";
+import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "@/components/dashboard/EnergyDetail";
+import { TimePicker, type TimeSelection } from "@/components/dashboard/TimePicker";
+import { UnitDetail } from "@/components/dashboard/UnitDetail";
+import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/components/dashboard/YogaOffHistory";
+import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
+import { fetchUpsDetail } from "@/components/ups/shared";
+import { UPS_UNITS } from "@/services/dashboard/config";
+import { CSU_MODE_TEXT } from "@/services/dashboard/csu";
+import { DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
+import type { CalloutId, DashboardData } from "@/services/dashboard/types";
+import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
+import { faultStatus } from "@/services/dashboard/vrv";
+import { yogaSlug } from "@/services/dashboard/yoga";
+import { buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
+import "./test3d.css";
+
+// The 3D view needs the browser's WebGL, so it is not drawn on the server.
+const Scene = dynamic(() => import("./Scene"), { ssr: false });
+
+const REFRESH_MS = 60_000;
+/** Title and place of the AHU / CSU pop-ups, as on the main dashboard's card. */
+const AHU_POPUP: Record<string, { title: string; place: string }> = {
+  "AHU(ST1)": { title: "AHU 1", place: "5th Floor (ST-01)" },
+  "AHU(ST3)": { title: "AHU 2", place: "5th Floor (ST-03)" },
+  "Cafeteria Csu": { title: "CSU", place: "5th Floor (Cafeteria)" },
+};
+
+const fmt = (v: number | null | undefined, unit = "", d = 1) =>
+  v === null || v === undefined || !Number.isFinite(v) ? "--" : `${v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d })}${unit ? ` ${unit}` : ""}`;
+
+function changeText(current: number | null, previous: number | null, label: string): string {
+  const change = consumptionChange(current, previous);
+  if (!change || change.percent === null) return "";
+  if (change.direction === "same") return `No change vs ${label}`;
+  return `${change.direction === "up" ? "↑" : "↓"} ${change.percent.toFixed(2)} % vs ${label}`;
+}
+
+/** Short name of a thing for the small boxes of the bottom panel. */
+function shortName(item: Item): string {
+  if (item.kind === "yoga") {
+    const m = item.name.match(/ST-(\d+).*?(\d+)$/);
+    return m ? `ST-${m[1]} · ${m[2]}` : item.name;
+  }
+  if (item.kind === "meter") return item.name.replace(/\s*\(.*\)$/, "");
+  return item.name;
+}
+
+/** The live readings shown in the card of the selected thing. */
+function infoRows(item: Item, data: DashboardData, ups: Record<string, UpsDetail>): [string, string][] {
+  const id = item.key.slice(item.key.indexOf(":") + 1);
+  if (item.kind === "zone" || item.kind === "room") {
+    const c = data.callouts[id as CalloutId];
+    const rows: [string, string][] = [];
+    if (c?.temperature) rows.push(["Temperature", fmt(c.temperature.value, c.temperature.unit || "°C")]);
+    if (c?.humidity) rows.push(["Humidity", fmt(c.humidity.value, c.humidity.unit || "%")]);
+    if (c?.hydrogen) rows.push(["Hydrogen", fmt(c.hydrogen.value, c.hydrogen.unit, 2)]);
+    return rows;
+  }
+  if (item.kind === "wld") return [["Status", item.state]];
+  if (item.kind === "vrv") {
+    const u = data.vrv.find((v) => v.label === id);
+    if (!u) return [];
+    const fault = faultStatus(u.errorCode, u.faultRule);
+    return [
+      ["Device", u.devID],
+      ["Power", item.state === "Malfunction" ? (u.power === 1 ? "ON" : u.power === 0 ? "OFF" : "N/A") : item.state],
+      [u.temperatureLabel, fmt(u.roomTemperature, "°C")],
+      ["Set point", fmt(u.setPoint, "°C")],
+      ["Fault", fault === "normal" ? "Normal" : fault === "malfunction" ? "Malfunction" : "Unknown"],
+    ];
+  }
+  if (item.kind === "meter") {
+    const r = data.energy.rows.find((row) => row.devID === id);
+    return r ? [["Device", r.devID], ["EB energy (period)", fmt(r.ebKwh, "kWh")], ["DG energy (period)", fmt(r.dgKwh, "kWh")]] : [];
+  }
+  if (item.kind === "ahu") {
+    const run = data.runStatus[Number(id)];
+    if (!run) return [];
+    const rows: [string, string][] = [["Device", run.devID], ["Run status", run.status ? run.status.toUpperCase() : "N/A"]];
+    if (run.card) {
+      rows.push(["Control mode", run.card.mode ?? "N/A"], ["Return air", fmt(run.card.returnAirC, "°C", 2)], ["Supply air", fmt(run.card.supplyAirC, "°C", 2)], ["Delta T", fmt(run.card.deltaT, "°C", 2)]);
+    }
+    if (run.csu) {
+      const { csu } = run;
+      rows.push(
+        ["Trip", csu.trip.state ?? "N/A"],
+        ["Control mode", csu.mode ? CSU_MODE_TEXT[csu.mode] : "N/A"],
+        ["Flow rate", fmt(csu.btu.flow.value, csu.btu.flow.unit, 2)],
+        ["BTU temperature 1", fmt(csu.btu.temp1.value, csu.btu.temp1.unit || "°C", 2)],
+        ["BTU temperature 2", fmt(csu.btu.temp2.value, csu.btu.temp2.unit || "°C", 2)],
+        ["Delta T", fmt(csu.btu.deltaT, "°C", 2)],
+      );
+    }
+    return rows;
+  }
+  if (item.kind === "ups") {
+    const d = ups[id];
+    const run = data.ups[UPS_UNITS.findIndex((u) => u.id === id)];
+    const rows: [string, string][] = [["Device", run?.devID ?? ""], ["Status", run?.status ? run.status.toUpperCase() : "N/A"]];
+    if (d) {
+      const known = d.alarms.filter((a) => alarmState(a.value) !== "unknown").length;
+      rows.push(
+        ["Output load", fmt(d.loadPercent, "%")],
+        ["Output power", fmt(d.outputKw, "kW")],
+        ["Battery +ve", fmt(d.battery.positive.value, "V")],
+        ["Battery −ve", fmt(d.battery.negative.value, "V")],
+        ["Active alarms", known ? String(upsAlarms(d).length) : "No alarm data"],
+      );
+    }
+    return rows;
+  }
+  if (item.kind === "yoga") {
+    const [label, index] = [id.slice(0, id.lastIndexOf(":")), Number(id.slice(id.lastIndexOf(":") + 1))];
+    const location = data.yoga.find((l) => l.label === label);
+    const p = location?.purifiers[index];
+    return p ? [["Location", label], ["Device", `${location.devID} · ${p.sensor}`], ["Reading", fmt(p.value, p.unit, 0)], ["Status", p.status ? p.status.toUpperCase() : "N/A"]] : [];
+  }
+  return [];
+}
+
+type Popup = { type: "zone"; id: CalloutId } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
+
+/** The 3D test page: the floor in 3D with the main dashboard's live readings around it. */
+export function TestDashboard({ initialData, live }: { initialData: DashboardData; live: boolean }) {
+  const [data, setData] = useState(initialData);
+  const [error, setError] = useState("");
+  const [selection, setSelection] = useState<TimeSelection>({ preset: DEFAULT_PRESET, period: initialData.period });
+  const [loading, setLoading] = useState(false);
+  const [system, setSystem] = useState<SystemId>("overview");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [resetTick, setResetTick] = useState(0);
+  const [ups, setUps] = useState<Record<string, UpsDetail>>({});
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
+  const [yogaPrefs, setYogaPrefs] = useState<Record<string, YogaOffPrefs>>({});
+  const closePopup = useCallback(() => setPopup(null), []);
+  const shown = useRef(initialData.period);
+  const { preset } = selection;
+  const { startTime, endTime } = selection.period;
+
+  // Same refresh as the main dashboard: every minute, and at once when the range changes.
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    const load = async () => {
+      const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
+      try {
+        const next = await fetchDashboard(period, controller.signal);
+        shown.current = next.period;
+        setData(next);
+        setError("");
+      } catch (e) {
+        if (!controller.signal.aborted) setError((e as Error)?.message || "Refresh failed");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    if (shown.current.startTime !== startTime || shown.current.endTime !== endTime) {
+      setLoading(true);
+      void load();
+    }
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [live, preset, startTime, endTime]);
+
+  // Each UPS's own readings (load, power, battery, alarms), from the UPS pages' API.
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    const load = async () => {
+      const results = await Promise.allSettled(UPS_UNITS.map((u) => fetchUpsDetail(u.id, controller.signal)));
+      if (controller.signal.aborted) return;
+      setUps((old) => {
+        const next = { ...old };
+        results.forEach((r, i) => {
+          if (r.status === "fulfilled") next[UPS_UNITS[i].id] = r.value;
+        });
+        return next;
+      });
+    };
+    void load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [live]);
+
+  const items = useMemo(() => buildItems(data, live, ups), [data, live, ups]);
+  const item = selected ? items.find((i) => i.key === selected) : undefined;
+  const select = useCallback((key: string | null) => setSelected(key), []);
+  const pick = (target: Item) => {
+    setSelected(target.key);
+    if (target.system !== system && system !== "overview") setSystem(target.system);
+  };
+  const reset = () => {
+    setSelected(null);
+    setSystem("overview");
+    setResetTick((n) => n + 1);
+  };
+
+  const openDetails = (target: Item) => {
+    const id = target.key.slice(target.key.indexOf(":") + 1);
+    if (target.kind === "zone" || target.kind === "room" || target.kind === "wld") setPopup({ type: "zone", id: id as CalloutId });
+    else if (target.kind === "vrv") setPopup({ type: "vrv", label: id });
+    else if (target.kind === "ahu") setPopup({ type: "ahu", index: Number(id) });
+    else if (target.kind === "meter") {
+      setEnergyPrefs((all) => (all[id] ? all : { ...all, [id]: defaultEnergyPrefs(Date.now()) }));
+      setPopup({ type: "meter", devID: id });
+    } else if (target.kind === "yoga") {
+      const slug = yogaSlug(id.slice(0, id.lastIndexOf(":")));
+      setYogaPrefs((all) => (all[slug] ? all : { ...all, [slug]: defaultYogaOffPrefs(Date.now()) }));
+      setPopup({ type: "yoga", slug });
+    }
+  };
+
+  const bySystem = (id: SystemId) => items.filter((i) => i.system === id);
+  const listed = system === "overview" ? bySystem("zones") : bySystem(system);
+  const alarms = items.filter((i) => i.tone === "bad" || i.tone === "warn");
+  const upsAlarmLines = UPS_UNITS.flatMap((u, i) => upsAlarms(ups[u.id]).map((a) => ({ key: `ups:${u.id}`, text: `${data.ups[i]?.label ?? u.label}: ${a.label}` })));
+  const alarmLines = [
+    ...alarms.filter((i) => i.kind !== "ups").map((i) => ({ key: i.key, text: `${i.name}: ${i.state}`, tone: i.tone })),
+    ...upsAlarmLines.map((a) => ({ ...a, tone: "bad" as const })),
+  ];
+  const health = (["hvac", "vrv", "ups", "yoga"] as const).map((id) => {
+    const group = bySystem(id);
+    return { id, label: SYSTEMS.find((s) => s.id === id)!.label, total: group.length, on: group.filter((i) => i.state === "ON").length, off: group.filter((i) => i.state === "OFF").length, fault: group.filter((i) => i.tone === "bad").length };
+  });
+  const upsKw = UPS_UNITS.map((u) => ups[u.id]?.outputKw).filter((v): v is number => typeof v === "number");
+  const c = data.comparison;
+  const status = !live ? "No data" : loading ? "Loading" : "Live";
+
+  const dot = (target: Item) => <i className="t3-dot" style={{ background: target.kind === "zone" ? target.color : TONE_COLOR[target.tone] }} />;
+  const yogaLocation = popup?.type === "yoga" ? data.yoga.find((l) => yogaSlug(l.label) === popup.slug) : undefined;
+  const meterRow = popup?.type === "meter" ? data.energy.rows.find((r) => r.devID === popup.devID) : undefined;
+  const vrvUnit = popup?.type === "vrv" ? data.vrv.find((u) => u.label === popup.label) : undefined;
+  const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
+
+  return (
+    <div className="t3" data-testid="t3-page" data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
+      <div className="t3-canvas" data-testid="t3-canvas">
+        <Scene items={items} selected={selected} system={system} onSelect={select} resetTick={resetTick} />
+      </div>
+
+      <header className="t3-bar">
+        <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
+        <div>
+          <div className="t3-title">BMS Management Dashboard</div>
+          <div className="t3-sub">3D test page · changes are made here, not on the main dashboard</div>
+        </div>
+        <label className="t3-btn">
+          Floor:{" "}
+          <select data-testid="t3-floor" defaultValue="5" style={{ background: "transparent", color: "inherit", border: 0, font: "inherit" }}>
+            <option value="5" style={{ color: "#000" }}>5th Floor</option>
+          </select>
+        </label>
+        <div className="t3-picker">
+          <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
+        </div>
+        <span className="t3-live" data-live={live} data-testid="t3-live">
+          <i />
+          {live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
+        </span>
+        <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⌂ Reset view</button>
+        {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+        <img src="/dashboard/eternal-logo.png" alt="eternal" className="t3-logo" />
+      </header>
+      {error ? <p role="status" className="t3-error" data-testid="t3-error">Live refresh failed: {error}. Showing the last values received.</p> : null}
+
+      <aside className="t3-panel t3-left">
+        <div className="t3-h"><span>Systems</span></div>
+        {SYSTEMS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="t3-li"
+            aria-pressed={system === s.id}
+            data-testid={`t3-system-${s.id}`}
+            onClick={() => {
+              setSystem(s.id);
+              setSelected(null);
+            }}
+          >
+            <span>{s.label}</span>
+            {s.id !== "overview" ? <small>{bySystem(s.id).length}</small> : null}
+          </button>
+        ))}
+        <div className="t3-h"><span>{system === "overview" ? "Zones & Rooms" : SYSTEMS.find((s) => s.id === system)?.label}</span><span>Live</span></div>
+        {listed.map((i) => (
+          <button key={i.key} type="button" className="t3-li" aria-current={selected === i.key} data-testid={`t3-item-${i.key}`} data-tone={i.tone} onClick={() => pick(i)} title={i.name}>
+            {dot(i)}
+            <span>{shortName(i)}</span>
+            {i.value ? <b>{i.value}</b> : null}
+            {i.state ? <small>{i.state}</small> : null}
+          </button>
+        ))}
+      </aside>
+
+      {item ? (
+        <section className="t3-info" data-testid="t3-info" data-key={item.key}>
+          <div className="t3-info-top">
+            <h3>{item.name}</h3>
+            <button type="button" className="t3-btn" onClick={() => setSelected(null)} aria-label="Close">✕</button>
+          </div>
+          {item.state ? <span className="t3-chip" style={{ background: TONE_COLOR[item.tone] }}>{item.state}</span> : null}
+          <div style={{ marginTop: 8 }}>
+            {infoRows(item, data, ups).map(([name, value]) => (
+              <div key={name} className="t3-row"><span>{name}</span><b>{value}</b></div>
+            ))}
+          </div>
+          {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
+          {item.kind === "ups" ? (
+            <Link href={`/ups/${item.key.slice(4)}`} prefetch={false} className="t3-open" data-testid="t3-open">Open UPS dashboard</Link>
+          ) : (
+            <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>
+              {item.kind === "yoga" ? "Open OFF history" : "Open details and charts"}
+            </button>
+          )}
+        </section>
+      ) : null}
+
+      <aside className="t3-panel t3-right">
+        <button type="button" className="t3-card" data-testid="t3-card-energy" onClick={() => { setSystem("energy"); setSelected(null); }}>
+          <div className="t3-card-top"><span>Overall Energy Monitoring</span><span>{status}</span></div>
+          <div className="t3-card-value">{loading ? "--" : fmt(c.currentKwh, "", 2)} <small>kWh</small></div>
+          <div className="t3-sub">{loading ? "" : changeText(c.currentKwh, c.previousKwh, c.previousLabel)}</div>
+          <div className="t3-card-rows">
+            <span>Today&apos;s EB (Grid)</span><b>{fmt(data.energy.today.ebKwh.current, "kWh")}</b>
+            <span>Today&apos;s DG (Generator)</span><b>{fmt(data.energy.today.dgKwh.current, "kWh")}</b>
+          </div>
+        </button>
+        <button type="button" className="t3-card" data-testid="t3-card-electrical" onClick={() => { setSystem("ups"); setSelected(null); }}>
+          <div className="t3-card-top"><span>Building Electrical Monitoring</span><span>{status}</span></div>
+          <div className="t3-card-value">{loading ? "--" : fmt(c.peakKw.current, "", 2)} <small>kW peak demand</small></div>
+          <div className="t3-sub">{loading ? "" : changeText(c.peakKw.current, c.peakKw.previous, c.previousLabel)}</div>
+          <div className="t3-card-rows">
+            <span>UPS output power (sum)</span><b>{upsKw.length ? fmt(upsKw.reduce((a, b) => a + b, 0), "kW") : "--"}</b>
+            <span>UPS ON</span><b>{live ? `${data.ups.filter((u) => u.status === "on").length} of ${data.ups.length}` : "--"}</b>
+          </div>
+        </button>
+        <button type="button" className="t3-card" data-testid="t3-card-hvac" onClick={() => { setSystem("hvac"); setSelected(null); }}>
+          <div className="t3-card-top"><span>HVAC / Utility Monitoring</span><span>{status}</span></div>
+          <div className="t3-card-value">{loading ? "--" : fmt(data.hvac.totalKwh, "", 1)} <small>kWh HVAC</small></div>
+          <div className="t3-card-rows">
+            <span>Average temperature</span><b>{fmt(c.temperatureC.current, "°C", 2)}</b>
+            {data.hvac.meters.map((m) => (
+              <span key={m.label} style={{ display: "contents" }}><span>{m.label}</span><b>{fmt(m.value, m.unit)}</b></span>
+            ))}
+          </div>
+        </button>
+
+        <div className="t3-h"><span>Energy by incomer</span><span>kWh</span></div>
+        {data.energy.rows.map((r) => (
+          <div key={r.devID} className="t3-row"><span>{r.label.replace(/\s*\(.*\)$/, "")}</span><b>{loading ? "--" : fmt(r.ebKwh)}</b></div>
+        ))}
+
+        <div className="t3-h"><span>Active alarms</span><span>{live ? alarmLines.length : ""}</span></div>
+        <div data-testid="t3-alarms" data-count={alarmLines.length}>
+          {!live ? <div className="t3-row"><span>No values</span></div> : alarmLines.length === 0 ? <div className="t3-row"><span>No active alarm in the readings received</span></div> : null}
+          {alarmLines.map((a, n) => (
+            <button key={`${a.key}-${n}`} type="button" className="t3-li" onClick={() => setSelected(a.key)}>
+              <i className="t3-dot" style={{ background: TONE_COLOR[a.tone] }} />
+              <span>{a.text}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="t3-h"><span>Equipment health</span><span>ON · OFF · Fault</span></div>
+        {health.map((h) => (
+          <div key={h.id} className="t3-row" data-testid={`t3-health-${h.id}`}>
+            <span>{h.label} ({h.total})</span>
+            <b>{live ? `${h.on} · ${h.off} · ${h.fault}` : "--"}</b>
+          </div>
+        ))}
+      </aside>
+
+      <p className="t3-hint">Drag to turn · scroll to zoom · right-drag to move · click a zone or equipment</p>
+      <section className="t3-panel t3-bottom" data-testid="t3-bottom">
+        {(["hvac", "vrv", "yoga", "ups", "energy"] as const).map((id) => (
+          <div key={id} className="t3-group" style={{ flex: id === "yoga" ? 1.5 : 1 }}>
+            <div className="t3-group-title">{SYSTEMS.find((s) => s.id === id)?.label}</div>
+            <div className="t3-chips">
+              {bySystem(id).map((i) => (
+                <button key={i.key} type="button" className="t3-eq" aria-pressed={selected === i.key} title={`${i.name}${i.state ? `: ${i.state}` : ""}`} data-testid={`t3-chip-${i.key}`} onClick={() => setSelected(i.key)}>
+                  <i className="t3-dot" style={{ background: selected === i.key ? SELECTED_COLOR : TONE_COLOR[i.tone] }} />
+                  <span>{shortName(i)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      {/* The same pop-ups as the main dashboard. */}
+      <div style={{ position: "relative", zIndex: 100 }}>
+        {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} live={live} onClose={closePopup} /> : null}
+        {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
+        {popup?.type === "ahu" && ahuItem ? (
+          <AhuDetail key={ahuItem.label} title={AHU_POPUP[ahuItem.label]?.title ?? ahuItem.label} place={AHU_POPUP[ahuItem.label]?.place ?? ""} item={ahuItem} run={data.runStatus[popup.index]} live={live} onClose={closePopup} />
+        ) : null}
+        {popup?.type === "meter" && meterRow && energyPrefs[popup.devID] ? (
+          <EnergyDetail key={popup.devID} label={meterRow.label} devID={popup.devID} live={live} prefs={energyPrefs[popup.devID]} onPrefs={(next) => setEnergyPrefs((all) => ({ ...all, [popup.devID]: next }))} global={selection} onClose={closePopup} />
+        ) : null}
+        {popup?.type === "yoga" && yogaLocation && yogaPrefs[popup.slug] ? (
+          <YogaOffHistory key={popup.slug} label={yogaLocation.label} slug={popup.slug} devID={yogaLocation.devID} purifiers={yogaLocation.purifiers} live={live} prefs={yogaPrefs[popup.slug]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [popup.slug]: next }))} onClose={closePopup} />
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -588,3 +588,21 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - The address keeps the open tab (`/ups?unit=<id>`), so a refresh returns to it. "Back" returns to the main dashboard. Signed out, the page asks for sign-in.
 - The four boxes and arrows of the card, and the single-UPS pages, are unchanged.
 - Code: `app/ups/page.tsx`, `components/ups/UpsTabs.tsx`, `components/dashboard/UpsCard.tsx`; test `tests/upsTabs.spec.ts`.
+
+### 3D test page `/test` (added 2026-12-05)
+
+- The main dashboard's top bar has a "Test" button. It opens `/test`, a separate page with the 5th floor in 3D (three.js, React Three Fiber). The main dashboard's layout is unchanged; new layout work is done on `/test` only. Signed out, the page asks for sign-in.
+- **No new IOsense request and no new mapping.** The page reads what the main dashboard reads: `GET /api/dashboard` (same time picker, every minute) and `GET /api/ups?unit=<id>` for each of the four UPS (load, power, battery, alarms). Nothing is written to any device.
+- Things on the page (43): 6 zones, Server / UPS / Battery Room, 2 water-leak detectors, 6 energy meters (`ZMGBMS_T1`–`T4`, `T8`, `T9`), 7 VRV units, 4 UPS, AHU ST-1, AHU ST-3, CSU, 12 Yoga purifiers. Each uses the device, sensors and status rules already listed in this file.
+- Status colours: green ON / Healthy, red Malfunction / Trip / Alarm, grey OFF, orange leak detector Isolate or Disable, slate "no status reading" (the energy meters have no status sensor). Blue marks the selected thing.
+- A click selects a thing: the view moves to it and a card shows its live readings. "Open details and charts" opens the main dashboard's own pop-up for it (zone, VRV unit, energy incomer, AHU / CSU, Yoga OFF history); a UPS links to its page `/ups/<id>`.
+- The three cards: Overall Energy (total consumption of the period, today's EB and DG), Building Electrical (peak demand, sum of the UPS output powers, UPS ON count), HVAC / Utility (HVAC consumption, average temperature, BTU meters).
+- Places in 3D:
+  - Floor, zone outlines: the main dashboard's floor plan drawing and zone outlines.
+  - Server Room, UPS Room, Battery Room, the two AHU rooms, MR 13, the cafeteria and the corridors: read from the names on the plan drawing.
+  - Assumption to confirm: the plan has two AHU rooms but does not say which is ST-1; the left one is drawn as ST-1 and the right one as ST-3 (AHUs and their Yoga purifiers).
+  - Exact spots inside a room (UPS cabinets, VRV units, leak detectors, CSU in the cafeteria) are not on the plan; they are drawn inside the right room only.
+  - The six energy meters have no place on the plan; they stand on a strip in front of the floor until their places are known.
+- The walking people are decoration on the plan's corridors. They read no sensor and change nothing.
+- Only the 5th floor has data, so the floor list has one entry. No building shell or other floors are drawn, because there are no drawings or data for them.
+- Code: `app/test/page.tsx`, `components/test3d/` (`TestDashboard.tsx`, `Scene.tsx`, `model.ts`, `test3d.css`); test `tests/test3d.spec.ts`. `FloorPlan.tsx` and `Dashboard.tsx` only export values they already had; `DashboardHeader.tsx` has the new button.

@@ -21,7 +21,7 @@ import { ZoneDetail } from "./ZoneDetail";
 const REFRESH_MS = 60_000;
 
 /** Reads fresh values from the server; an expired session goes back to sign-in. */
-async function fetchDashboard(period: Period, signal: AbortSignal): Promise<DashboardData> {
+export async function fetchDashboard(period: Period, signal: AbortSignal): Promise<DashboardData> {
   const res = await fetch(`/api/dashboard?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime) })}`, {
     cache: "no-store",
     signal,

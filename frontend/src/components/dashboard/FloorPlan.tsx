@@ -5,7 +5,7 @@ import { ICONS, type IconName } from "./icons";
 import { Panel } from "./Panel";
 
 // The drawing area of the design, in the design file's own coordinates.
-const VIEW = { x: 10, y: 318, width: 1226, height: 502 };
+export const VIEW = { x: 10, y: 318, width: 1226, height: 502 };
 
 const LEGEND = [
   { label: "Zone F", color: "#EC6701" },
@@ -16,7 +16,7 @@ const LEGEND = [
   { label: "Zone A", color: "#D92D20" },
 ];
 
-interface CalloutBox {
+export interface CalloutBox {
   id: CalloutId;
   title: string;
   color: string;
@@ -27,7 +27,7 @@ interface CalloutBox {
 }
 
 /** Position, size and colour of every callout box, as drawn in the design. */
-const CALLOUTS: CalloutBox[] = [
+export const CALLOUTS: CalloutBox[] = [
   { id: "zoneF", title: "Zone F", color: "#EC6701", x: 27, y: 377.5, width: 120, height: 93.5 },
   { id: "serverRoom", title: "Server Room", color: "#B07703", x: 303, y: 430.5, width: 120, height: 93.5 },
   { id: "zoneE", title: "ZE", color: "#B07703", x: 470, y: 360.5, width: 120, height: 93.5 },
@@ -46,7 +46,7 @@ const CALLOUTS: CalloutBox[] = [
  * design's coordinates. The outlines do not overlap. Rooms and leak detectors
  * have no outline of their own: their box is what is clicked.
  */
-const ZONE_AREAS: { id: CalloutId; label: string; color: string; d: string }[] = [
+export const ZONE_AREAS: { id: CalloutId; label: string; color: string; d: string }[] = [
   { id: "zoneF", label: "Zone-F (Cafeteria)", color: "#EC6701", d: "M295 356H134V444.5H180V488.25H197.5V508H267V474.5H295V356Z" },
   { id: "zoneE", label: "Zone-E", color: "#B07703", d: "M763.5 356H299V478H270.5V621H351.25V607.5H432V511H763.5V356Z" },
   { id: "zoneD", label: "Zone-D", color: "#3086FF", d: "M1036 356H766.291V579.5H800V593H862V550H948V511.35H1036V449.5H1119V386.5H1036V356Z" },

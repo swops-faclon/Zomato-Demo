@@ -1,0 +1,34 @@
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { endExpiredSession } from "@/auth/dal";
+import { getSession } from "@/auth/session";
+import { TestDashboard } from "@/components/test3d/TestDashboard";
+import { getDashboardData } from "@/services/dashboard/data";
+import type { DashboardData } from "@/services/dashboard/types";
+import { IOsenseError } from "@/services/iosense";
+
+/** Server side of the 3D test page: the same live readings as the main dashboard. */
+async function TestLoader() {
+  const session = await getSession();
+  // Live values: always read at request time.
+  await connection();
+  let live: DashboardData | null = null;
+  if (session) {
+    try {
+      live = await getDashboardData(session.token);
+    } catch (e) {
+      if (e instanceof IOsenseError && e.isAuthError) endExpiredSession();
+      console.error("[test3d] could not load live data:", (e as Error)?.message);
+    }
+  }
+  return <TestDashboard initialData={live ?? (await getDashboardData(null))} live={!!live} />;
+}
+
+/** /test: the 3D floor of the BMS, apart from the main dashboard. New layout work is done here. */
+export default function TestPage() {
+  return (
+    <Suspense fallback={null}>
+      <TestLoader />
+    </Suspense>
+  );
+}
