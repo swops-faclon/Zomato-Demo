@@ -752,3 +752,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - At night (and partly in the evening) only Floor 5, the live floor, is lit from inside with a warm white light. All other floors stay dark.
 - Files: `frontend/src/components/test3d/nightLight.ts` (shared light level), `DayNight.tsx` (interior light of Floor 5), `Building.tsx` (glass of Floor 5 turns warm).
 - Day and afternoon look the same as before. The opened Floor 5 view is not changed.
+
+## 3D test page: new look of the reception (2026-12-05)
+
+- Visual only. No IOsense API call, device, sensor or reading is added or changed.
+- The reception room (Floor 1, and the ground lobby of the sign-in journey) has: a concrete feature wall with the name "Building Management System" lit from behind, line lights hanging over the desk, a longer desk with a concrete front and a warm light at its foot, two round benches with a tree, warm stone floor tiles with a dark runner, and spot-light rails with warm pools of light on the floor.
+- Files: `frontend/src/components/test3d/ReceptionDecor.tsx` (new parts), `Reception.tsx` (room).
+- Not changed: Jenny, the tablet and monitor, the lift, the security desk, the waiting areas, the people and their walking lanes, the sign-in steps.

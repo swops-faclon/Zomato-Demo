@@ -4,6 +4,7 @@ import { RECEPTION_FLOOR, floorY } from "./Building";
 import { Figure, type FigureProps } from "./figures";
 import { Merged } from "./Merged";
 import { FLOOR } from "./model";
+import { LightPools, LineLights, SpotRail, TreeBench, WallName } from "./ReceptionDecor";
 import { noRaycast, Tag } from "./tags";
 
 /**
@@ -142,6 +143,11 @@ export const DESK_Z = -2.4;
 const LOUNGE: [number, number] = [-9.4, 1.1];
 const LOUNGE_2: [number, number] = [9.6, -2.6];
 const SECURITY: [number, number] = [4.0, 3.5];
+/** The round benches with a tree, clear of the walking lanes, and the spot lights with their pools of light on the floor. */
+const BENCH: [number, number] = [8.4, 2.4];
+const BENCH_2: [number, number] = [-4.4, -3.9];
+const SPOT_X = [-9, -3, 3, 9];
+const JOINT = 1.5;
 const LEFT = Math.PI / 2;
 const RIGHT = -Math.PI / 2;
 const BACK = Math.PI;
@@ -207,12 +213,19 @@ export function ReceptionRoom({ opening, skip, tags = true }: { opening?: WallOp
       <Merged>
         {/* The slab of the floor, and a polished stone floor on it. */}
         <Box at={[0, -0.26, 0]} size={[W, 0.5, D]} color="#5E656C" />
-        <Box at={[0, 0.004, 0]} size={[FLOOR.width, 0.008, FLOOR.depth]} color="#D9D5CC" />
+        <Box at={[0, 0.004, 0]} size={[FLOOR.width, 0.008, FLOOR.depth]} color="#B7AEA1" />
+        {/* The joints of the stone tiles. */}
+        {Array.from({ length: Math.floor(HW / JOINT) * 2 + 1 }, (_, i) => (i - Math.floor(HW / JOINT)) * JOINT).map((x) => (
+          <Box key={`jx${x}`} at={[x, 0.0085, 0]} size={[0.025, 0.002, FLOOR.depth]} color="#9A9186" />
+        ))}
+        {Array.from({ length: Math.floor(HD / JOINT) * 2 + 1 }, (_, i) => (i - Math.floor(HD / JOINT)) * JOINT).map((z) => (
+          <Box key={`jz${z}`} at={[0, 0.0085, z]} size={[FLOOR.width, 0.002, 0.025]} color="#9A9186" />
+        ))}
         {/* Darker border, and a carpet from the entrance to the desk. */}
         {[-1, 1].map((s) => (
           <Box key={s} at={[0, 0.01, s * (HD - 0.2)]} size={[FLOOR.width, 0.006, 0.4]} color="#8E8A82" />
         ))}
-        <Box at={[0, 0.012, 2.0]} size={[2.9, 0.008, 8.4]} color="#35506B" />
+        <Box at={[0, 0.012, 2.0]} size={[2.9, 0.008, 8.4]} color="#3D3B3C" />
         <Box at={[0, 0.016, 5.55]} size={[2.6, 0.01, 1.0]} color="#3A3F45" />
         {/* Rugs under the two lounges. */}
         <Box at={[LOUNGE[0], 0.012, LOUNGE[1]]} size={[4.6, 0.008, 3.4]} color="#8C6A4F" />
@@ -252,14 +265,14 @@ export function ReceptionRoom({ opening, skip, tags = true }: { opening?: WallOp
           <Box key={`${x}/${z}`} at={[x, WALL / 2, z]} size={[0.45, WALL, 0.45]} color="#F4F5F6" />
         ))}
 
-        {/* Feature wall behind the reception desk: timber slats, a lit sign band and a clock. */}
-        <Box at={[0, WALL / 2, -HD + 0.24]} size={[6.4, WALL, 0.08]} color="#6B4F3A" />
-        {Array.from({ length: 21 }, (_, i) => -3.0 + i * 0.3).map((x) => (
-          <Box key={x} at={[x, WALL / 2, -HD + 0.3]} size={[0.07, WALL, 0.05]} color="#8A6A4E" />
+        {/* Feature wall behind the reception desk: concrete panels, the name lit from behind (drawn below), a light at its foot and a clock. */}
+        <Box at={[0, WALL / 2, -HD + 0.24]} size={[7.2, WALL, 0.08]} color="#9E9A93" />
+        {[-2.4, -1.2, 0, 1.2, 2.4].map((x) => (
+          <Box key={x} at={[x, WALL / 2, -HD + 0.283]} size={[0.02, WALL, 0.008]} color="#98948D" />
         ))}
-        <Glow at={[0, 1.62, -HD + 0.35]} size={[2.6, 0.34, 0.03]} color="#EAFBF8" />
-        <Glow at={[0, 0.06, -HD + 0.36]} size={[6.2, 0.04, 0.03]} color="#FFE2A8" />
-        <Drum at={[2.55, 1.7, -HD + 0.34]} radius={0.16} height={0.03} color="#F8FAFC" />
+        <Box at={[0, 1.1, -HD + 0.283]} size={[7.2, 0.02, 0.008]} color="#98948D" />
+        <Glow at={[0, 0.06, -HD + 0.3]} size={[7.0, 0.04, 0.03]} color="#FFE2A8" />
+        <Drum at={[3.15, 1.7, -HD + 0.3]} radius={0.16} height={0.03} color="#F8FAFC" />
         {/* Pictures on the back wall, left and right. */}
         {[[-11.6, "#C96F4A"], [-9.9, "#2F6F8F"], [-8.2, "#D9B44A"], [8.4, "#3F7F6A"], [10.1, "#B5536C"], [11.8, "#4B5FA8"]].map(([x, c]) => (
           <group key={x as number}>
@@ -269,14 +282,16 @@ export function ReceptionRoom({ opening, skip, tags = true }: { opening?: WallOp
         ))}
 
         {/* Reception desk: a long counter with two returns, a lower worktop behind it, and a lit front. */}
-        <Box at={[0, 0.3, DESK_Z]} size={[4.4, 0.6, 0.34]} color="#F2F3F4" />
-        <Box at={[0, 0.615, DESK_Z + 0.03]} size={[4.5, 0.03, 0.46]} color="#5B4332" />
-        <Glow at={[0, 0.07, DESK_Z + 0.18]} size={[4.3, 0.035, 0.02]} color="#5EF2E4" />
-        <Box at={[0, 0.36, DESK_Z + 0.18]} size={[2.2, 0.26, 0.02]} color="#0E3A44" />
-        {[-1, 1].map((s) => (
-          <Box key={s} at={[s * 2.03, 0.3, DESK_Z - 0.5]} size={[0.34, 0.6, 1.0]} color="#F2F3F4" />
+        <Box at={[0, 0.3, DESK_Z]} size={[5.2, 0.6, 0.34]} color="#C8C4BD" />
+        <Box at={[0, 0.615, DESK_Z + 0.03]} size={[5.3, 0.03, 0.46]} color="#B88E63" />
+        <Glow at={[0, 0.05, DESK_Z + 0.18]} size={[5.1, 0.05, 0.02]} color="#FFD9A0" />
+        {[-1.3, 0, 1.3].map((x) => (
+          <Box key={x} at={[x, 0.33, DESK_Z + 0.172]} size={[0.016, 0.5, 0.006]} color="#A5A19A" />
         ))}
-        <Box at={[0, DESK - 0.02, DESK_Z - 0.42]} size={[3.72, 0.04, 0.56]} color="#C9B99F" />
+        {[-1, 1].map((s) => (
+          <Box key={s} at={[s * 2.43, 0.3, DESK_Z - 0.5]} size={[0.34, 0.6, 1.0]} color="#C8C4BD" />
+        ))}
+        <Box at={[0, DESK - 0.02, DESK_Z - 0.42]} size={[4.52, 0.04, 0.56]} color="#C9B99F" />
         {[-0.9, 0.9].map((x) => (
           <group key={x}>
             <Computer at={[x, DESK, DESK_Z - 0.3]} />
@@ -350,8 +365,8 @@ export function ReceptionRoom({ opening, skip, tags = true }: { opening?: WallOp
         <Box at={[-1.75, 0.62, 4.0]} size={[0.03, 0.03, 1.2]} color="#8B1E2D" />
 
         {/* Plants. */}
-        <Plant at={[-2.9, DESK_Z - 0.2]} tall />
-        <Plant at={[2.9, DESK_Z - 0.2]} tall />
+        <Plant at={[-3.25, DESK_Z - 0.2]} tall />
+        <Plant at={[3.25, DESK_Z - 0.2]} tall />
         <Plant at={[-14.4, -5.3]} tall />
         <Plant at={[14.4, 5.2]} tall />
         <Plant at={[-14.4, 5.2]} />
@@ -359,11 +374,21 @@ export function ReceptionRoom({ opening, skip, tags = true }: { opening?: WallOp
         <Plant at={[LOUNGE_2[0] - 2.4, LOUNGE_2[1] - 1.5]} />
         <Plant at={[5.2, 5.4]} />
 
-        {/* Hanging lamps over the desk and the lounges. */}
-        {[[-1.2, DESK_Z], [1.2, DESK_Z], LOUNGE, LOUNGE_2].map(([x, z]) => (
+        {/* Line lights hanging over the desk, and hanging lamps over the lounges. */}
+        <LineLights z={DESK_Z + 0.1} top={WALL} xs={[-1.7, 0, 1.7]} />
+        {[LOUNGE, LOUNGE_2].map(([x, z]) => (
           <Pendant key={`${x}/${z}`} at={[x, z]} />
         ))}
+        {/* Round benches with a tree, and the spot-light rails along the two rows of columns. */}
+        <TreeBench at={BENCH} size={1.05} />
+        <TreeBench at={BENCH_2} size={0.68} />
+        {[-4.2, 4.2].map((z) => (
+          <SpotRail key={z} z={z} y={WALL - 0.04} length={24.45} xs={SPOT_X} />
+        ))}
       </Merged>
+
+      <WallName at={[0, 1.62, -HD + 0.292]} width={5.9} />
+      <LightPools spots={SPOT_X.flatMap((x) => [[x, -3.3], [x, 3.3]] as [number, number][])} />
 
       <pointLight position={[0, 2.1, DESK_Z + 1.2]} intensity={16} distance={12} color="#FFE9C4" />
       <pointLight position={[LOUNGE[0], 2.0, LOUNGE[1]]} intensity={12} distance={10} color="#FFE2A8" />
