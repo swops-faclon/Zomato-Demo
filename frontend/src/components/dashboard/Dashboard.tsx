@@ -1,0 +1,178 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_PRESET, presetPeriod, type Period } from "@/services/dashboard/period";
+import type { CalloutId, DashboardData } from "@/services/dashboard/types";
+import { DashboardHeader } from "./DashboardHeader";
+import { EnergyCard } from "./EnergyCard";
+import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "./EnergyDetail";
+import { FloorPlan } from "./FloorPlan";
+import { HvacCard } from "./HvacCard";
+import { KpiCards } from "./KpiCards";
+import { StatusCard } from "./StatusCard";
+import { TimePicker, type TimeSelection } from "./TimePicker";
+import { UnitDetail } from "./UnitDetail";
+import { VrvCard } from "./VrvCard";
+import { YogaCard } from "./YogaCard";
+import { ZoneDetail } from "./ZoneDetail";
+
+const REFRESH_MS = 60_000;
+
+/** Reads fresh values from the server; an expired session goes back to sign-in. */
+async function fetchDashboard(period: Period, signal: AbortSignal): Promise<DashboardData> {
+  const res = await fetch(`/api/dashboard?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime) })}`, {
+    cache: "no-store",
+    signal,
+  });
+  if (res.status === 401) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a route handler that clears the cookie, not a page
+    window.location.assign("/api/auth/logout?reason=expired");
+    throw new Error("Session expired");
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) throw new Error(json?.error || "Could not refresh the dashboard");
+  return json.data as DashboardData;
+}
+
+/**
+ * The whole dashboard screen. On a desktop it fills the window exactly: the
+ * columns and rows share the available width and height, and the base font
+ * size follows the window (see globals.css), so it adapts to any display
+ * without stretching. On small screens the cards stack and the page scrolls.
+ */
+export function Dashboard({ initialData, live }: { initialData: DashboardData; live: boolean }) {
+  const [data, setData] = useState(initialData);
+  const [error, setError] = useState("");
+  const [selection, setSelection] = useState<TimeSelection>({ preset: DEFAULT_PRESET, period: initialData.period });
+  const [loading, setLoading] = useState(false);
+  // The zone pop-up that is open; each keeps its own period, apart from the picker above.
+  const [openZone, setOpenZone] = useState<CalloutId | null>(null);
+  const closeZone = useCallback(() => setOpenZone(null), []);
+  // The incomer whose EB / DG pop-up is open, by its meter; every incomer's chart settings are
+  // remembered apart (per feed), so changing one never changes another.
+  const [openSource, setOpenSource] = useState<string | null>(null);
+  const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
+  const openEnergy = useCallback((devID: string) => {
+    setEnergyPrefs((all) => (all[devID] ? all : { ...all, [devID]: defaultEnergyPrefs(Date.now()) }));
+    setOpenSource(devID);
+  }, []);
+  const closeSource = useCallback(() => setOpenSource(null), []);
+  const sourceRow = openSource ? data.energy.rows.find((r) => r.devID === openSource) : undefined;
+  // The VRV unit whose pop-up is open, by its label; it shows the dashboard's own latest readings.
+  const [openUnit, setOpenUnit] = useState<string | null>(null);
+  const closeUnit = useCallback(() => setOpenUnit(null), []);
+  const unit = openUnit ? data.vrv.find((u) => u.label === openUnit) : undefined;
+  // The range the values on screen were read for; a change of range reloads at once.
+  const shown = useRef(initialData.period);
+  const { preset } = selection;
+  const { startTime, endTime } = selection.period;
+
+  useEffect(() => {
+    // Signed out: the layout only, nothing to read.
+    if (!live) return;
+    const controller = new AbortController();
+    const load = async () => {
+      // A ready-made range follows the clock ("Current Month" ends now, not when it was picked).
+      const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
+      try {
+        const next = await fetchDashboard(period, controller.signal);
+        shown.current = next.period;
+        setData(next);
+        setError("");
+      } catch (e) {
+        if (!controller.signal.aborted) setError((e as Error)?.message || "Refresh failed");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    if (shown.current.startTime !== startTime || shown.current.endTime !== endTime) {
+      setLoading(true);
+      void load();
+    }
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [live, preset, startTime, endTime]);
+
+
+  // While a newly picked range is being read, the figures of the old range are
+  // not shown under the new range's name: every consumption value is emptied.
+  const visible: DashboardData = loading
+    ? {
+        ...data,
+        kpis: { ...data.kpis, totalConsumptionKwh: null },
+        comparison: {
+          ...data.comparison,
+          currentKwh: null,
+          previousKwh: null,
+          peakKw: { current: null, previous: null },
+          temperatureC: { current: null, previous: null },
+        },
+      }
+    : data;
+
+  return (
+    <div
+      data-testid="dashboard"
+      data-loading={loading}
+      data-generated-at={data.generatedAt}
+      data-live={live}
+      data-period={`${data.period.startTime}/${data.period.endTime}`}
+      data-preset={preset}
+      data-total-kwh={visible.kpis.totalConsumptionKwh ?? ""}
+      className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden"
+    >
+      <DashboardHeader>
+        <TimePicker selection={selection} loading={loading} onChange={setSelection} />
+        {live ? null : (
+          <p
+            role="status"
+            data-testid="signed-out-note"
+            className="min-w-0 truncate rounded border border-[#F2D58A] bg-[#FFF8E1] px-3 py-1.5 text-[13px] text-[#7A5600]"
+          >
+            Not signed in to IOsense, so no values are shown. Open this dashboard with your SSO token to see live data.
+          </p>
+        )}
+      </DashboardHeader>
+      {error ? (
+        <p role="status" data-testid="refresh-error" className="shrink-0 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[14px] text-red-700">
+          Live refresh failed: {error}. Showing the last values received.
+        </p>
+      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[1247fr_521fr]">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          <KpiCards comparison={visible.comparison} period={data.period} state={!live ? "signedOut" : loading ? "loading" : "ready"} />
+          <FloorPlan callouts={data.callouts} onZoneClick={setOpenZone} />
+          <div className="flex shrink-0 flex-col gap-3 lg:h-[12.375rem] lg:flex-row">
+            <YogaCard locations={data.yoga} />
+            <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:flex-[742]">
+              <StatusCard title="AHU / CSU Status" items={data.ahuCsu} testId="ahu-card" />
+              <StatusCard title="UPS Status" items={data.ups} testId="ups-card" />
+            </div>
+          </div>
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          <EnergyCard energy={visible.energy} onSourceClick={openEnergy} />
+          <HvacCard hvac={visible.hvac} />
+          <VrvCard units={data.vrv} onUnitClick={setOpenUnit} />
+        </div>
+      </div>
+      {openZone ? <ZoneDetail key={openZone} zone={openZone} live={live} onClose={closeZone} /> : null}
+      {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} /> : null}
+      {sourceRow && openSource && energyPrefs[openSource] ? (
+        <EnergyDetail
+          key={openSource}
+          label={sourceRow.label}
+          devID={openSource}
+          live={live}
+          prefs={energyPrefs[openSource]}
+          onPrefs={(next) => setEnergyPrefs((all) => ({ ...all, [openSource]: next }))}
+          global={selection}
+          onClose={closeSource}
+        />
+      ) : null}
+    </div>
+  );
+}

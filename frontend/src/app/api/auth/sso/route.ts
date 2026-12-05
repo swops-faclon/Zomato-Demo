@@ -1,0 +1,42 @@
+import type { NextRequest } from "next/server";
+import { SESSION_COOKIE } from "@/auth/config";
+import { redirectTo } from "@/auth/redirect";
+import { safeNextPath } from "@/auth/safeNext";
+import { encodeSession, sessionCookieOptions } from "@/auth/session";
+import { validateSSOToken } from "@/services/iosense/sso";
+
+/**
+ * SSO callback. Exchanges the one-time IOsense SSO token for a JWT on the server,
+ * stores it in an httpOnly cookie, then redirects to a clean URL.
+ *   GET /api/auth/sso?token=…&next=/path   (portal launch, forwarded by proxy.ts)
+ */
+async function signIn(token: string, next: string) {
+  const loginParams = new URLSearchParams();
+  if (next !== "/") loginParams.set("next", next);
+  const loginWith = (error: string) => {
+    loginParams.set("error", error);
+    return redirectTo(`/login?${loginParams}`, 303);
+  };
+
+  if (!token) {
+    return loginWith("Open this app from the IOsense portal to sign in.");
+  }
+
+  try {
+    const session = await validateSSOToken(token);
+    const response = redirectTo(next, 303);
+    response.cookies.set(SESSION_COOKIE, encodeSession(session), sessionCookieOptions());
+    return response;
+  } catch (e) {
+    console.error("[auth] SSO sign-in failed:", (e as Error)?.message);
+    return loginWith((e as Error)?.message || "SSO sign-in failed. Please try again.");
+  }
+}
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  return signIn(
+    (params.get("token") || "").trim(),
+    safeNextPath(params.get("next")),
+  );
+}

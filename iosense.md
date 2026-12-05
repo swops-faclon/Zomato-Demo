@@ -1,0 +1,282 @@
+# IOsense API tracking
+
+All calls go to `https://connector.iosense.io` (`IOSENSE_BASE_URL`) from the server only.
+The browser never holds the IOsense token: it lives in the httpOnly `iosense_session` cookie.
+
+Common headers: `organisation: https://iosense.io`, `ngsw-bypass: true`,
+`Content-Type: application/json`, and `Authorization: Bearer <JWT>` on every call except the SSO exchange.
+
+## Authentication (SSO)
+
+| functionId | Method | Endpoint | Code |
+|---|---|---|---|
+| `validateSSOToken` | GET | `/api/retrieve-sso-token/{token}` | `frontend/src/services/iosense/sso.ts` |
+
+- The SSO token is one-time and expires about 60 seconds after it is generated.
+- The response `token` already starts with `Bearer `; it is stripped before it is stored.
+- Flow: portal opens the app with `?token=<sso>` → `src/proxy.ts` forwards to
+  `GET /api/auth/sso` → exchange → cookie set → redirect to the clean URL.
+  The login page has no token or password field; sign-in is only by portal launch.
+- A 401/403 from any IOsense call ends the session (`/api/auth/logout?reason=expired`).
+
+## Data
+
+| functionId | Method | Endpoint | Code | Status |
+|---|---|---|---|---|
+| `getUserDetails` | GET | `/api/account/getUserDetails` | `services/iosense/user.ts` | Ready, no screen yet |
+| `findUserDevices` | PUT | `/api/account/devices/{page}/{limit}` (page starts at 1) | `services/iosense/devices.ts` | Ready, no screen yet |
+| `getLastDPsofDevicesAndSensorCalibrated` | PUT | `/api/account/deviceData/getLastDPsofDevicesAndSensorProcessed` | `services/iosense/deviceData.ts` `getLastDataPoints` | Used by the dashboard (latest values) |
+| `getDataByTimeRangeWithCalibration` | GET | `/api/account/deviceData/getDataCalibration/{devID}/{sensor}/{sTime}/{eTime}/{calibration}` | `deviceData.ts` `getDataByTimeRange` | Ready, no screen yet |
+| `getDeviceAutoDownSampledData` | PUT | `/api/account/widget/getAutoDownSampledData` | `deviceData.ts` `getAutoDownSampledData` | Ready, no screen yet |
+| `getWidgetData` | PUT | `/api/account/ioLensWidget/getWidgetData` | `services/iosense/widget.ts` | Used by the dashboard (today's consumption) |
+| `fetchUserInsights` | PUT | `/api/account/bruce/userInsight/fetch/paginated` | `services/iosense/insights.ts` | Ready, no screen yet |
+| `fetchInsightResult` | PUT | `/api/account/bruce/insightResult/fetch/paginated/{insightID}` | `insights.ts` `fetchInsightResults` | Ready, no screen yet |
+
+Client components reach the same functions through `POST /api/iosense/{functionId}`
+(helper: `frontend/src/services/iosenseApi.ts` `pullIOsenseData`).
+
+## Dashboard (home page)
+
+The home page is a live dashboard of the Gurgaon 5th floor. The server builds it in
+`frontend/src/services/dashboard/data.ts` with two IOsense requests, and the browser
+refreshes it every 60 seconds through `GET /api/dashboard`.
+
+- `getLastDPsofDevicesAndSensorCalibrated`: one call for every "latest value" below.
+- Global time picker (top left), default Current Month: Today, Yesterday, Current Week, Previous Week, Previous 7 Days, Current Month, Previous Month, Previous 3 Months, Previous 12 Months, Current Year, Previous Year, or a custom start/end date and time (up to 400 days). Dates are site time (Asia/Kolkata); weeks run Monday to Sunday. It sets the period of the consumption figures only (`GET /api/dashboard?start=<epoch ms>&end=<epoch ms>`, sent to `getWidgetData` as startTime/endTime); every other box shows the latest value.
+- `getWidgetData` with operator `consumption`, from midnight (Asia/Kolkata) of the first picked day to the end of the last picked day (or now), daily buckets added up:
+  today's kWh of each energy meter and BTU meter.
+
+The device mapping lives in `frontend/src/services/dashboard/config.ts`.
+
+| Dashboard box | Device (devID) | Sensors |
+|---|---|---|
+| Zone A / B / C / D / E / F | `BMSINT_PP6` / `PP1` / `PP2` / `PP3` / `PP4` / `PP5` | `TEMP`, `HMD` |
+| Server Room, UPS Room, Battery Room | `BMSINT_PP7`, `BMSINT_PP8`, `BMSINT_PP9` | `TEMP`, `HMD` |
+| Battery Room hydrogen (H) | `BMSINT_PP12_N` | `D0` gas concentration |
+| Server WLD, UPS WLD | `BMSINT_PP10`, `BMSINT_PP11` | `D0`–`D3` status of leak zones 1–4 |
+| Energy table, Total Consumption, Today's EB | `ZMGBMS_T1`, `T2`, `T3`, `T4`, `T8`, `T9` | `D30` active energy import (kWh) |
+| Peak Demand (Now) | same six meters | `D1` total active power (kW), summed |
+| Average Temperature | the six zone devices | `TEMP`, averaged |
+| Total HVAC Consumption, BTU 3 | `BMSINT_PP29` | `D6` cooling energy (kWh), today's consumption |
+| VRV Server Room Unit 1 / 2 | `ZMGBMS_Y1` | see "VRV unit pop-ups" below |
+| VRV UPS Room Unit 1 / 2, Battery Room Unit 1 / 2 | `ZMGBMS_Y5` | see "VRV unit pop-ups" below |
+| VRV Meeting Room-13 | `ZMGBMS_AE6` | room `D20`, error `D19` |
+| Yoga ST1 / ST3 Location | none (was `BMSINT_PP41` / `BMSINT_PP42`, `D22`, `D21`, `D20`) | values removed 2026-12-04 at the user's request; the card and its rows stay, empty, and the sensors are no longer requested |
+| AHU(ST1), AHU(ST3), Cafeteria Csu | `BMSINT_PP40` | `D5`/`D6` ST1 auto/manual, `D7`/`D8` ST3 auto/manual, `D2`/`D3`/`D4` on/off/trip |
+| UPS-1 … UPS-4 | `ZMGBMS_Z1` … `ZMGBMS_Z4` | `D56`–`D58` output load per phase (%) |
+
+Mapping notes (checked against live values on 2026-12-04):
+
+- The `ZMGBMS_R*` 5th-floor climate and leak devices stopped reporting on 2026-10-16.
+  The `BMSINT_PP*` devices carry the same numbering and report now, so the dashboard uses those.
+- Chosen by name and sensor layout, not confirmed by the site team: which `ZMGBMS_Y5` block is
+  which UPS / Battery room unit, the Meeting Room-13 block of `ZMGBMS_AE6`, AHU(ST1)/(ST3) =
+  the CSU panel's SS1/SS3 selector, Cafeteria Csu = the 5th-floor CSU, and the UPS order Z1–Z4.
+- Not available in IOsense: a generator (DG) energy sensor on the meters, so every DG box
+  shows "—"; a device for BTU 2 and BTU 3; the meaning of the leak-zone status codes
+  (shown as raw codes, e.g. `1 · 3 · 3 · 3`) and of VRV error codes (shown as `Code 661`).
+
+## Verification status (2026-12-04, live account)
+
+Signed in with a real SSO token and ran every function through `/api/iosense/{functionId}`:
+
+| Function | Result |
+|---|---|
+| `validateSSOToken` | Signed in; session cookie set |
+| `getUserDetails` | Returned the account profile. Body is the bare user (no `success` wrapper); `userID.organisation` is an id, not a name |
+| `findUserDevices` | 279 devices. Shape: `{ success, data: { totalCount, order, sort, data: [...] } }`; each sensor is `{ sensorId, sensorName, globalName }` |
+| `getLastDataPoints` | 279 pairs in one call. A sensor that never reported answers `time: "N/A", value: null` |
+| `getDataByTimeRange` | Returned 1-minute readings, newest first |
+| `getAutoDownSampledData` | Returned a downsampled series, oldest first |
+| `getWidgetData` | Shape: `{ data: { [timeFrame]: { "startMs-endMs": [...] } }, labelConfig }`. Operators that returned values: `mean`, `min`, `max`, `lastDP`, `consumption`. `avg`, `last`, `first` return `"N/A"`. `sum` and `count` returned values that do not look like a sum or a count; treat as unverified |
+| `fetchUserInsights` | Call succeeds; this account has 0 insights. Shape: `{ data: { data: [], totalCount, pagination } }` |
+| `fetchInsightResult` | Not run: the account has no insight to read |
+
+The Playwright signed-in dashboard test needs a real session: either
+`IOSENSE_SSO_TOKEN=<fresh one-time token>` or `E2E_SESSION_COOKIE=<iosense_session cookie value>`,
+then `npm run test:e2e` in `frontend/`. Run on 2026-12-04 with a live session: 8 of 8 passed.
+
+### Total Consumption comparison card
+
+- Source: cluster `Gurgoan 5th floor Total Consumption` (id `69cf8c8568be9480195bb430`): meters ZMGBMS_T1…T10, grid energy (D30) plus generator energy (D66). Found with `PUT /api/account/load-entities-gen/{page}/{limit}` (search by name).
+- Values: `getWidgetData` with `type: "cluster"`, `operator: "consumption"`, `clusterOperator: "sum"`, `timeFrame: "month"`; called twice per refresh, once for the period of the global time picker and once for the earlier period.
+- Earlier period (always the equivalent stretch): whole calendar months → the same number of whole months just before (Nov → Oct, 2025 → 2024); up to 31 days → the same number of days from the same date one month earlier (1–4 Dec → 1–4 Nov), "Last Month"; from 1 January within one year → the same dates one year earlier, "Last Year"; anything else → the period of the same length just before.
+- The cluster answers 0 (not "N/A") for a time before its meters existed; the card shows that as "No data".
+- Change: ((current − earlier) / earlier) × 100; no percentage when the earlier value is missing or zero.
+
+### Peak Demand and Average Temperature comparison cards (added 2026-12-04)
+
+Same card and same comparison rules as Total Consumption; both follow the global time picker. Code: `clusterValue` in `frontend/src/services/dashboard/data.ts`.
+
+| Card | Cluster | Id | Members | `operator` | `clusterOperator` | Unit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Peak Demand | `gurgoan 5th floor kw insight` | `6a7ec4102354935e842cb741` | ZMGBMS_T1, T2, T3, T4, T8, T9; D1 (Total Active Power). Members changed in IOsense on 2026-12-04 (was T1…T10); the dashboard reads the cluster by id, so no code change was needed | `mean` | `mean` | kW |
+| Average Temperature | `5th Floor Average Temp` | `6ad34e024073936c04e345e0` | BMSINT_PP1…PP9, TEMP | `mean` | `mean` | °C |
+
+- Both use `getWidgetData` with `type: "cluster"` and `timeFrame: "month"`, twice per refresh (picked period and earlier period).
+- Peak Demand (changed 2026-12-04 on request, was `max`/`sum`): IOsense gives each month the mean of the six meters' mean kW; the card shows the mean of those monthly figures, weighted by the length of each month's part of the period. This is an average per meter, not a peak.
+- Average Temperature is the mean of the monthly means, weighted by the length of each month's part of the period.
+- `clusterOperator: "avg"` answers "N/A"; `"mean"` works.
+- A point for the running month can come from a short-lived IOsense cache and then carries the `key` of the request that filled the cache, so the code reads the single point of each bucket and does not look it up by key.
+- Known bad readings: ZMGBMS_T1 D1 has 5,850 kW in Jan 2026 and 4,660 kW in Mar 2026 (normal peak 11–18 kW). Ranges that include those months (Previous 12 Months, Current Year) show about 545 kW instead of about 8 kW. The dashboard does not filter them.
+- No temperature data before Sep 2026 and no power data before Jan 2026; those periods show "No data".
+
+### "Total" box of the Total Energy Consumption card (changed 2026-12-04)
+
+- Source: cluster `Gurgoan 5th  floor Total Consumption` (id `69cf8c8568be9480195bb430`), `operator: "consumption"`, `clusterOperator: "sum"`, `timeFrame: "month"`.
+- Always the running calendar month (1st, 00:00 to now). It does not follow the global time picker and has no comparison.
+- The EB/DG boxes and the source table below it still follow the time picker and come from the six incomer meters.
+
+### "Today's EB (Grid)" and "Today's DG (Generator)" boxes (changed 2026-12-04)
+
+| Box | Cluster | Id | Members |
+| --- | --- | --- | --- |
+| Today's EB (Grid) | `Gurgoan 5th  floor Total Consumption` | `69cf8c8568be9480195bb430` | ZMGBMS_T1…T10, D30 + D66 |
+| Today's DG (Generator) | `Bangalore 5th Floor DG Total Comsumption` | `6abd6830b04de94b0611ea83` | ZMGBMS_T1…T10, D66 (the name says Bangalore; the members are this floor's meters) |
+
+- `getWidgetData`, `type: "cluster"`, `operator: "consumption"`, `clusterOperator: "sum"`, `timeFrame: "month"`; two requests per cluster: today (00:00 to now) and the whole previous day.
+- Under the value: arrow, difference and percentage against the whole previous day (more = red, up; less = green, down; no change = "0").
+- They do not follow the global time picker. An answer of 0 is shown as 0 here (for example, the generator did not run).
+
+### Source table of the Total Energy Consumption card (changed 2026-12-04)
+
+- Rows: ZMGBMS_T1, T2, T3, T4, T8, T9. EB column = sensor D30, DG column = sensor D66, both `operator: "consumption"` (`type: "device"`, `timeFrame: "month"`).
+- "Total Consumption" row (changed again 2026-12-04): today's consumption (00:00 to now) of the two clusters behind the "Today's EB / DG" boxes, not the sum of the rows.
+- Always today, 00:00 to now (changed from the running month on 2026-12-04); it does not follow the global time picker.
+- A meter with no D66 reading today shows 0 in the DG column (IOsense answers "N/A" for it); a real reading is shown as it is.
+- Only the three headline cards still follow the time picker.
+
+### Total HVAC Consumption card (changed 2026-12-04)
+
+- The reading of `BMSINT_PP29` `D6` moved from the BTU 1 box to the BTU 3 box; BTU 1 and BTU 2 have no device.
+- **Dummy data (asked for by the user, 2026-12-04):** BTU 1 shows a fixed 18.5 kWh and BTU 2 a fixed 22.3 kWh (`placeholderKwh` in `config.ts`), not IOsense measurements. Remove them when the meters exist. No device named "BTU" exists in IOsense; `BMSINT_PP29` ("CSU BTU Meter 5th Floor New") is the 5th-floor BTU meter.
+- Daily: today's consumption, 00:00 to now (`operator: "consumption"`); it does not follow the global time picker. "Total" is the sum of the boxes, so it is today's figure too.
+
+### Zone and room pop-ups (added 2026-12-04)
+
+Clicking a zone (anywhere inside its coloured boundary, or its box) or the box of a room or leak detector opens its pop-up. One component for all eleven, driven by `ZONE_DETAILS` in `frontend/src/services/dashboard/config.ts`. Code: `frontend/src/components/dashboard/ZoneDetail.tsx`, `TrendChart.tsx`, `ChartMenu.tsx`, `chartExport.ts`, `frontend/src/services/dashboard/zoneTrend.ts`; route `GET /api/zone-trend?zone=<id>&start=<epoch ms>&end=<epoch ms>`.
+
+| Pop-up | Device used (live) | Device named in the request | Sensors |
+| --- | --- | --- | --- |
+| Zone-A | `BMSINT_PP6` | `ZMGBMS_R6` | `HMD` %, `TEMP` °C |
+| Zone-B | `BMSINT_PP1` | `ZMGBMS_R1` | `HMD`, `TEMP` |
+| Zone-C | `BMSINT_PP2` | `ZMGBMS_R2` | `HMD`, `TEMP` |
+| Zone-D | `BMSINT_PP3` | `ZMGBMS_R3` | `HMD`, `TEMP` |
+| Zone-E | `BMSINT_PP4` | `ZMGBMS_R4` | `HMD`, `TEMP` |
+| Zone-F (Cafeteria) | `BMSINT_PP5` | `ZMGBMS_R5` | `HMD`, `TEMP` |
+| Server Room | `BMSINT_PP7` | `ZMGBMS_R7` ("5th Floor Hub Room") | `HMD`, `TEMP` |
+| UPS Room | `BMSINT_PP8` | `ZMGBMS_R8` | `HMD`, `TEMP` |
+| Battery Room | `BMSINT_PP9` + hydrogen `BMSINT_PP12_N` | `ZMGBMS_R9` + `ZMGBMS_R12_N` | `HMD`, `TEMP`; hydrogen `D0` (Gas Concentration Value, % vol) |
+| Server WLD | `BMSINT_PP10` | `ZMGBMS_R10` | `D0` (Status Zone-1) |
+| UPS WLD | `BMSINT_PP11` | `ZMGBMS_R11` | `D0` (Status Zone-1) |
+
+- Why the BMSINT_PP devices: every ZMGBMS_R device has the same sensors but stopped reporting on 16 Oct 2026 (R5 on 3 Sep, R12_N on 10 Aug), so it would show an old value and an empty chart. The BMSINT_PP devices report now and already feed the floor plan's boxes. To use a ZMGBMS_R device, change its id in `ZONE_DETAILS`.
+- Latest values: `getLastDPsofDevicesAndSensorCalibrated`, one request per pop-up for all its sensors.
+- Trend: `getWidgetData`, `type: "device"`; `operator: "mean"` for `HMD` and `TEMP`, `operator: "lastDP"` for a leak detector's `D0`; `timeFrame` `hour` (range up to 2 days), `day` (up to 93 days) or `month`. Hydrogen is a card only, not charted.
+- Temperature status (rooms and zones) from the latest temperature: below 22 °C Cold, 22 to 24 °C (both included) Normal, above 24 °C Hot. Images `frontend/public/dashboard/status-{normal,hot,cold}.svg`.
+- WLD boxes on the floor plan (changed 2026-12-04): only `D0` is read (D1 to D3 are no longer requested); the box shows the status picture for its value and no zone-status numbers.
+- Leak status (WLD) from the latest `D0`: 1 Healthy, 2 Isolate, 3 Disable, 4 Alarm; any other value "Unknown", no reading "Unavailable". Images `frontend/public/dashboard/leak-{healthy,isolate,disable,alarm}.svg`.
+- Each pop-up has its own time picker (eleven ready-made ranges, default Today each time it opens). It sets the period of that pop-up's chart only; it is not linked to the dashboard's picker or to another pop-up.
+- Refreshes every 60 s while open.
+- Chart menu (three-line button): View In full Screen, and Download SVG / PNG / JPEG / CSV / XLSX / PDF. The files are built in the browser from the readings already on screen; no extra IOsense request and no added library.
+
+### How consumption is read for a time range (checked 2026-12-04)
+
+- `getWidgetData` takes `startTime` / `endTime` in epoch milliseconds and `timezone: "Asia/Kolkata"`. The first and last bucket are cut to the requested range (bucket times are whole seconds), so no day is dropped or added.
+- Energy table and BTU: read per calendar month (`timeFrame: "month"`, operator `consumption`). IOsense returns "N/A" for a month in which a meter only started reporting part-way (the 5th-floor meters started in March–June 2026), so those months are read again per day and added up. Reading everything per day was wrong in the other direction: it misses days a meter did not report (for example 7–18 July 2026) and took 20–40 s for a year.
+- The cluster's value for the running month can lag by a few minutes on the IOsense side.
+- No data exists before March 2026, so Previous Year (2025) is empty.
+
+### Server Room Unit 1 pop-up (added 2026-12-04)
+
+- Opens from the "Server Room Unit 1" tile of the VRV System Status card; no other tile opens one. Device `ZMGBMS_Y1` ("5th Floor Server Room VRV").
+- No new request: the readings come with the dashboard's latest values (`getLastDPsofDevicesAndSensorProcessed`, refreshed every 60 s). `D0` was added to that request for this unit.
+
+| Shown | Sensor | Rule |
+|---|---|---|
+| ON / OFF badge beside the title | `D0` "ON/OFF Command" | 1 = ON, 0 = OFF, anything else or no reading = Unknown |
+| Temperature (°C) | `D12` "ROOM TEMPERATURE" | the reading as it is |
+| Normal / Malfunction | `D11` "ERROR" | 0 = Normal, any other number = Malfunction, no reading = Unknown |
+
+- The D11 rule was chosen by the user on 2026-12-04. IOsense holds no value mapping for D11; in the 30 days before, it read only 0, 661 and 1055, and D0 read 1, 0 and at times 20737 (shown as Unknown).
+- Images: `unit-normal.svg`, `unit-malfunction.svg`, `unit-off.svg` are the uploaded files. No ON file was uploaded, so `unit-on.svg` was made to match the OFF badge (user's choice); replace it when the real one arrives.
+- Automation widget (`AutomationWidget.tsx`): a static demonstration. No device, sensor or request; its switch changes only its own picture.
+- Layout: provisional, in the style of the zone pop-ups; the user's reference image had not arrived.
+
+### VRV card: Set Point Temperature row (changed 2026-12-04)
+
+- The "Error" row of every VRV tile was replaced by "Set Point Temperature" with a pencil to edit it (asked for by the user).
+- Custom automation for demonstration: mapped to no device and no sensor, and no request is made. Every unit starts at 20 °C; an edit (16 to 30 °C) is kept on that screen only and is lost on reload.
+- The real set point sensors (`D10`, `D18`, …) and error sensors are still read with the latest values but are not shown in the card; `D11` still drives Normal / Malfunction in the Server Room Unit 1 pop-up.
+
+### VRV unit pop-ups, all units (added 2026-12-04)
+
+Every tile of the VRV card opens its unit's pop-up (same component as Server Room Unit 1, with the same demonstration Automation widget, which is mapped to no device or sensor). Readings come with the dashboard's latest values; no new request.
+
+| Tile | Pop-up title | Device | ON/OFF | Room temperature | Error | Error rule |
+|---|---|---|---|---|---|---|
+| Server Room Unit 1 | Server Room Unit 1 | `ZMGBMS_Y1` | `D0` | `D12` | `D11` | 0 Normal, else Malfunction |
+| Server Room Unit 2 | Server Room – Unit 2 | `ZMGBMS_Y1` | `D4` | `D20` | `D19` | 0 Normal, 1 Malfunction, else Unknown |
+| UPS Room Unit 1 | UPS Room – Unit 1 | `ZMGBMS_Y5` | `D0` | `D20` | `D19` | same |
+| UPS Room Unit 2 | UPS Room – Unit 2 | `ZMGBMS_Y5` | `D8` | `D36` | `D35` | same |
+| Battery Room Unit 1 | Battery Room – Unit 1 | `ZMGBMS_Y5` | `D4` | `D28` | `D27` | same |
+| Battery Room Unit 2 | Battery Room – Unit 2 | `ZMGBMS_Y5` | `D12` | `D44` | `D43` | same |
+| Meeting Room-13 | Meeting Room-13 | `ZMGBMS_AE6` | `D4` | `D20` | `D19` | same |
+
+- The card tiles of UPS Room Unit 2 and Battery Room Unit 1 were on `D28` and `D36`; they now follow the table (`D36` and `D28`), so tile and pop-up agree (user's choice).
+- `ZMGBMS_AE6` was asked for as "Battery Room – Unit 1 (ZMGBMS_AE6)" with temperature `D19` and status `D20`. In IOsense `D19` is "ERROR" and `D20` is "ROOM TEMPERATURE" of "5th Floor Meeting Room-13 VRV", so the IOsense meaning and the name Meeting Room-13 are used (user's choice).
+- The error sensors often read 661, which the 0/1 rule shows as Unknown (user's choice).
+- Saving a set point with the tick (or Enter) shows a green "Set Point Temperature Updated Successfully" message for 4 s; it is still a screen-only value.
+
+### EB / DG pop-up of the source table (added 2026-12-04)
+
+- Every row of the source table (the six incomers) has an info icon (`public/dashboard/info.svg`, the uploaded file). It opens a pop-up with a line chart of that incomer.
+- Route: `GET /api/energy-trend?meter=<devID>&source=eb|dg&start=<ms>&end=<ms>` → `services/dashboard/energyTrend.ts` → `getWidgetData` (`PUT /api/account/ioLensWidget/getWidgetData`), one device and one sensor per request, `operator: "consumption"`, `timeFrame` hour (up to 2 days), day (up to 93 days) or month.
+
+| Source | Sensor | Meters |
+|---|---|---|
+| EB (default) | `D30` | `ZMGBMS_T1`, `T2`, `T3`, `T4`, `T8`, `T9` |
+| DG | `D66` | the same six |
+
+- Parameter: one per feed, "Energy Consumption (kWh)", the counter the table already reads. No other parameter is mapped for these panels in the dashboard, and no parameter list was supplied, so none was invented.
+- Settings menu (gear): "Link to Global Time Picker" (off by default), Data Points (on), Data Labels (off), Legends (on), Gradient (off).
+  - Linked: the chart uses the dashboard's time picker and follows it; no second picker is shown.
+  - Not linked: the chart has its own picker (Today … Previous Year, eleven ranges), starting on Today.
+- Each incomer, and each of its two feeds, keeps its own settings and period while the page is open (they reset on reload).
+- Three-line menu: full screen and SVG / PNG / JPEG / CSV / XLSX / PDF, as on the zone pop-ups.
+- DG reads 0 in every hour checked (no generator running); EB hourly values matched a direct IOsense query.
+
+### Line charts restyled (2026-12-04)
+
+- `TrendChart.tsx` (zone, room, leak and EB / DG pop-ups): smooth lines that never overshoot the readings (monotone cubic), ringed points, dashed grid, a card-style tooltip and pill legend. The values plotted are unchanged.
+- EB / DG pop-up: Source and Parameter are styled like the time picker; the kWh axis does not go below 0.
+
+### YOGA card: Total / ON / OFF (changed 2026-12-04)
+
+- Each location (ST1, ST3) shows Total, ON and OFF counts with the uploaded info icon beside Total and OFF, and the ON / OFF badges.
+- **Dummy data (asked for by the user):** Total 6, ON 6, OFF 0 were fixed figures at both locations; since the section below this applies to ST3 only. They are fixed figures in `config.ts` (`YOGA_LOCATIONS[].placeholder`). No IOsense device or sensor is mapped to them. Replace them when the real counts are available.
+
+### YOGA card: ST1 live ON / OFF counts (added 2026-12-04)
+
+- Read with the dashboard's latest values (`getLastDPsofDevicesAndSensorProcessed`), refreshed every 60 s. Device `BMSINT_PP41`.
+
+| Purifier | Sensor | IOsense name |
+|---|---|---|
+| 5th Floor ST-1 AHU Yoga Air Purifier-1 | `D0` | Yoga Device-1 RMS Current (mA) |
+| Purifier-2 | `D2` | Yoga Device-2 RMS Current |
+| Purifier-3 | `D4` | Yoga Device-3 RMS Current |
+| Purifier-4 | `D6` | Yoga Device-4 RMS Current |
+| Purifier-5 | `D8` | Yoga Device-5 RMS Current |
+| Purifier-6 | `D10` | Yoga Device-6 RMS Current |
+
+- Rule (`services/dashboard/yoga.ts`): ON when the reading is above 60, OFF at 60 or below. Total is the six mapped purifiers. If any reading is missing, ON and OFF show "N/A" rather than a count.
+- Requested device was `ZMGBMS_R41`; it has the same sensors but last reported on 2026-10-16, so `BMSINT_PP41` is used. One-line switch in `YOGA_LOCATIONS`.
+- Requested sensor for Purifier-4 was `D5`, which IOsense names "Yoga Device-3 Power" (Watt); `D6` is Device-4's current and is used.
+- ST3 (added later the same day): the same rule and sensor tags (`D0`, `D2`, `D4`, `D6`, `D8`, `D10`) on `BMSINT_PP42`. Requested device was `ZMGBMS_R42`, which last reported on 2026-09-23. No placeholder figures remain on the YOGA card.
+
+### YOGA card: list of each purifier (added 2026-12-05)
+
+- The info icon beside "Total" (ST1 and ST3) opens a list of the location's six purifiers: exact name, latest reading in mA, and the ON or OFF image. The icon beside OFF lists only the purifiers that are off.
+- Same readings and same rule as the counts (`purifierStatus` in `services/dashboard/yoga.ts`: above 60 ON, 60 or below OFF), so list and counts always agree. A purifier with no reading shows "Unavailable" with no image.
+- No new request: the readings come with the dashboard's latest values and refresh every 60 s.
+- Not yet checked signed in: on 2026-12-05 the IOsense session had expired and the SSO token supplied was rejected ("Invalid or expired token"). The signed-in tests in `src/tests/yoga.spec.ts` are written and need a fresh one-time token to run.

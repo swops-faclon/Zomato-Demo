@@ -1,0 +1,126 @@
+// Shapes shared by the server (which builds them from IOsense) and the browser.
+
+export interface Reading {
+  /** null when the sensor has no value. */
+  value: number | null;
+  unit: string;
+  /** ISO time of the reading, or null when the sensor never reported. */
+  time: string | null;
+}
+
+export type CalloutId =
+  | "zoneA" | "zoneB" | "zoneC" | "zoneD" | "zoneE" | "zoneF"
+  | "serverRoom" | "upsRoom" | "batteryRoom" | "serverWld" | "upsWld";
+
+export interface CalloutData {
+  temperature?: Reading;
+  humidity?: Reading;
+  hydrogen?: Reading;
+  /** Raw status code of each water-leak zone, as reported by the device. */
+  /** One entry: the detector's D0 value. */
+  leakZones?: (number | null)[];
+}
+
+export interface EnergyRow {
+  label: string;
+  /** The incomer's energy meter; its pop-up reads the trend of this device. */
+  devID: string;
+  ebKwh: number | null;
+  /** Generator energy (sensor D66). */
+  dgKwh: number | null;
+}
+
+export interface NamedValue {
+  label: string;
+  value: number | null;
+  unit: string;
+}
+
+export interface VrvUnit {
+  label: string;
+  roomTemperature: number | null;
+  setPoint: number | null;
+  /** Unit error code; 0 means no error. */
+  errorCode: number | null;
+  /** On/off reading: 1 on, 0 off. */
+  power: number | null;
+  /** Name at the top of the unit's pop-up, and the device behind it. */
+  title: string;
+  devID: string;
+  /** How the error code is read; see VRV_UNITS. */
+  faultRule: "nonZero" | "zeroOne";
+  temperatureLabel: string;
+  automation: boolean;
+}
+
+export interface YogaLocation {
+  label: string;
+  /** Number of devices at the location, and how many are on and off; null when signed out. */
+  total: number | null;
+  on: number | null;
+  off: number | null;
+  /** Purifiers with no usable reading; above 0 the ON and OFF counts are withheld. */
+  missing: number;
+  /** Each purifier: its latest reading and whether that makes it on or off (null: no usable reading). */
+  purifiers: YogaPurifier[];
+}
+
+export interface YogaPurifier {
+  name: string;
+  sensor: string;
+  value: number | null;
+  unit: string;
+  status: "on" | "off" | null;
+}
+
+export interface StatusItem {
+  label: string;
+  /** Short state text, or null when it is not known. */
+  state: string | null;
+  tone: "good" | "warn" | "bad" | "neutral";
+}
+
+export interface DashboardData {
+  generatedAt: string;
+  /** The range the consumption figures cover (site dates, inclusive). */
+  period: { startTime: number; endTime: number };
+  /** Total consumption of the floor's cluster: the picked period against an earlier one. */
+  comparison: {
+    currentKwh: number | null;
+    previousKwh: number | null;
+    /** Highest demand of the floor's power cluster in each period, kW. */
+    peakKw: { current: number | null; previous: number | null };
+    /** Average of the floor's temperature cluster over each period, °C. */
+    temperatureC: { current: number | null; previous: number | null };
+    /** The earlier period the picked one is compared with. */
+    previousPeriod: { startTime: number; endTime: number };
+    /** Name of the earlier period, e.g. "Last Month". */
+    previousLabel: string;
+  };
+  kpis: {
+    totalConsumptionKwh: number | null;
+    demandKw: number | null;
+    averageTemperature: number | null;
+  };
+  callouts: Record<CalloutId, CalloutData>;
+  energy: {
+    /** Total Consumption cluster, running calendar month; does not follow the time picker. */
+    totalKwh: number | null;
+    /**
+     * The "Today's EB" and "Today's DG" boxes: each cluster's consumption today
+     * (midnight to now) and over the whole previous day. They do not follow the time picker.
+     */
+    today: {
+      ebKwh: { current: number | null; previous: number | null };
+      dgKwh: { current: number | null; previous: number | null };
+    };
+    ebKwh: number | null;
+    dgKwh: number | null;
+    rows: EnergyRow[];
+  };
+  hvac: { totalKwh: number | null; meters: NamedValue[] };
+  vrv: VrvUnit[];
+  yoga: YogaLocation[];
+  ahuCsu: StatusItem[];
+  ups: StatusItem[];
+}

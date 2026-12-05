@@ -1,0 +1,36 @@
+<svg width="118" height="55" viewBox="0 0 118 55" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g filter="url(#filter0_ddddd_1132_6249)">
+<rect x="32.1663" y="2.68066" width="83" height="27" rx="13.5" fill="#D92D20"/>
+<path d="M69.7743 21.6807H67.7263V16.6087H62.7023V21.6807H60.6543V10.2567H62.7023V14.8647H67.7263V10.2567H69.7743V21.6807ZM80.3 17.3287C80.3 18.054 80.204 18.694 80.012 19.2487C79.82 19.8033 79.5427 20.278 79.18 20.6727C78.828 21.0567 78.3907 21.35 77.868 21.5527C77.356 21.7447 76.7853 21.8407 76.156 21.8407C75.5587 21.8407 75.0093 21.7447 74.508 21.5527C74.0067 21.35 73.5693 21.0567 73.196 20.6727C72.8333 20.278 72.5507 19.8033 72.348 19.2487C72.1453 18.694 72.044 18.054 72.044 17.3287C72.044 16.3687 72.2093 15.558 72.54 14.8967C72.8707 14.2247 73.3453 13.718 73.964 13.3767C74.5933 13.0247 75.3347 12.8487 76.188 12.8487C76.9987 12.8487 77.708 13.0247 78.316 13.3767C78.9347 13.718 79.42 14.2247 79.772 14.8967C80.124 15.558 80.3 16.3687 80.3 17.3287ZM74.108 17.3287C74.108 17.9367 74.1773 18.4593 74.316 18.8967C74.4653 19.3233 74.6893 19.6487 74.988 19.8727C75.2973 20.0967 75.692 20.2087 76.172 20.2087C76.6627 20.2087 77.0573 20.0967 77.356 19.8727C77.6653 19.6487 77.8893 19.3233 78.028 18.8967C78.1667 18.4593 78.236 17.9367 78.236 17.3287C78.236 16.71 78.1613 16.1927 78.012 15.7767C77.8733 15.35 77.6493 15.03 77.34 14.8167C77.0413 14.5927 76.652 14.4807 76.172 14.4807C75.4467 14.4807 74.9187 14.726 74.588 15.2167C74.268 15.7073 74.108 16.4113 74.108 17.3287ZM85.7441 20.2247C86.0001 20.2247 86.2455 20.2033 86.4801 20.1607C86.7148 20.1073 86.9335 20.0487 87.1361 19.9847V21.4887C86.9228 21.5847 86.6455 21.6647 86.3041 21.7287C85.9628 21.8033 85.6055 21.8407 85.2321 21.8407C84.7415 21.8407 84.2935 21.7607 83.8881 21.6007C83.4935 21.43 83.1735 21.142 82.9281 20.7367C82.6935 20.3313 82.5761 19.766 82.5761 19.0407V14.5287H81.4081V13.6487L82.6881 12.9447L83.3281 11.1047H84.5921V13.0087H87.0561V14.5287H84.5921V19.0247C84.5921 19.43 84.6988 19.734 84.9121 19.9367C85.1255 20.1287 85.4028 20.2247 85.7441 20.2247Z" fill="white"/>
+</g>
+<defs>
+<filter id="filter0_ddddd_1132_6249" x="1.04904e-05" y="0.00014323" width="117.847" height="54.6987" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0.05 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1132_6249"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="-0.893507" dy="0.893507"/>
+<feGaussianBlur stdDeviation="1.78701"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0.05 0"/>
+<feBlend mode="normal" in2="effect1_dropShadow_1132_6249" result="effect2_dropShadow_1132_6249"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="-5.36104" dy="3.57403"/>
+<feGaussianBlur stdDeviation="3.12727"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0.04 0"/>
+<feBlend mode="normal" in2="effect2_dropShadow_1132_6249" result="effect3_dropShadow_1132_6249"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="-11.6156" dy="8.04156"/>
+<feGaussianBlur stdDeviation="4.46753"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0.03 0"/>
+<feBlend mode="normal" in2="effect3_dropShadow_1132_6249" result="effect4_dropShadow_1132_6249"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="-21.4442" dy="14.2961"/>
+<feGaussianBlur stdDeviation="5.36104"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0 0.419608 0 0 0 0.01 0"/>
+<feBlend mode="normal" in2="effect4_dropShadow_1132_6249" result="effect5_dropShadow_1132_6249"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect5_dropShadow_1132_6249" result="shape"/>
+</filter>
+</defs>
+</svg>

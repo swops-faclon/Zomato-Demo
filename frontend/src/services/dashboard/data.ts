@@ -1,0 +1,451 @@
+import "server-only";
+import {
+  getLastDataPoints,
+  getWidgetData,
+  IOsenseError,
+  type DeviceSensorPair,
+  type LastDataPoint,
+  type WidgetConfig,
+  type WidgetData,
+} from "@/services/iosense";
+import {
+  BTU_ENERGY_SENSOR,
+  BTU_METERS,
+  CLIMATE_DEVICES,
+  CSU,
+  ENERGY_METERS,
+  ENERGY_SENSOR,
+  DG_ENERGY_SENSOR,
+  HYDROGEN,
+  LEAK_DEVICES,
+  LEAK_SENSORS,
+  POWER_SENSOR,
+  SITE_TIMEZONE,
+  SITE_UTC_OFFSET_MS,
+  AVERAGE_TEMPERATURE_CLUSTER,
+  PEAK_DEMAND_CLUSTER,
+  DG_CONSUMPTION_CLUSTER,
+  TOTAL_CONSUMPTION_CLUSTER,
+  STALE_AFTER_MS,
+  UPS_LOAD_SENSORS,
+  UPS_UNITS,
+  VRV_UNITS,
+  YOGA_LOCATIONS,
+  YOGA_ON_ABOVE,
+  ZONE_IDS,
+} from "./config";
+import { purifierStatus, yogaCounts } from "./yoga";
+import { comparisonPeriod, DEFAULT_PRESET, periodProblem, presetPeriod, type Period } from "./period";
+import type {
+  CalloutData,
+  CalloutId,
+  DashboardData,
+  Reading,
+  StatusItem,
+} from "./types";
+
+const EMPTY: Reading = { value: null, unit: "", time: null };
+
+/** The picked time range cannot be used; the message is safe to show. */
+export class PeriodError extends Error {}
+
+const sum = (values: (number | null)[]): number | null => {
+  const known = values.filter((v): v is number => v !== null);
+  return known.length ? known.reduce((a, b) => a + b, 0) : null;
+};
+const mean = (values: (number | null)[]): number | null => {
+  const known = values.filter((v): v is number => v !== null);
+  return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+};
+
+/** Every device/sensor pair the dashboard shows as a "latest value". */
+function latestValuePairs(): DeviceSensorPair[] {
+  const pairs: DeviceSensorPair[] = [];
+  const add = (devID: string, ...sensors: string[]) =>
+    sensors.forEach((sensor) => pairs.push({ devID, sensor }));
+
+  Object.values(CLIMATE_DEVICES).forEach((devID) => add(devID, "TEMP", "HMD"));
+  Object.values(LEAK_DEVICES).forEach((devID) => add(devID, ...LEAK_SENSORS));
+  add(HYDROGEN.devID, HYDROGEN.sensor);
+  ENERGY_METERS.forEach((m) => add(m.devID, POWER_SENSOR));
+  YOGA_LOCATIONS.forEach((y) => add(y.devID, ...(y.purifiers ?? []).map((p) => p.sensor)));
+  VRV_UNITS.forEach((u) => add(u.devID, u.room, u.setPoint, u.error, u.power));
+  add(CSU.devID, CSU.on, CSU.off, CSU.trip, CSU.st1Auto, CSU.st1Manual, CSU.st3Auto, CSU.st3Manual);
+  UPS_UNITS.forEach((u) => add(u.devID, ...UPS_LOAD_SENSORS));
+  return pairs;
+}
+
+interface Bucket {
+  startTime: number;
+  endTime: number;
+  /** One value per config key; null where IOsense answered "N/A". */
+  values: Map<string, number | null>;
+}
+
+const showTime = (epochMs: number) => new Date(epochMs + SITE_UTC_OFFSET_MS).toISOString().slice(0, 19);
+
+/**
+ * Consumption per time bucket (calendar month or day at the site) between two
+ * instants, in epoch milliseconds. The first and last bucket are cut to the
+ * requested range, so no day outside it is counted and none inside is left out.
+ */
+async function consumptionBuckets(
+  token: string,
+  times: Period,
+  frame: "month" | "day",
+  config: WidgetConfig[],
+): Promise<Bucket[]> {
+  const widget: WidgetData = await getWidgetData(token, {
+    startTime: times.startTime,
+    endTime: times.endTime,
+    timezone: SITE_TIMEZONE,
+    timeBucket: frame === "day" ? ["year", "month", "day"] : ["year", "month"],
+    timeFrame: frame,
+    type: "combinedBarLineChartV2",
+    cycleTime: "00:00",
+    config,
+  });
+  const buckets = Object.entries(widget.data[frame] ?? {})
+    .map(([key, points]): Bucket => {
+      const [startTime, endTime] = key.split("-").map(Number);
+      const values = new Map<string, number | null>();
+      for (const point of points) {
+        const value = typeof point.data === "number" ? point.data : Number(point.data);
+        values.set(point.key, Number.isFinite(value) ? value : null);
+      }
+      return { startTime, endTime, values };
+    })
+    .sort((a, b) => a.startTime - b.startTime);
+  if (buckets.length) {
+    console.info(
+      `[dashboard] ${config[0].type} ${config[0].operator} per ${frame}: asked ${showTime(times.startTime)} → ${showTime(times.endTime)},` +
+        ` got ${buckets.length} bucket(s) ${showTime(buckets[0].startTime)} → ${showTime(buckets[buckets.length - 1].endTime)}`,
+    );
+  }
+  return buckets;
+}
+
+interface MeterSensor {
+  devID: string;
+  sensor: string;
+}
+const meterKey = (m: MeterSensor) => `${m.devID}/${m.sensor}`;
+
+/**
+ * Consumption per meter sensor ("devID/sensor") over the period.
+ * Read per calendar month (last − first reading of the month, which also covers
+ * days a meter did not report). IOsense has no monthly value for a month in
+ * which a meter only started reporting part-way, so those months are read again
+ * per day and the days are added up.
+ */
+async function periodConsumption(token: string, times: Period, meters: MeterSensor[]): Promise<Map<string, number>> {
+  const configOf = (m: MeterSensor): WidgetConfig => ({
+    type: "device",
+    devID: m.devID,
+    sensor: m.sensor,
+    operator: "consumption",
+    key: meterKey(m),
+  });
+  const months = await consumptionBuckets(token, times, "month", meters.map(configOf));
+
+  const result = new Map<string, number>();
+  // Month index → meters whose value for that month has to be rebuilt from days.
+  const refill = new Map<number, typeof meters>();
+  for (const meter of meters) {
+    const values = months.map((bucket) => bucket.values.get(meterKey(meter)) ?? null);
+    values.forEach((value) => {
+      if (value !== null) result.set(meterKey(meter), (result.get(meterKey(meter)) ?? 0) + value);
+    });
+    const firstWithValue = values.findIndex((value) => value !== null);
+    // No monthly value at all: only the last month can hold a part-month of data.
+    // Otherwise: the month just before the first value, and any gap after it.
+    const wanted =
+      firstWithValue === -1
+        ? [values.length - 1]
+        : values.flatMap((value, i) => (value === null && i >= firstWithValue - 1 ? [i] : []));
+    for (const i of wanted) {
+      if (i >= 0) refill.set(i, [...(refill.get(i) ?? []), meter]);
+    }
+  }
+
+  await Promise.all(
+    [...refill].map(async ([i, list]) => {
+      const month = months[i];
+      const days = await consumptionBuckets(
+        token,
+        { startTime: month.startTime, endTime: month.endTime },
+        "day",
+        list.map(configOf),
+      );
+      for (const day of days) {
+        for (const [key, value] of day.values) {
+          if (value !== null) result.set(key, (result.get(key) ?? 0) + value);
+        }
+      }
+    }),
+  );
+  return result;
+}
+
+type ClusterReading =
+  /** Energy used: each month's consumption, added up. */
+  | "consumption"
+  /** Average: the months' means, each weighted by how much of the period it covers. */
+  | "average";
+
+/**
+ * One figure for a whole cluster over a period, read per calendar month.
+ * null when IOsense has nothing for the period: a cluster answers 0, not
+ * "N/A", for a time before its devices existed, so 0 counts as "no value".
+ */
+async function clusterValue(
+  token: string,
+  times: Period,
+  clusterID: string,
+  reading: ClusterReading,
+  /**
+   * What an answer of 0 means. Over long ranges 0 is how IOsense answers for a
+   * time before the meters existed (no data); for a single recent day it is a
+   * real figure (for example, the generator did not run).
+   */
+  zero: "noData" | "value" = "noData",
+): Promise<number | null> {
+  const months = await consumptionBuckets(token, times, "month", [
+    {
+      type: "cluster",
+      clusterID,
+      operator: reading === "consumption" ? "consumption" : "mean",
+      // Energy adds up across the cluster's meters; power and temperature are the mean of its members.
+      // ("avg" is not accepted by IOsense here: it answers "N/A". "mean" works.)
+      clusterOperator: reading === "average" ? "mean" : "sum",
+      key: "value",
+    },
+  ]);
+  let sum = 0;
+  let weight = 0;
+  let highest: number | null = null;
+  for (const month of months) {
+    // One series was asked for, so each month holds one point. It is not looked
+    // up by key: IOsense can serve the running month from a short-lived cache,
+    // and a cached point carries the key of whichever request filled the cache.
+    const [value = null] = month.values.values();
+    if (value === null || (value === 0 && zero === "noData")) continue;
+    const length = month.endTime - month.startTime;
+    sum += reading === "average" ? value * length : value;
+    weight += length;
+    highest = highest === null ? value : Math.max(highest, value);
+  }
+  if (highest === null) return null;
+  return reading === "average" ? sum / weight : sum;
+}
+
+/**
+ * Reads everything the dashboard shows from IOsense in fourteen parallel requests:
+ * one for the latest values, one for the energy consumption of the picked
+ * period (the current month when none is given). The latest values are always current.
+ * A failed request leaves its boxes empty; an expired session is re-thrown.
+ * With no token it returns the same layout with every value empty.
+ */
+export async function getDashboardData(
+  token: string | null,
+  requested?: Period,
+): Promise<DashboardData> {
+  const now = Date.now();
+  const asked = requested ?? presetPeriod(DEFAULT_PRESET, now);
+  const problem = periodProblem(asked, now);
+  if (problem) throw new PeriodError(problem);
+  // Nothing has been measured after "now".
+  const period: Period = { startTime: asked.startTime, endTime: Math.min(asked.endTime, now) };
+  // The comparison cards: each cluster's figure for the picked period and for the earlier one.
+  const earlier = comparisonPeriod(period);
+  // Signed out (token null): no requests, so every box is empty.
+  // The "Total" box of the energy card: the cluster's consumption for the running
+  // calendar month, whatever range is picked.
+  const thisMonth = presetPeriod("currentMonth", now);
+  const today = presetPeriod("today", now);
+  const btuSensors = BTU_METERS.filter((m) => m.devID).map((m) => ({ devID: m.devID!, sensor: BTU_ENERGY_SENSOR }));
+  const tableSensors = ENERGY_METERS.flatMap((m) => [
+    { devID: m.devID, sensor: ENERGY_SENSOR },
+    { devID: m.devID, sensor: DG_ENERGY_SENSOR },
+  ]);
+  const yesterday = presetPeriod("yesterday", now);
+  const [latestResult, consumptionResult, tableResult, currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, monthTotal, ebToday, ebYesterday, dgToday, dgYesterday] = await Promise.allSettled([
+    token ? getLastDataPoints(token, latestValuePairs()) : Promise.resolve<LastDataPoint[]>([]),
+    // The BTU boxes: cooling energy today (00:00 to now), whatever range is picked.
+    token ? periodConsumption(token, today, btuSensors) : Promise.resolve(new Map<string, number>()),
+    // The source table: grid (D30) and generator (D66) energy of each incomer today (00:00 to now).
+    token ? periodConsumption(token, today, tableSensors) : Promise.resolve(new Map<string, number>()),
+    ...[period, earlier.period].flatMap((times) => [
+      token ? clusterValue(token, times, TOTAL_CONSUMPTION_CLUSTER.id, "consumption") : Promise.resolve(null),
+      token ? clusterValue(token, times, PEAK_DEMAND_CLUSTER.id, "average") : Promise.resolve(null),
+      token ? clusterValue(token, times, AVERAGE_TEMPERATURE_CLUSTER.id, "average") : Promise.resolve(null),
+    ]),
+    token ? clusterValue(token, thisMonth, TOTAL_CONSUMPTION_CLUSTER.id, "consumption") : Promise.resolve(null),
+    // The "Today's EB / DG" boxes: today so far and the whole previous day, whatever range is picked.
+    ...[TOTAL_CONSUMPTION_CLUSTER.id, DG_CONSUMPTION_CLUSTER.id].flatMap((clusterID) =>
+      [today, yesterday].map((times) =>
+        token ? clusterValue(token, times, clusterID, "consumption", "value") : Promise.resolve(null),
+      ),
+    ),
+  ]);
+  const clusterResults = [currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, monthTotal, ebToday, ebYesterday, dgToday, dgYesterday];
+  const settled = (result: PromiseSettledResult<number | null>) => (result.status === "fulfilled" ? result.value : null);
+  for (const result of [latestResult, consumptionResult, tableResult, ...clusterResults]) {
+    if (result.status === "rejected") {
+      const reason = result.reason;
+      if (reason instanceof IOsenseError && reason.isAuthError) throw reason;
+      console.error("[dashboard] IOsense request failed:", (reason as Error)?.message);
+    }
+  }
+  if (latestResult.status === "rejected" && consumptionResult.status === "rejected") {
+    throw latestResult.reason;
+  }
+
+  const latest = new Map<string, LastDataPoint>();
+  if (latestResult.status === "fulfilled") {
+    latestResult.value.forEach((p) => latest.set(`${p.devID}/${p.sensor}`, p));
+  }
+  const consumption =
+    consumptionResult.status === "fulfilled" ? consumptionResult.value : new Map<string, number>();
+
+  const read = (devID: string, sensor: string): Reading => {
+    const point = latest.get(`${devID}/${sensor}`);
+    if (!point) return EMPTY;
+    const time = point.time && point.time !== "N/A" ? point.time : null;
+    const value = typeof point.value === "number" && Number.isFinite(point.value) ? point.value : null;
+    return { value, unit: point.unit ?? "", time };
+  };
+  const isFresh = (reading: Reading) =>
+    reading.time !== null && now - Date.parse(reading.time) <= STALE_AFTER_MS;
+  const table = tableResult.status === "fulfilled" ? tableResult.value : new Map<string, number>();
+  const tableAnswered = token !== null && tableResult.status === "fulfilled";
+  const used = (devID: string, sensor: string): number | null => consumption.get(`${devID}/${sensor}`) ?? null;
+
+  // Floor plan callouts
+  const callouts = {} as Record<CalloutId, CalloutData>;
+  for (const [id, devID] of Object.entries(CLIMATE_DEVICES) as [CalloutId, string][]) {
+    callouts[id] = { temperature: read(devID, "TEMP"), humidity: read(devID, "HMD") };
+  }
+  callouts.batteryRoom.hydrogen = read(HYDROGEN.devID, HYDROGEN.sensor);
+  for (const [id, devID] of Object.entries(LEAK_DEVICES) as [CalloutId, string][]) {
+    callouts[id] = { leakZones: LEAK_SENSORS.map((sensor) => read(devID, sensor).value) };
+  }
+
+  // Energy
+  // Source table: today, whatever range is picked.
+  const energyRows = ENERGY_METERS.map((m) => ({
+    label: m.label,
+    devID: m.devID,
+    ebKwh: table.get(`${m.devID}/${ENERGY_SENSOR}`) ?? null,
+    // A meter with no generator reading today shows 0, once IOsense has answered.
+    dgKwh: table.get(`${m.devID}/${DG_ENERGY_SENSOR}`) ?? (tableAnswered ? 0 : null),
+  }));
+  const ebKwh = sum(energyRows.map((r) => r.ebKwh));
+  const dgKwh = sum(energyRows.map((r) => r.dgKwh));
+  const demandKw = sum(ENERGY_METERS.map((m) => read(m.devID, POWER_SENSOR).value));
+
+  // HVAC (BTU meters)
+  const btuMeters = BTU_METERS.map((m) => ({
+    label: m.label,
+    // No device yet: the placeholder figure from config (dummy data), only when signed in.
+    value: m.devID ? used(m.devID, BTU_ENERGY_SENSOR) : token ? (m.placeholderKwh ?? null) : null,
+    unit: "kWh",
+  }));
+
+  // VRV indoor units
+  const vrv = VRV_UNITS.map((u) => ({
+    label: u.label,
+    roomTemperature: read(u.devID, u.room).value,
+    setPoint: read(u.devID, u.setPoint).value,
+    errorCode: read(u.devID, u.error).value,
+    power: read(u.devID, u.power).value,
+    title: u.title,
+    devID: u.devID,
+    faultRule: u.faultRule,
+    temperatureLabel: u.temperatureLabel,
+    automation: u.automation === true,
+  }));
+
+  // Yoga air purifiers
+  // A location with mapped purifiers is counted from their latest readings; one without
+  // shows its fixed placeholder counts (dummy data). Signed out, both stay empty.
+  const yoga = YOGA_LOCATIONS.map((location) => {
+    if (!token) return { label: location.label, total: null, on: null, off: null, missing: 0, purifiers: [] };
+    if (location.purifiers) {
+      const purifiers = location.purifiers.map((p) => {
+        const reading = read(location.devID, p.sensor);
+        return { name: p.name, sensor: p.sensor, value: reading.value, unit: reading.unit, status: purifierStatus(reading.value, YOGA_ON_ABOVE) };
+      });
+      // Counted from the very readings listed, so the list and the counts cannot disagree.
+      return { label: location.label, ...yogaCounts(purifiers.map((p) => p.value), YOGA_ON_ABOVE), purifiers };
+    }
+    return { label: location.label, total: null, on: null, off: null, ...location.placeholder, missing: 0, purifiers: [] };
+  });
+
+
+
+  // AHU / CSU
+  const csu = (sensor: string) => read(CSU.devID, sensor).value;
+  const mode = (auto: number | null, manual: number | null): StatusItem["state"] =>
+    auto === 1 ? "Auto" : manual === 1 ? "Manual" : auto === null && manual === null ? null : "Off";
+  const csuState: StatusItem =
+    csu(CSU.trip) === 1
+      ? { label: "Cafeteria Csu", state: "Trip", tone: "bad" }
+      : csu(CSU.on) === 1
+        ? { label: "Cafeteria Csu", state: "On", tone: "good" }
+        : csu(CSU.off) === 1 || csu(CSU.on) === 0
+          ? { label: "Cafeteria Csu", state: "Off", tone: "neutral" }
+          : { label: "Cafeteria Csu", state: null, tone: "neutral" };
+  const ahuCsu: StatusItem[] = [
+    { label: "AHU(ST1)", state: mode(csu(CSU.st1Auto), csu(CSU.st1Manual)), tone: "neutral" },
+    { label: "AHU(ST3)", state: mode(csu(CSU.st3Auto), csu(CSU.st3Manual)), tone: "neutral" },
+    csuState,
+  ];
+
+  // UPS: reporting or not, and the average output load of the three phases
+  const ups: StatusItem[] = UPS_UNITS.map((u) => {
+    const phases = UPS_LOAD_SENSORS.map((sensor) => read(u.devID, sensor));
+    const load = mean(phases.map((p) => p.value));
+    if (!token) return { label: u.label, state: null, tone: "neutral" };
+    if (!phases.some(isFresh)) return { label: u.label, state: "Offline", tone: "bad" };
+    return {
+      label: u.label,
+      state: load === null ? "Online" : `${Math.round(load)}% load`,
+      tone: "good",
+    };
+  });
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    period,
+    comparison: {
+      currentKwh: settled(currentTotal),
+      previousKwh: settled(previousTotal),
+      peakKw: { current: settled(currentPeak), previous: settled(previousPeak) },
+      temperatureC: { current: settled(currentTemperature), previous: settled(previousTemperature) },
+      previousPeriod: earlier.period,
+      previousLabel: earlier.label,
+    },
+    kpis: {
+      totalConsumptionKwh: settled(currentTotal),
+      demandKw,
+      averageTemperature: mean(ZONE_IDS.map((id) => callouts[id]?.temperature?.value ?? null)),
+    },
+    callouts,
+    energy: {
+      totalKwh: settled(monthTotal),
+      today: {
+        ebKwh: { current: settled(ebToday), previous: settled(ebYesterday) },
+        dgKwh: { current: settled(dgToday), previous: settled(dgYesterday) },
+      },
+      ebKwh,
+      dgKwh,
+      rows: energyRows,
+    },
+    hvac: { totalKwh: sum(btuMeters.map((m) => m.value)), meters: btuMeters },
+    vrv,
+    yoga,
+    ahuCsu,
+    ups,
+  };
+}
