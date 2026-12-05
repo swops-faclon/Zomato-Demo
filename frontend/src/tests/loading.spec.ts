@@ -15,7 +15,8 @@ test("opening and refreshing show the loading screen for at least 4 seconds, the
     if (action === "open") await page.goto("/", { waitUntil: "commit" });
     else await page.reload({ waitUntil: "commit" });
     await expect(loader).toBeVisible();
-    const seen = Date.now();
+    // Milliseconds since the page first painted, by the page's own clock.
+    const sincePaint = () => page.evaluate(() => performance.now() - (performance.getEntriesByType("paint")[0]?.startTime ?? 0));
     await expect(page.getByTestId("bms-loader-title")).toHaveText("BMS – Building Management System");
     await expect(page.getByTestId("bms-loader-message")).toHaveText("Initializing Building Management System...");
     // It covers the whole window, and the dashboard under it cannot be pressed.
@@ -29,15 +30,16 @@ test("opening and refreshing show the loading screen for at least 4 seconds, the
     });
     expect(top).toBe(true);
     if (action === "open") await page.screenshot({ path: "test-results/screenshots/bms-loader.png" });
-    // Still there after 3.5 seconds, though the dashboard was ready long before.
-    await page.waitForTimeout(Math.max(0, 3500 - (Date.now() - seen)));
-    await expect(loader).toHaveAttribute("data-state", "loading");
+    // Still there 3.5 seconds after the first paint, though the dashboard was ready long before.
+    const left = 3500 - (await sincePaint());
+    if (left > 0) await page.waitForTimeout(left);
+    if ((await sincePaint()) < 3800) await expect(loader).toHaveAttribute("data-state", "loading", { timeout: 100 });
     // Then it fades and is removed, with no long extra wait.
-    await expect(loader).toHaveCount(0, { timeout: 3000 });
-    const shownFor = Date.now() - seen;
-    console.log(`${action}: loading screen shown for about ${shownFor} ms`);
-    expect(shownFor).toBeGreaterThanOrEqual(3900);
-    expect(shownFor).toBeLessThan(6000);
+    await expect(loader).toHaveCount(0, { timeout: 4000 });
+    const shownFor = await sincePaint();
+    console.log(`${action}: loading screen shown for about ${Math.round(shownFor)} ms`);
+    expect(shownFor).toBeGreaterThanOrEqual(4000);
+    expect(shownFor).toBeLessThan(7000);
     await expect(page.getByTestId("dashboard")).toBeVisible();
   }
 

@@ -6,7 +6,8 @@ import { IOsenseError } from "@/services/iosense";
 
 /**
  * The OFF history pop-up of a yoga location: separate OFF events of each purifier.
- * GET /api/yoga-off-history?location=<slug>&start=<epoch ms>&end=<epoch ms>; the period
+ * GET /api/yoga-off-history?location=<slug>&start=<epoch ms>&end=<epoch ms>[&sensor=<D0…>]; with a
+ * sensor, that purifier alone month by month. The period
  * is the pop-up's own and has nothing to do with the dashboard's time picker.
  */
 export async function GET(request: Request) {
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Send both start and end." }, { status: 400 });
   }
   try {
-    const data = await getYogaOffHistory(session.token, location, { startTime: Number(start), endTime: Number(end) });
+    const data = await getYogaOffHistory(session.token, location, { startTime: Number(start), endTime: Number(end) }, params.get("sensor") || undefined);
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) {

@@ -311,3 +311,9 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - `components/loading/BmsLoadingScreen.tsx`, shown over the home page from the first paint of an open or refresh. It stays at least 4 seconds and until the dashboard has mounted (`components/loading/ready.ts`), then fades out. After 30 seconds without a dashboard it offers Retry.
 - No IOsense call. Background refreshes, period changes and pop-ups never show it again.
 - Tests of the other features switch it off with localStorage `bms-loader` = `off` (set in `playwright.config.ts`); `src/tests/loading.spec.ts` runs with it on.
+
+### YOGA OFF history: purifier drop-down and monthly view (added 2026-12-05)
+- Asked for by the user: a drop-down of all purifiers in the OFF pop-up, each one shown individually on a monthly basis, without affecting the others.
+- Drop-down "Air Purifier": "All Air Purifiers" (the comparison chart, default Current Month) and each of the six. One purifier shows its OFF events per month (default Current Year). Each choice keeps its own period; ST1 and ST3 stay apart.
+- Route: `GET /api/yoga-off-history?...&sensor=<D0|D2|D4|D6|D8|D10>`. Same IOsense call as before (`getDataByTimeRangeWithCalibration`), for that sensor only, four 10-day pieces at a time. An OFF event is counted in the month it starts in; a month with no readings shows "N/A".
+- Checked signed in on 2026-12-05: ST1 Purifier-5 in 2026 had 1 OFF event in Oct, 5 in Nov, 1 in Dec; `BMSINT_PP41` has no readings before Oct 2026.

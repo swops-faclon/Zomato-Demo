@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { YogaLocation, YogaPurifier } from "@/services/dashboard/types";
-import { DEFAULT_PRESET, monthName, presetPeriod, siteParts } from "@/services/dashboard/period";
+import { monthName, siteParts } from "@/services/dashboard/period";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import { formatNumber } from "./format";
 import { Panel } from "./Panel";
-import type { TimeSelection } from "./TimePicker";
-import { YogaOffHistory } from "./YogaOffHistory";
+import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "./YogaOffHistory";
 
 function Badge({ state }: { state: "on" | "off" }) {
   return (
@@ -168,12 +167,12 @@ function HistoryButton({ testId, label, onClick }: { testId: string; label: stri
 
 /** The yoga air purifiers at each location: how many there are, and how many are on and off. */
 export function YogaCard({ locations, live }: { locations: YogaLocation[]; live: boolean }) {
-  // The location whose OFF history pop-up is open. Each location keeps its own period,
+  // The location whose OFF history pop-up is open. Each location keeps its own view and periods,
   // apart from the other's and from the dashboard's time picker.
   const [history, setHistory] = useState<string | null>(null);
-  const [periods, setPeriods] = useState<Record<string, TimeSelection>>({});
+  const [periods, setPeriods] = useState<Record<string, YogaOffPrefs>>({});
   const openHistory = (slug: string) => {
-    setPeriods((all) => (all[slug] ? all : { ...all, [slug]: { preset: DEFAULT_PRESET, period: presetPeriod(DEFAULT_PRESET, Date.now()) } }));
+    setPeriods((all) => (all[slug] ? all : { ...all, [slug]: defaultYogaOffPrefs(Date.now()) }));
     setHistory(slug);
   };
   const closeHistory = useCallback(() => setHistory(null), []);
@@ -240,8 +239,8 @@ export function YogaCard({ locations, live }: { locations: YogaLocation[]; live:
           devID={shown.devID}
           purifiers={shown.purifiers}
           live={live}
-          selection={periods[history]}
-          onSelection={(next) => setPeriods((all) => ({ ...all, [history]: next }))}
+          prefs={periods[history]}
+          onPrefs={(next) => setPeriods((all) => ({ ...all, [history]: next }))}
           onClose={closeHistory}
         />
       ) : null}

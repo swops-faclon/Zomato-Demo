@@ -76,13 +76,25 @@ export interface YogaOffBar {
   readings: number;
 }
 
+/** One month's bar of a single purifier. */
+export interface YogaOffMonth {
+  /** Site midnight at the start of the month. */
+  time: number;
+  /** OFF events that started in the month; null when the month holds no reading. */
+  offEvents: number | null;
+  readings: number;
+}
+
 /** Answer of GET /api/yoga-off-history. */
 export interface YogaOffHistory {
   label: string;
   devID: string;
   onAbove: number;
   period: { startTime: number; endTime: number };
+  /** Every purifier of the location, compared over the whole period (no `sensor` asked). */
   purifiers: YogaOffBar[];
+  /** With one purifier asked for: that purifier alone, month by month. */
+  single?: { name: string; sensor: string; months: YogaOffMonth[] };
   generatedAt: string;
 }
 

@@ -62,7 +62,8 @@ test("signed in, each location's pop-up shows the OFF events of its own six puri
       const expected = await expectedCount(page, location.devID, p.sensor, start, end);
       console.log(`${p.name} [${location.devID}/${p.sensor}] ${expected.readings} readings, before: ${expected.state} -> ${expected.events} OFF event(s), shown ${shown}`);
       expect(shown).toBe(expected.events);
-      expect(Number(await bar.getAttribute("data-readings"))).toBe(expected.readings);
+      // A reading can arrive between the two reads of a period that ends now.
+      expect(Math.abs(Number(await bar.getAttribute("data-readings")) - expected.readings)).toBeLessThanOrEqual(2);
       // The exact name under the bar and the count above it.
       await expect(bar).toContainText(p.name.split(" Yoga ")[0]);
       await expect(bar).toContainText(`Yoga ${p.name.split(" Yoga ")[1]}`);
@@ -127,6 +128,69 @@ test("signed in, a new period recounts the bars, and each location keeps its own
   await expect(dialog).toHaveAttribute("data-preset", "yesterday");
   await page.getByTestId("yoga-off-close").click();
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-preset", dashboardPreset!);
+});
+
+test("signed in, the drop-down shows one purifier alone, month by month, with its own period", async ({ page, baseURL }) => {
+  test.setTimeout(300_000);
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  await page.goto("/");
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
+  const dialog = page.getByTestId("yoga-off-dialog");
+  const ST1 = YOGA_LOCATIONS[0];
+  const purifier = ST1.purifiers![4];
+
+  await page.getByTestId("yoga-st1-location-off-info").click();
+  await expect(dialog).toHaveAttribute("data-view", "all");
+  // The drop-down names every purifier of the location, after "All Air Purifiers".
+  await expect(page.getByTestId("yoga-off-purifier").locator("option")).toHaveText(["All Air Purifiers", ...ST1.purifiers!.map((p) => p.name)]);
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
+  const allPeriod = await dialog.getAttribute("data-period");
+
+  // One purifier: its own chart, on Current Year, one bar a month.
+  await page.getByTestId("yoga-off-purifier").selectOption(purifier.sensor);
+  await expect(dialog).toHaveAttribute("data-view", purifier.sensor);
+  await expect(dialog).toHaveAttribute("data-preset", "currentYear");
+  await expect(page.getByTestId("yoga-off-chart-title")).toHaveText(`${purifier.name}: OFF Events per Month`);
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 240_000 });
+  const [start, end] = (await dialog.getAttribute("data-period"))!.split("/").map(Number);
+  const bars = page.locator('[data-testid^="yoga-off-bar-"]');
+  const months = new Date(end + 19_800_000).getUTCMonth() + 1;
+  await expect(bars).toHaveCount(months);
+  // The newest month, recounted here from the raw readings of that month alone.
+  const now = new Date(end + 19_800_000);
+  const monthStart = Math.max(start, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 19_800_000);
+  const expected = await expectedCount(page, ST1.devID, purifier.sensor, monthStart, end);
+  const id = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  await expect(page.getByTestId(`yoga-off-bar-${id}`)).toHaveAttribute("data-count", String(expected.events));
+  const shown = await bars.evaluateAll((els) => els.map((el) => `${el.getAttribute("data-testid")!.slice(13)}: ${el.getAttribute("data-count") || "N/A"} (${el.getAttribute("data-readings")} readings)`));
+  console.log(`${purifier.name} by month:\n  ${shown.join("\n  ")}`);
+  await page.screenshot({ path: "test-results/screenshots/yoga-off-history-single.png" });
+
+  // A period picked for this purifier stays with it; "All" keeps its Current Month.
+  await page.getByTestId("yoga-off-time-preset").click();
+  await page.getByTestId("yoga-off-time-option-previous3Months").click();
+  await page.getByTestId("yoga-off-time-apply").click();
+  await expect(dialog).toHaveAttribute("data-preset", "previous3Months");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
+  await expect(bars).toHaveCount(3);
+  await page.getByTestId("yoga-off-purifier").selectOption("all");
+  await expect(dialog).toHaveAttribute("data-preset", "currentMonth");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
+  // The same month as before (it ends "now", so only its start is fixed).
+  expect((await dialog.getAttribute("data-period"))!.split("/")[0]).toBe(allPeriod!.split("/")[0]);
+  await expect(bars).toHaveCount(6);
+  // Another purifier starts on its own default; the first one still has what was picked for it.
+  await page.getByTestId("yoga-off-purifier").selectOption(ST1.purifiers![0].sensor);
+  await expect(dialog).toHaveAttribute("data-preset", "currentYear");
+  await page.getByTestId("yoga-off-purifier").selectOption(purifier.sensor);
+  await expect(dialog).toHaveAttribute("data-preset", "previous3Months");
+  await page.getByTestId("yoga-off-close").click();
+  // ST3 is untouched: all purifiers, Current Month.
+  await page.getByTestId("yoga-st3-location-off-info").click();
+  await expect(dialog).toHaveAttribute("data-view", "all");
+  await expect(dialog).toHaveAttribute("data-preset", "currentMonth");
+  expect((await page.request.get(`/api/yoga-off-history?location=st1-location&sensor=D5&start=${Date.now() - 3_600_000}&end=${Date.now()}`)).status()).toBe(400);
 });
 
 test("the history API refuses a signed-out call and an unknown location", async ({ request, page, baseURL }) => {
