@@ -205,7 +205,24 @@ export const RUN_STATUS_UNITS: RunStatusUnit[] = [
       damper2: "D44",
     },
   },
-  { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
+  {
+    // AHU 2 (ST-03) is the fourth block of the AHU device: D48 to D60 (given by the owner, 2026-12-05). Same rules as AHU 1.
+    label: "AHU ST-3",
+    devID: "ZMGBMS_AC1",
+    sensor: "D55",
+    card: { mode: "D56", returnAir: "D48", supplyAir: "D49" },
+    parameters: {
+      co2: "D50",
+      chilledWater: "D51",
+      freshAirDamper: "D52",
+      returnSetpoint: "D53",
+      co2Setpoint: "D54",
+      filter1: "D57",
+      filter2: "D58",
+      damper1: "D59",
+      damper2: "D60",
+    },
+  },
   { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
 ];
 

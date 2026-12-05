@@ -422,3 +422,26 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - ΔT = `D32 - D33`. Chart: `getWidgetData` mean of `D33` (supply) and `D32` (return).
 - The only code change is the AHU ST-1 entry of `RUN_STATUS_UNITS` in `src/services/dashboard/config.ts`; every card, list row, status, fan and chart reads its sensor from there.
 - Checked 2026-12-05 on the live account: all 13 values on screen equal a direct `getLastDataPoints` read of `D32`–`D44`; 24 hourly chart points of yesterday equal a direct `getWidgetData` read.
+
+### AHU 2 (ST-03) pop-up: live sensors D48–D60 (added 2026-12-05)
+- Given by the user. Before this, AHU ST-3 had only its run status (`D55`); its pop-up was empty. Now it has the same card, parameter list, fan and chart as AHU 1, with the same names, units and rules. AHU 1 (`D32`–`D44`) and CSU are not changed.
+- Device `ZMGBMS_AC1`:
+
+| Sensor | Parameter | Where it is used |
+|---|---|---|
+| `D48` | Return Air Temperature (°C) | card, ΔT, chart line |
+| `D49` | Supply Air Temperature (°C) | card, ΔT, chart line |
+| `D50` | Indoor CO2 (ppm) | parameter list |
+| `D51` | Chilled Water Feedback (%) | parameter list |
+| `D52` | Fresh Air Damper Feedback (%) | parameter list |
+| `D53` | Return Air Temperature Setpoint (°C) | parameter list |
+| `D54` | CO2 Setpoint (ppm) | parameter list |
+| `D55` | Run Status (0 OFF, 1 ON) | AHU(ST3) box on the main page (as before), pop-up Status, fan and airflow |
+| `D56` | Mode (0 MANUAL, 1 AUTO) | pop-up Control Mode |
+| `D57` / `D58` | Filter Status-1 / -2 (0 Clean, 1 Dirty) | parameter list |
+| `D59` / `D60` | Fresh Air Damper Status-1 / -2 (0 Close, 1 Open) | parameter list |
+
+- ΔT = `D48 - D49`. Chart: `GET /api/ahu-trend?unit=ahu-st-3&start=&end=` → `getWidgetData` mean of `D49` (supply) and `D48` (return). The route still answers 400 for the CSU.
+- The Control Mode of this pop-up now comes from `D56`, not from the CSU panel sensors `D7`/`D8` of `BMSINT_PP40`.
+- The only code change is the AHU ST-3 entry of `RUN_STATUS_UNITS` in `src/services/dashboard/config.ts`.
+- Checked 2026-12-05 on the live account: all 13 values on screen equal a direct `getLastDataPoints` read of `D48`–`D60`; 24 hourly chart points of yesterday equal a direct `getWidgetData` read.

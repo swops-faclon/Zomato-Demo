@@ -19,7 +19,13 @@ test("1 is ON, 0 is OFF, anything else is neither; each equipment has its own se
       card: { mode: "D40", returnAir: "D32", supplyAir: "D33" },
       parameters: { co2: "D34", chilledWater: "D35", freshAirDamper: "D36", returnSetpoint: "D37", co2Setpoint: "D38", filter1: "D41", filter2: "D42", damper1: "D43", damper2: "D44" },
     },
-    { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
+    {
+      label: "AHU ST-3",
+      devID: "ZMGBMS_AC1",
+      sensor: "D55",
+      card: { mode: "D56", returnAir: "D48", supplyAir: "D49" },
+      parameters: { co2: "D50", chilledWater: "D51", freshAirDamper: "D52", returnSetpoint: "D53", co2Setpoint: "D54", filter1: "D57", filter2: "D58", damper1: "D59", damper2: "D60" },
+    },
     { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
   ]);
 });
@@ -34,7 +40,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   // Straight from IOsense: the three sensors.
   const last = await page.request.post("/api/iosense/getLastDataPoints", {
-    data: { devices: [...RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })), ...["D40", "D32", "D33", "D34", "D35", "D36", "D37", "D38", "D41", "D42", "D43", "D44"].map((sensor) => ({ devID: "ZMGBMS_AC1", sensor }))] },
+    data: { devices: [...RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })), ...RUN_STATUS_UNITS.flatMap((u) => [...Object.values(u.card ?? {}), ...Object.values(u.parameters ?? {})].map((sensor) => ({ devID: u.devID, sensor })))] },
   });
   const rows = ((await last.json()).data ?? []) as { devID: string; sensor: string; value: number | null; time: string }[];
   const direct = (sensor: string) => rows.find((r) => r.devID === "ZMGBMS_AC1" && r.sensor === sensor)?.value ?? null;
@@ -73,50 +79,51 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     // Status and Control Mode are the dashboard's own live values.
     if (expected) await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", `/dashboard/unit-${expected}.svg`);
     else await expect(page.getByTestId("ahu-status")).toContainText("Unavailable");
-    if (i === 0) {
-      // AHU 1: control mode, return and supply air temperature from its own sensors, and their difference.
-      const mode = controlMode(direct("D40"));
+    const name = ["AHU 1", "AHU 2", "CSU"][i];
+    const { card: c, parameters: p } = unit;
+    if (c && p) {
+      // AHU 1 and AHU 2: control mode, return and supply air temperature from the unit's own sensors, and their difference.
+      const mode = controlMode(direct(c.mode));
       await expect(page.getByTestId("ahu-mode")).toContainText(mode ?? "--");
       const shownReturn = Number(await page.getByTestId("ahu-return").locator("[data-value]").getAttribute("data-value"));
       const shownSupply = Number(await page.getByTestId("ahu-supply").locator("[data-value]").getAttribute("data-value"));
       const shownDelta = Number(await page.getByTestId("ahu-delta").locator("[data-value]").getAttribute("data-value"));
-      console.log(`AHU 1 card: mode D40=${direct("D40")} -> ${mode}; return D32 ${direct("D32")} (shown ${shownReturn}); supply D33 ${direct("D33")} (shown ${shownSupply}); delta T shown ${shownDelta}`);
+      console.log(`${name} card: mode ${c.mode}=${direct(c.mode)} -> ${mode}; return ${c.returnAir} ${direct(c.returnAir)} (shown ${shownReturn}); supply ${c.supplyAir} ${direct(c.supplyAir)} (shown ${shownSupply}); delta T shown ${shownDelta}`);
       // The air moves a little between the two reads.
-      expect(Math.abs(shownReturn - direct("D32")!)).toBeLessThan(1.5);
-      expect(Math.abs(shownSupply - direct("D33")!)).toBeLessThan(1.5);
+      expect(Math.abs(shownReturn - direct(c.returnAir)!)).toBeLessThan(1.5);
+      expect(Math.abs(shownSupply - direct(c.supplyAir)!)).toBeLessThan(1.5);
       expect(shownDelta).toBeCloseTo(shownReturn - shownSupply, 6);
       const text = (n: number) => `${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} °C`;
       await expect(page.getByTestId("ahu-return")).toContainText(text(shownReturn));
       await expect(page.getByTestId("ahu-supply")).toContainText(text(shownSupply));
       await expect(page.getByTestId("ahu-delta")).toContainText(text(shownDelta));
-    } else {
-      await expect(page.getByTestId("ahu-mode")).toContainText(/Auto|Manual|Off|On|Trip|Unavailable/);
-    }
-    if (i === 0) {
-      // AHU 1's list: every row from its own sensor of ZMGBMS_AC1.
+      // The list: every row from its own sensor of the unit's device.
       await expect(page.getByTestId("ahu-parameters")).toHaveAttribute("data-mapped", "true");
-      for (const [key, sensor, rule] of [["filter1", "D41", filterState], ["filter2", "D42", filterState], ["damper1", "D43", damperState], ["damper2", "D44", damperState]] as const) {
+      for (const [key, rule] of [["filter1", filterState], ["filter2", filterState], ["damper1", damperState], ["damper2", damperState]] as const) {
+        const sensor = p[key];
         const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
-        await expect(cell).toHaveAttribute("title", `ZMGBMS_AC1 / ${sensor}`);
+        await expect(cell).toHaveAttribute("title", `${unit.devID} / ${sensor}`);
         const meaning = rule(direct(sensor));
-        console.log(`AHU 1 ${key} ${sensor}=${direct(sensor)} -> ${meaning ?? "--"}`);
+        console.log(`${name} ${key} ${sensor}=${direct(sensor)} -> ${meaning ?? "--"}`);
         await expect(cell).toHaveAttribute("data-state", meaning ?? "");
         await expect(cell).toHaveText(meaning ? meaning[0] + meaning.slice(1).toLowerCase() : "--");
       }
-      for (const [key, sensor, unit, slack] of [["co2", "D34", "ppm", 150], ["chilledWater", "D35", "%", 30], ["freshAirDamper", "D36", "%", 30], ["returnSetpoint", "D37", "°C", 0.01], ["co2Setpoint", "D38", "ppm", 0.01]] as const) {
+      for (const [key, measure, slack] of [["co2", "ppm", 150], ["chilledWater", "%", 30], ["freshAirDamper", "%", 30], ["returnSetpoint", "°C", 0.01], ["co2Setpoint", "ppm", 0.01]] as const) {
+        const sensor = p[key];
         const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
-        await expect(cell).toHaveAttribute("title", `ZMGBMS_AC1 / ${sensor}`);
+        await expect(cell).toHaveAttribute("title", `${unit.devID} / ${sensor}`);
         const shown = Number(await cell.getAttribute("data-value"));
-        console.log(`AHU 1 ${key} ${sensor}=${direct(sensor)} ${unit}, shown "${await cell.innerText()}"`);
+        console.log(`${name} ${key} ${sensor}=${direct(sensor)} ${measure}, shown "${await cell.innerText()}"`);
         // A measured value moves a little between the two reads; a set point does not.
         expect(Math.abs(shown - direct(sensor)!)).toBeLessThanOrEqual(slack);
-        await expect(cell).toHaveText(new RegExp(`^-?[\\d,.]+ ${unit}$`));
+        await expect(cell).toHaveText(new RegExp(`^-?[\\d,.]+ ${measure}$`));
       }
       await expect(dialog.getByText("—", { exact: true })).toHaveCount(0);
     } else {
-      // The other two pop-ups: the layout is there, with no value; nothing is mapped and nothing is made up.
-      for (const name of ["Return Air Temp", "Supply Air Temp", "ΔT", "Filter Status-1", "Filter Status-2", "Open Status-1", "Open Status-2", "Level", "Chilled Water Valve Feedback", "Fresh Air Damper Feedback", "Return Air Temp Setpoint", "Setpoint"]) {
-        await expect(dialog.getByText(name, { exact: false }).first()).toBeVisible();
+      // The CSU pop-up: the layout is there, with no value; nothing is mapped and nothing is made up.
+      await expect(page.getByTestId("ahu-mode")).toContainText(/Auto|Manual|Off|On|Trip|Unavailable/);
+      for (const label of ["Return Air Temp", "Supply Air Temp", "ΔT", "Filter Status-1", "Filter Status-2", "Open Status-1", "Open Status-2", "Level", "Chilled Water Valve Feedback", "Fresh Air Damper Feedback", "Return Air Temp Setpoint", "Setpoint"]) {
+        await expect(dialog.getByText(label, { exact: false }).first()).toBeVisible();
       }
       await expect(dialog.getByText("—", { exact: true })).toHaveCount(12);
       expect(await page.getByTestId("ahu-parameters").evaluate((el) => /\d\s*(°C|ppm|%)/.test((el as HTMLElement).innerText))).toBe(false);
@@ -126,10 +133,10 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     // The fan turns and the air moves only while the unit runs.
     await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", String(expected === "on"));
     await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
-    if (i === 0) {
-      // AHU 1: today's supply (D33) and return (D32) air temperature, hour by hour.
+    if (c) {
+      // Today's supply and return air temperature of the unit, hour by hour.
       await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
-      await expect(trend).toHaveAttribute("data-sensors", "ZMGBMS_AC1/D33,ZMGBMS_AC1/D32");
+      await expect(trend).toHaveAttribute("data-sensors", `${unit.devID}/${c.supplyAir},${unit.devID}/${c.returnAir}`);
       expect(Number(await trend.getAttribute("data-points"))).toBeGreaterThan(0);
       await expect(trend).not.toContainText("No readings in this period");
       await expect(trend).toContainText("Supply Air Temp");
@@ -143,7 +150,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     const shown = (await dialog.boundingBox())!;
     const view = page.viewportSize()!;
     expect(shown.x >= 0 && shown.y >= 0 && shown.x + shown.width <= view.width && shown.y + shown.height <= view.height).toBe(true);
-    if (i === 0) await page.screenshot({ path: "test-results/screenshots/ahu-popup.png" });
+    if (i < 2) await page.screenshot({ path: `test-results/screenshots/ahu-popup${i ? "-st3" : ""}.png` });
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
   }
@@ -256,8 +263,16 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
   await expect(page.getByTestId("ahu-chilledWater")).toContainText("45.3 %");
   await page.getByTestId("ahu-dialog").screenshot({ path: "test-results/screenshots/ahu-popup-states.png" });
   await page.getByTestId("ahu-close").click();
-  // The other two pop-ups have no card sensors and stay as they were.
+  // AHU 2 has its own sensors: the readings changed for AHU 1 do not reach it.
   await page.getByTestId("run-status-ahu-st-3-open").click();
+  await expect(page.getByTestId("ahu-title")).toHaveText("AHU 2");
+  await expect(page.getByTestId("ahu-return").locator("[data-value]")).toHaveAttribute("title", "ZMGBMS_AC1 / D48");
+  await expect(page.getByTestId("ahu-return")).not.toContainText("24.50 °C");
+  await expect(page.getByTestId("ahu-filter1")).not.toContainText("Dirty");
+  await expect(page.getByTestId("ahu-chilledWater")).not.toContainText("45.3 %");
+  await page.getByTestId("ahu-close").click();
+  // The CSU pop-up has no card sensors and stays as it was.
+  await page.getByTestId("run-status-csu-open").click();
   await expect(page.getByTestId("ahu-return")).toHaveCount(0);
   await expect(page.getByTestId("ahu-dialog").getByText("—", { exact: true })).toHaveCount(12);
 });
@@ -319,7 +334,36 @@ test("signed in, the chart of AHU 1 is the hourly mean of supply (D33) and retur
   const first = api.points.find((p: { values: { supply: number | null; return: number | null } }) => p.values.supply !== null && p.values.return !== null);
   console.log(`AHU 1 trend, yesterday: ${api.points.length} hours, ${compared} values equal to IOsense; first hour supply ${first?.values.supply} °C, return ${first?.values.return} °C`);
   // Only a unit with mapped temperature sensors has a chart; a wrong period is refused.
-  expect((await page.request.get(`/api/ahu-trend?unit=ahu-st-3&start=${start}&end=${end}`)).status()).toBe(400);
+  // AHU 2 (ST-03) has its own two sensors, D49 and D48.
+  const st3 = (await (await page.request.get(`/api/ahu-trend?unit=ahu-st-3&start=${start}&end=${end}`)).json()).data;
+  expect(st3).toMatchObject({ devID: "ZMGBMS_AC1", sensors: { supply: "D49", return: "D48" }, periodicity: "hour" });
+  const direct3 = await page.request.post("/api/iosense/getWidgetData", {
+    data: {
+      startTime: start, endTime: end, timezone: "Asia/Kolkata", timeBucket: ["year", "month", "day", "hour"], timeFrame: "hour",
+      type: "combinedBarLineChartV2", cycleTime: "00:00",
+      config: [
+        { type: "device", devID: "ZMGBMS_AC1", sensor: "D49", operator: "mean", key: "s" },
+        { type: "device", devID: "ZMGBMS_AC1", sensor: "D48", operator: "mean", key: "r" },
+      ],
+    },
+  });
+  const hours3 = (await direct3.json()).data.data.hour as Record<string, { sensor: string; data: number | string | null }[]>;
+  const keys3 = Object.keys(hours3).sort((a, b) => Number(a.split("-")[0]) - Number(b.split("-")[0]));
+  expect(st3.points.length).toBe(keys3.length);
+  let compared3 = 0;
+  for (const [i, key] of keys3.entries()) {
+    for (const [line, sensor] of [["supply", "D49"], ["return", "D48"]] as const) {
+      const raw = hours3[key].find((p) => p.sensor === sensor)?.data;
+      if (raw === null || raw === undefined) expect(st3.points[i].values[line]).toBeNull();
+      else {
+        expect(st3.points[i].values[line]).toBeCloseTo(Number(raw), 6);
+        compared3++;
+      }
+    }
+  }
+  expect(compared3).toBeGreaterThan(0);
+  console.log(`AHU 2 trend, yesterday: ${st3.points.length} hours, ${compared3} values equal to IOsense`);
+  expect((await page.request.get(`/api/ahu-trend?unit=csu&start=${start}&end=${end}`)).status()).toBe(400);
   expect((await page.request.get(`/api/ahu-trend?unit=ahu-st-1&start=${end}&end=${start}`)).status()).toBe(400);
 });
 
