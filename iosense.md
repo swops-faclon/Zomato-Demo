@@ -759,3 +759,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - The reception room (Floor 1, and the ground lobby of the sign-in journey) has: a concrete feature wall with the name "Building Management System" lit from behind, line lights hanging over the desk, a longer desk with a concrete front and a warm light at its foot, two round benches with a tree, warm stone floor tiles with a dark runner, and spot-light rails with warm pools of light on the floor.
 - Files: `frontend/src/components/test3d/ReceptionDecor.tsx` (new parts), `Reception.tsx` (room).
 - Not changed: Jenny, the tablet and monitor, the lift, the security desk, the waiting areas, the people and their walking lanes, the sign-in steps.
+
+## 3D test page: ventilation plant on the roof (2026-12-05)
+
+- Visual only. No IOsense API call, device, sensor or reading is added or changed. The units stand for no real device and show no data.
+- In the building overview the roof has: a lift and stair room, two fresh-air units with louvres joined by ducts, four outdoor cooling units with fans that turn, four exhaust fans and two turbine ventilators that spin.
+- There is no drawing of the real roof: the count and the positions are a general arrangement.
+- Files: `frontend/src/components/test3d/RoofVents.tsx` (new), `RoofSign.tsx` (shares the roof height), `Scene.tsx` (one line, overview only).

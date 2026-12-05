@@ -11,6 +11,7 @@ import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { RoofSign } from "./RoofSign";
+import { RoofVents } from "./RoofVents";
 import { GroundLobby } from "./journey/GroundLobby";
 import { inLobby, type Journey } from "./journey/useJourney";
 import { Walker } from "./journey/Walker";
@@ -632,6 +633,7 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           <Campus y={floorY(1) - 0.54} show={floor === null} />
           {/* Whole building: the name board on the roof. */}
           {floor === null ? <RoofSign /> : null}
+          {floor === null ? <RoofVents /> : null}
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
           {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}

@@ -15,7 +15,8 @@ const NAME = "Building Management System";
 const WIDTH = 17;
 const HEIGHT = 2.1;
 const POST = 0.75;
-const ROOF_Y = floorY(FLOORS[FLOORS.length - 1]) + FLOOR_GAP - 0.5;
+/** The top of the roof slab. */
+export const ROOF_Y = floorY(FLOORS[FLOORS.length - 1]) + FLOOR_GAP - 0.5;
 const FRONT_Z = (FLOOR.depth + 0.5) / 2 - 0.5;
 
 function draw(c: CanvasRenderingContext2D, w: number, h: number) {
