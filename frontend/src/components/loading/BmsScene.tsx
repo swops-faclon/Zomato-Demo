@@ -1,11 +1,8 @@
-"use client";
-
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { hasLoaderLeft, subscribeLoaderLeft } from "@/components/loading/ready";
-
-/** The animation plays for this long, then fades for FADE_MS: under 3 seconds in all. */
-export const OVERVIEW_MS = 2500;
-const FADE_MS = 400;
+/**
+ * The picture of the loading screen: a building, its ventilation, air
+ * handling, cooling, power and water, its sensors, and the control hub they
+ * report to. A drawing only: no names, no readings, no data.
+ */
 
 const CYAN = "#22D3EE";
 const BLUE = "#60A5FA";
@@ -63,7 +60,7 @@ function Box({ x, y, w, h, depth = 12 }: { x: number; y: number; w: number; h: n
 const FLOORS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 /** The whole scene: a building, the systems that serve it, and the control hub that watches them. */
-function Scene() {
+export function BmsScene() {
   return (
     <svg viewBox="0 0 900 540" aria-hidden="true" className="h-auto max-h-full w-full max-w-[1100px]">
       <defs>
@@ -212,46 +209,5 @@ function Scene() {
         <path d="M436 516h28l4 8h-36z" fill="#254570" />
       </g>
     </svg>
-  );
-}
-
-/**
- * A short, general picture of a building management system, played once after
- * the loading screen: a building, its ventilation, cooling, power and water,
- * its sensors, and the control hub they report to. It carries no names, no
- * readings and no data of the dashboard, and asks the server for nothing. It
- * is on screen for under 3 seconds and never returns.
- */
-export function BmsOverview() {
-  const started = useSyncExternalStore(subscribeLoaderLeft, hasLoaderLeft, () => false);
-  const [phase, setPhase] = useState<"playing" | "leaving" | "gone">("playing");
-
-  useEffect(() => {
-    if (!started) return;
-    const leave = setTimeout(() => setPhase("leaving"), OVERVIEW_MS);
-    const remove = setTimeout(() => setPhase("gone"), OVERVIEW_MS + FADE_MS);
-    return () => {
-      clearTimeout(leave);
-      clearTimeout(remove);
-    };
-  }, [started]);
-
-  if (!started || phase === "gone") return null;
-
-  return (
-    <div
-      data-bms-loader=""
-      data-testid="bms-overview"
-      data-state={phase}
-      role="img"
-      aria-label="Building management system animation"
-      className={`bmso fixed inset-0 z-[90] flex items-center justify-center overflow-hidden p-4 ${phase === "leaving" ? "bmso-leaving" : ""}`}
-      style={{ transitionDuration: `${FADE_MS}ms` }}
-    >
-      <div className="bms-grid absolute inset-0" aria-hidden="true" />
-      <div className="relative flex h-full w-full items-center justify-center">
-        <Scene />
-      </div>
-    </div>
   );
 }

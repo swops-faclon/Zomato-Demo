@@ -307,9 +307,10 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - The pop-up has its own time picker (default Current Month); each location keeps its own period, apart from the dashboard's picker.
 - No dummy data. Checked signed in on 2026-12-05 against the raw readings: 1 Dec to 5 Dec, ST1 Purifier-5 had 1 OFF event, every other purifier 0.
 
-### BMS loading screen (added 2026-12-05)
-- `components/loading/BmsLoadingScreen.tsx`, shown over the home page from the first paint of an open or refresh. It stays at least 4 seconds and until the dashboard has mounted (`components/loading/ready.ts`), then fades out. After 30 seconds without a dashboard it offers Retry.
-- No IOsense call. Background refreshes, period changes and pop-ups never show it again.
+### BMS loading screen (2026-12-05)
+- `components/loading/BmsLoadingScreen.tsx` with the picture in `components/loading/BmsScene.tsx`: a general animation of a building management system (a building, ventilation, air handling, cooling, power, water, temperature and humidity signs, sensors, a control hub). No names, no readings, no IOsense call.
+- Shown over the home page from the first paint of an open or refresh. It stays at least 2.5 seconds (the length of the animation) and until the dashboard has mounted (`components/loading/ready.ts`), then fades out. After 30 seconds without a dashboard it offers Retry. Background refreshes, period changes and pop-ups never show it again.
+- History of the same day: a first loading screen (title "BMS – Building Management System", progress bar, 4 seconds) and a separate equipment overview were removed at the user's request; this animation is the only one.
 - Tests of the other features switch it off with localStorage `bms-loader` = `off` (set in `playwright.config.ts`); `src/tests/loading.spec.ts` runs with it on.
 
 ### YOGA OFF history: purifier drop-down and monthly view (added 2026-12-05)
@@ -317,8 +318,3 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Drop-down "Air Purifier": "All Air Purifiers" (the comparison chart, default Current Month) and each of the six. One purifier shows its OFF events per month (default Current Year). Each choice keeps its own period; ST1 and ST3 stay apart.
 - Route: `GET /api/yoga-off-history?...&sensor=<D0|D2|D4|D6|D8|D10>`. Same IOsense call as before (`getDataByTimeRangeWithCalibration`), for that sensor only, four 10-day pieces at a time. An OFF event is counted in the month it starts in; a month with no readings shows "N/A".
 - Checked signed in on 2026-12-05: ST1 Purifier-5 in 2026 had 1 OFF event in Oct, 5 in Nov, 1 in Dec; `BMSINT_PP41` has no readings before Oct 2026.
-
-### BMS animation after the loading screen (2026-12-05)
-- `components/overview/BmsOverview.tsx`: a general picture of a building management system (a building, ventilation, air handling, cooling, power, water, temperature and humidity signs, sensors, a control hub). Played once after the BMS loading screen for about 2.5 seconds plus a 0.4 second fade, signed in or not.
-- No IOsense call, no dashboard data, no names, no readings. It replaced, the same day and at the user's request, a first version that showed the AHU / CSU states and the yoga purifier readings.
-- Still not mapped in this dashboard, should they be wanted later: AHU supply / return air temperature, CSU inlet / outlet temperature, purifier temperature.
