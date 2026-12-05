@@ -622,3 +622,9 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Asked for by the user: the main dashboard opens with no loading animation; the animation shows when the Test button is pressed.
 - `BmsLoadingScreen` is now on `/test` only (`src/app/test/page.tsx`): it comes on at the press of the Test button (or an open / refresh of `/test`), stays at least 2.5 seconds and until the 3D page is on screen, then fades out.
 - No API call is involved; no IOsense function or mapping changed.
+
+### 3D test page: people on Floor 5 in the building overview (2026-12-05)
+
+- Asked for by the user: in the view of the whole building, people are seen on Floor 5 through the facade.
+- `frontend/src/components/test3d/OfficePeople.tsx`: 20 office people (walking, standing, talking, working on a tablet), drawn only while the whole building is shown. Decoration only: no API call, no sensor, no click.
+- The building, its colours, the camera and the other floors are unchanged. No desks or furniture were added, because the plan does not give their places.

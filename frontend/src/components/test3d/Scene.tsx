@@ -4,6 +4,7 @@ import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
+import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR } from "./Building";
 import { Figure } from "./figures";
 import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, ZONES, type Item, type SystemId, type Vec2 } from "./model";
@@ -583,6 +584,8 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           {FLOORS.map((n) => (
             <FloorShell key={n} n={n} open={floor} onOpen={onFloor} />
           ))}
+          {/* Whole building: the staff of the 5th floor are seen through its facade. */}
+          {floor === null ? <OfficePeople /> : null}
           {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}
           {floor !== null && floor !== LIVE_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} />

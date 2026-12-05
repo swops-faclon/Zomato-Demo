@@ -8,9 +8,10 @@ import { noRaycast } from "./tags";
 
 /**
  * What a figure does. "walk" follows a path there and back; "carry" does the same with a box in
- * the arms; "inspect" walks slowly with a tablet; the others stay at one place and work.
+ * the arms; "inspect" walks slowly with a tablet; the others stay at one place: "stand" waits,
+ * "talk" speaks with the hands, "tablet" works on a tablet, and the rest are site work.
  */
-export type Activity = "walk" | "carry" | "inspect" | "hammer" | "reach" | "kneel" | "pull" | "drill";
+export type Activity = "walk" | "carry" | "inspect" | "stand" | "talk" | "tablet" | "hammer" | "reach" | "kneel" | "pull" | "drill";
 
 export interface FigureProps {
   activity?: Activity;
@@ -27,6 +28,10 @@ export interface FigureProps {
   /** Sideways shift from the path, so two figures on one path pass each other. */
   side?: number;
   shirt: string;
+  /** Office clothing and looks; absent: the plain figure. */
+  trousers?: string;
+  hair?: string;
+  skin?: string;
   /** Safety helmet and reflective jacket colours: a construction worker. Absent: an office person. */
   ppe?: { helmet: string; vest: string };
   scale?: number;
@@ -54,7 +59,7 @@ function Limb({ x, top, length, color, end }: { x: number; top: number; length: 
 }
 
 /** A person. Decoration only: it reads no sensor and takes no click. */
-export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0.6, offset = 0, side = 0, shirt, ppe, scale = 0.62 }: FigureProps) {
+export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0.6, offset = 0, side = 0, shirt, trousers = TROUSERS, hair, skin = SKIN, ppe, scale = 0.62 }: FigureProps) {
   const group = useRef<THREE.Group>(null);
   const lengths = useMemo(() => (path ? path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1])) : []), [path]);
   const total = useMemo(() => lengths.reduce((a, b) => a + b, 0), [lengths]);
@@ -99,7 +104,16 @@ export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0
     g.position.set(at[0], y, at[1]);
     g.rotation.set(0, face, 0);
     const w = t + offset;
-    if (activity === "hammer") pose(0, 0, -0.5, -1.7 + Math.max(0, Math.sin(w * 9)) * 0.9);
+    if (activity === "stand") {
+      // Waiting: the weight shifts slowly from one foot to the other.
+      pose(0, 0, Math.sin(w * 0.8) * 0.06, -Math.sin(w * 0.8) * 0.06);
+      g.rotation.y = face + Math.sin(w * 0.35) * 0.25;
+    } else if (activity === "talk") {
+      // Speaking: one hand moves with the words, and the body turns a little to the listener.
+      pose(0, 0, -0.2 + Math.sin(w * 1.3) * 0.1, -0.95 + Math.sin(w * 3.1) * 0.35 * Math.max(0, Math.sin(w * 0.6)));
+      g.rotation.y = face + Math.sin(w * 0.7) * 0.12;
+    } else if (activity === "tablet") pose(0, 0, -1.0, -0.85 + Math.sin(w * 5) * 0.12 * Math.max(0, Math.sin(w * 0.9)));
+    else if (activity === "hammer") pose(0, 0, -0.5, -1.7 + Math.max(0, Math.sin(w * 9)) * 0.9);
     else if (activity === "drill") pose(0.15, -0.15, -1.45 + Math.sin(w * 30) * 0.02, -1.45 + Math.sin(w * 30) * 0.02);
     else if (activity === "reach") pose(0, 0, -2.8 + Math.sin(w * 4) * 0.25, -2.8 + Math.cos(w * 4) * 0.25);
     else if (activity === "pull") {
@@ -124,10 +138,10 @@ export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0
       </mesh>
       <mesh position-y={1.05} raycast={noRaycast}>
         <sphereGeometry args={[0.1, 14, 14]} />
-        <meshStandardMaterial color={SKIN} />
+        <meshStandardMaterial color={skin} />
       </mesh>
-      <Limb x={-0.07} top={0.48} length={0.48} color={TROUSERS} end={boot} />
-      <Limb x={0.07} top={0.48} length={0.48} color={TROUSERS} end={boot} />
+      <Limb x={-0.07} top={0.48} length={0.48} color={trousers} end={boot} />
+      <Limb x={0.07} top={0.48} length={0.48} color={trousers} end={boot} />
       <Limb x={-0.18} top={0.84} length={0.36} color={shirt} end={glove} />
       <Limb x={0.18} top={0.84} length={0.36} color={shirt} end={glove} />
       {/* Soft shadow on the floor. */}
@@ -162,7 +176,13 @@ export function Figure({ activity = "walk", path, at, y = 0, face = 0, speed = 0
           <meshStandardMaterial color="#B98A4E" />
         </mesh>
       ) : null}
-      {activity === "inspect" ? (
+      {hair ? (
+        <mesh position={[0, 1.065, -0.012]} raycast={noRaycast}>
+          <sphereGeometry args={[0.108, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+          <meshStandardMaterial color={hair} />
+        </mesh>
+      ) : null}
+      {activity === "inspect" || activity === "tablet" ? (
         <mesh position={[-0.16, 0.66, 0.3]} rotation-x={-0.5} raycast={noRaycast}>
           <boxGeometry args={[0.18, 0.02, 0.24]} />
           <meshStandardMaterial color="#F2F4F7" />
