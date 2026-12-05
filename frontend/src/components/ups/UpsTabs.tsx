@@ -6,12 +6,9 @@ import type { UpsDetail } from "@/services/dashboard/ups";
 import { fetchUpsDetail } from "./shared";
 import { UpsMonitoring } from "./UpsMonitoring";
 
-/** "UPS-1 (60KVA)" is "UPS 1" on its tab. */
-const tabName = (label: string) => label.replace(/\s*\(.*\)$/, "").replace("-", " ");
-
 /**
- * The UPS tab page (/ups): the four UPS dashboards on one page, one tab each.
- * A tab shows the same dashboard as the UPS's own page, read when the tab is
+ * The UPS tab page (/ups): the four UPS dashboards on one page, one tab each,
+ * named as the UPS is named on the main dashboard. A tab shows the same dashboard as the UPS's own page, read when the tab is
  * first opened. Read only.
  */
 export function UpsTabs({ initialData, live }: { initialData: UpsDetail; live: boolean }) {
@@ -49,12 +46,11 @@ export function UpsTabs({ initialData, live }: { initialData: UpsDetail; live: b
             type="button"
             role="tab"
             aria-selected={on}
-            title={unit.label}
             data-testid={`ups-tab-${unit.id}`}
             onClick={() => pick(unit.id)}
             className={`-mb-px cursor-pointer whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] outline-none focus-visible:bg-[#F3F4F6] ${on ? "border-[#1F2933] font-semibold text-[#1F2933]" : "border-transparent text-[#98A2B3] hover:text-[#475467]"}`}
           >
-            {tabName(unit.label)}
+            {unit.label}
           </button>
         );
       })}

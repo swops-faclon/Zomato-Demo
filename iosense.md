@@ -583,7 +583,7 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 
 #### UPS tab page (added 2026-12-05)
 
-- The UPS Status card of the main dashboard has a "Tab Page" button. It opens `/ups`: the four UPS dashboards on one page, as tabs UPS 1, UPS 2, UPS 3, UPS 4.
+- The UPS Status card of the main dashboard has a "Tab Page" button. It opens `/ups`: the four UPS dashboards on one page, as tabs named UPS-1 (60KVA), UPS-2 (20KVA), UPS-3 (20KVA), UPS-4 (30KVA) (user's names).
 - Each tab shows the same dashboard as that UPS's own page (`/ups/<id>`), on its own device (`ZMGBMS_Z1` … `Z4`); nothing new is read. A tab's readings are fetched when it is first opened (`GET /api/ups?unit=<id>`), then follow IOsense every minute.
 - The address keeps the open tab (`/ups?unit=<id>`), so a refresh returns to it. "Back" returns to the main dashboard. Signed out, the page asks for sign-in.
 - The four boxes and arrows of the card, and the single-UPS pages, are unchanged.

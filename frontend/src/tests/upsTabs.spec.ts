@@ -28,7 +28,7 @@ test("signed in, Tab Page opens the four UPS dashboards as tabs, each on its own
     await expect(page).toHaveURL(/\/ups$/, { timeout: 5_000 });
   }).toPass();
 
-  await expect(page.getByTestId("ups-tabs").getByRole("tab")).toHaveText(["UPS 1", "UPS 2", "UPS 3", "UPS 4"]);
+  await expect(page.getByTestId("ups-tabs").getByRole("tab")).toHaveText(["UPS-1 (60KVA)", "UPS-2 (20KVA)", "UPS-3 (20KVA)", "UPS-4 (30KVA)"]);
   const root = page.getByTestId("ups-page");
   for (const unit of UPS_UNITS) {
     const tab = page.getByTestId(`ups-tab-${unit.id}`);
