@@ -41,7 +41,7 @@ function Toggle({ id, label, on, onChange }: { id: string; label: string; on: bo
 }
 
 /** The gear button of a chart: where its time comes from, and what is drawn on it. */
-export function ChartSettings({ options, onChange, idPrefix }: { options: ChartOptions; onChange: (next: ChartOptions) => void; idPrefix: string }) {
+export function ChartSettings({ options, onChange, idPrefix, timeControls = true }: { options: ChartOptions; onChange: (next: ChartOptions) => void; idPrefix: string; /** False for a chart that always has its own time picker: only Chart Control is listed. */ timeControls?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -97,8 +97,12 @@ export function ChartSettings({ options, onChange, idPrefix }: { options: ChartO
           data-testid={`${idPrefix}-settings-list`}
           className="absolute right-0 top-full z-30 mt-1 rounded border border-[#E3E5E8] bg-white pb-2 shadow-[0_4px_16px_rgba(0,0,0,0.18)]"
         >
-          {group("Time Controls", TIME_CONTROLS)}
-          <hr className="mx-3 my-1 border-[#D9D9D9]" />
+          {timeControls ? (
+            <>
+              {group("Time Controls", TIME_CONTROLS)}
+              <hr className="mx-3 my-1 border-[#D9D9D9]" />
+            </>
+          ) : null}
           {group("Chart Control", CHART_CONTROLS)}
         </div>
       ) : null}

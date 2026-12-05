@@ -566,3 +566,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - The time picker at the top of the page is removed. Each line chart (Output Power, Output Current, Battery Voltage) has its own time picker (default Today) and its own period; changing one does not change the others. This replaces "one time picker for all three charts" above.
 - Chart metrics of `GET /api/ahu-trend` for a UPS are now `power`, `outputCurrent`, `battery`. Frequency (`D20`–`D22`) and power factor (`D52`–`D54`) are no longer requested or shown.
 - Code: `components/ups/UpsMonitoring.tsx`, `components/ups/shared.tsx`; tests `tests/upsPage.spec.ts`.
+
+#### UPS line charts: settings and downloads (added 2026-12-05)
+
+- Each of the three line charts of a UPS page (Output Power, Output Current, Battery Voltage) has a gear and a three-line menu, the same components as the other charts of the app (`ChartSettings`, `ChartMenu`, `chartExport.ts`).
+- Gear, "Chart Control": Data Points, Data Labels, Legends, Gradient. Each chart keeps its own switches; they start as the chart was drawn before (points on, labels off, legends on, gradient on). There is no "Link to Global Time Picker" switch here, because each chart has its own time picker.
+- Three-line menu: View In full Screen, and Download SVG / PNG / JPEG / CSV / XLSX / PDF. The data files hold the points on the chart (time, one column per line); file name `<ups id>-<metric>-<start>_<end>`.
+- No new IOsense request: the downloads are made in the browser from the chart already loaded.

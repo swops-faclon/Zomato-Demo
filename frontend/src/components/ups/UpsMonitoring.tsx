@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AhuTrend } from "@/services/dashboard/ahu";
 import { UPS_PAGE } from "@/services/dashboard/config";
-import { presetPeriod } from "@/services/dashboard/period";
+import { dateField, describePeriod, monthName, presetPeriod, siteParts } from "@/services/dashboard/period";
 import { alarmState, type AlarmState, type UpsDetail, type UpsPhaseRow, type UpsReading } from "@/services/dashboard/ups";
-import { periodicityFor } from "@/services/dashboard/zone";
+import { PERIODICITY_LABEL, periodicityFor } from "@/services/dashboard/zone";
 import { NO_READING, NOT_MAPPED, usable } from "../dashboard/AhuParts";
+import { ChartMenu } from "../dashboard/ChartMenu";
+import { ChartSettings, type ChartOptions } from "../dashboard/ChartSettings";
+import { exportChart, type ExportFormat, type ExportTable } from "../dashboard/chartExport";
 import { formatNumber } from "../dashboard/format";
 import { TimePicker, type TimeSelection } from "../dashboard/TimePicker";
 import { TrendChart, type ChartSeries } from "../dashboard/TrendChart";
@@ -178,8 +181,28 @@ const CHARTS: Record<"power" | "current" | "battery", ChartSpec> = {
   },
 };
 
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** A chart's points as a table: the time each point stands for, then one column per line. */
+function trendTable(data: AhuTrend, sheetName: string, series: ChartSeries[]): ExportTable {
+  const timeText = (time: number) => {
+    const { year, month, day, hour } = siteParts(time);
+    if (data.periodicity === "month") return `${monthName(month)} ${year}`;
+    const date = `${two(day)} ${monthName(month)} ${year}`;
+    return data.periodicity === "hour" ? `${date} ${two(hour)}:00` : date;
+  };
+  return {
+    sheetName,
+    headers: ["Time", ...series.map((s) => `${s.label} (${s.unit})`)],
+    rows: data.points.map((p) => [timeText(p.time), ...series.map((s) => (typeof p.values[s.key] === "number" ? Math.round(p.values[s.key]! * 100) / 100 : null))]),
+  };
+}
+
+/** How a chart is drawn until its settings change it: the look the page has always had. */
+const CHART_DEFAULTS: ChartOptions = { linked: false, points: true, labels: false, legends: true, gradient: true };
+
 /** A line chart of the page: its own lines over its own period (its own time picker), with the latest readings over it. */
-function ChartCard({ unit, spec, live, now, id }: { id?: string; unit: string; spec: ChartSpec; live: boolean; now: { label: string; reading: UpsReading | { value: number | null }; unit: string; color?: string }[] }) {
+function ChartCard({ unit, name, spec, live, now, id }: { id?: string; unit: string; /** The UPS's name, for the downloaded file. */ name: string; spec: ChartSpec; live: boolean; now: { label: string; reading: UpsReading | { value: number | null }; unit: string; color?: string }[] }) {
   // The chart's own period, apart from the other charts'.
   const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
   const { preset } = selection;
@@ -215,8 +238,36 @@ function ChartCard({ unit, spec, live, now, id }: { id?: string; unit: string; s
   const loading = live && !trend && !failed;
   const ticks = trend ? sharedTicks(trend.points) : undefined;
   const series: ChartSeries[] = spec.lines.map((line) => ({ ...line, marker: "circle", ticks }));
+
+  // The gear: what is drawn on this chart. The three lines: full screen and downloads.
+  const [options, setOptions] = useState<ChartOptions>(CHART_DEFAULTS);
+  const card = useRef<HTMLElement>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  const [menuError, setMenuError] = useState("");
+  useEffect(() => {
+    const onChange = () => setFullScreen(!!card.current && document.fullscreenElement === card.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullScreen = () => {
+    const request = document.fullscreenElement ? document.exitFullscreen() : card.current?.requestFullscreen();
+    request?.catch(() => setMenuError("Full screen is not available in this browser window"));
+  };
+  const download = (format: ExportFormat) => {
+    if (!trend) return;
+    setMenuError("");
+    const day = (time: number) => dateField(time).replace(/\//g, "-");
+    exportChart(format, {
+      fileName: `${unit}-${spec.metric}-${day(trend.period.startTime)}_${day(trend.period.endTime)}`,
+      title: `${name}: ${spec.title}, ${describePeriod(trend.period)} (${PERIODICITY_LABEL[trend.periodicity]})`,
+      legend: series.map((s) => ({ label: `${s.label} (${s.unit})`, color: s.color })),
+      chart: card.current?.querySelector<SVGSVGElement>('[data-testid="zone-chart"] svg[role="img"]') ?? null,
+      table: trendTable(trend, `${spec.title}`.replace(/[\\/?*[\]:]/g, " "), series),
+    }).catch((e) => setMenuError((e as Error)?.message || "The download could not be made"));
+  };
   return (
     <section
+      ref={card}
       id={id}
       data-testid={`ups-chart-${spec.metric}`}
       data-loading={loading}
@@ -224,7 +275,8 @@ function ChartCard({ unit, spec, live, now, id }: { id?: string; unit: string; s
       data-period={trend ? `${trend.period.startTime}/${trend.period.endTime}` : ""}
       data-periodicity={trend ? trend.periodicity : ""}
       data-sensors={trend ? spec.lines.map((line) => `${trend.devID}/${trend.sensors[line.key]}`).join(",") : ""}
-      className={`min-w-0 scroll-mt-[12px] ${CARD}`}
+      data-full-screen={fullScreen}
+      className={`min-w-0 scroll-mt-[12px] ${fullScreen ? "overflow-auto" : ""} ${CARD}`}
     >
       <div className="mb-[6px] flex flex-wrap items-end justify-between gap-x-[20px] gap-y-[8px]">
         <div>
@@ -252,9 +304,16 @@ function ChartCard({ unit, spec, live, now, id }: { id?: string; unit: string; s
           ))}
         </div>
       </div>
-      <div className="mb-[8px]">
+      <div className="mb-[8px] flex items-center justify-between gap-[8px]">
         <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix={`ups-time-${spec.metric}`} panel="centered" />
+        <div className="flex shrink-0 items-center">
+          <ChartSettings idPrefix={`ups-${spec.metric}`} options={options} onChange={setOptions} timeControls={false} />
+          <ChartMenu idPrefix={`ups-${spec.metric}`} fullScreen={fullScreen} onFullScreen={toggleFullScreen} onDownload={download} canDownload={!loading && !!trend && trend.points.length > 0} />
+        </div>
       </div>
+      {menuError ? (
+        <p role="status" data-testid={`ups-${spec.metric}-menu-error`} className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{menuError}</p>
+      ) : null}
       {failed ? (
         <p role="status" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{failed}</p>
       ) : null}
@@ -263,10 +322,10 @@ function ChartCard({ unit, spec, live, now, id }: { id?: string; unit: string; s
         series={series}
         periodicity={trend ? trend.periodicity : periodicityFor(selection.period)}
         loading={loading}
-        showPoints
-        showLabels={false}
-        showLegend
-        gradient
+        showPoints={options.points}
+        showLabels={options.labels}
+        showLegend={options.legends}
+        gradient={options.gradient}
         sharedAxis={spec.axis}
       />
     </section>
@@ -379,8 +438,8 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
           </div>
 
           <div className="grid grid-cols-1 gap-[14px] xl:grid-cols-2">
-            <ChartCard unit={data.id} spec={CHARTS.power} live={live} now={[{ label: "Total now", reading: { value: data.outputKw }, unit: "kW" }, ...phaseNow("outputPower")]} />
-            <ChartCard unit={data.id} spec={CHARTS.current} live={live} now={phaseNow("outputCurrent")} />
+            <ChartCard unit={data.id} name={data.label} spec={CHARTS.power} live={live} now={[{ label: "Total now", reading: { value: data.outputKw }, unit: "kW" }, ...phaseNow("outputPower")]} />
+            <ChartCard unit={data.id} name={data.label} spec={CHARTS.current} live={live} now={phaseNow("outputCurrent")} />
           </div>
 
           <div className="grid grid-cols-1 gap-[14px] xl:grid-cols-2">
@@ -388,6 +447,7 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
             <ChartCard
               id="ups-battery"
               unit={data.id}
+              name={data.label}
               spec={CHARTS.battery}
               live={live}
               now={[

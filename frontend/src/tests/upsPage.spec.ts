@@ -154,3 +154,74 @@ test("signed in, the arrow of each UPS card opens its page with live readings, a
   console.log("\nUPS pages checked against IOsense:\n" + report.join("\n") + "\n");
   expect(errors).toEqual([]);
 });
+
+test("signed in, a UPS line chart has its settings and its downloads", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  await page.goto("/ups/ups-1");
+  // Every line chart has both buttons; the gauges and alarms have none.
+  for (const metric of ["power", "outputCurrent", "battery"]) {
+    await expect(page.getByTestId(`ups-${metric}-settings`)).toBeVisible();
+    await expect(page.getByTestId(`ups-${metric}-menu`)).toBeVisible();
+  }
+  await expect(page.locator('[data-testid$="-settings"]')).toHaveCount(3);
+
+  const chart = page.getByTestId("ups-chart-power");
+  await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+  const other = page.getByTestId("ups-chart-outputCurrent");
+  await expect(other).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+
+  // Settings: only Chart Control, starting from the look the chart had; each switch changes this chart only.
+  await page.getByTestId("ups-power-settings").click();
+  await expect(page.getByTestId("ups-power-settings-list")).toHaveText("Chart ControlData PointsData LabelsLegendsGradient");
+  const state = async (key: string) => page.getByTestId(`ups-power-setting-${key}`).getAttribute("aria-checked");
+  expect([await state("points"), await state("labels"), await state("legends"), await state("gradient")]).toEqual(["true", "false", "true", "true"]);
+  await expect(chart.getByTestId("zone-chart-legend")).toHaveCount(1);
+  await expect(chart.locator('[data-testid^="zone-area-fill-"]')).toHaveCount(3);
+  await page.getByTestId("ups-power-setting-legends").click();
+  await expect(chart.getByTestId("zone-chart-legend")).toHaveCount(0);
+  await page.getByTestId("ups-power-setting-gradient").click();
+  await expect(chart.locator('[data-testid^="zone-area-fill-"]')).toHaveCount(0);
+  const circles = await chart.locator("svg[role='img'] circle").count();
+  await page.getByTestId("ups-power-setting-points").click();
+  expect(await chart.locator("svg[role='img'] circle").count()).toBeLessThan(circles);
+  const texts = await chart.locator("svg[role='img'] text").count();
+  await page.getByTestId("ups-power-setting-labels").click();
+  expect(await chart.locator("svg[role='img'] text").count()).toBeGreaterThan(texts);
+  await expect(other.getByTestId("zone-chart-legend")).toHaveCount(1);
+  await expect(other.locator('[data-testid^="zone-area-fill-"]')).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await chart.screenshot({ path: "test-results/ups-chart-settings.png" });
+
+  // The three-line menu: full screen and six downloads, each a real file.
+  await page.getByTestId("ups-power-menu").click();
+  await expect(page.getByTestId("ups-power-menu-list")).toHaveText("View In full ScreenDownload SVGDownload PNGDownload JPEGDownload CSVDownload XLSXDownload PDF");
+  await page.keyboard.press("Escape");
+  for (const format of ["svg", "png", "jpeg", "csv", "xlsx", "pdf"]) {
+    await page.getByTestId("ups-power-menu").click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId(`ups-power-menu-${format}`).click()]);
+    expect(download.suggestedFilename()).toMatch(new RegExp(`^ups-1-power-\\d\\d-\\d\\d-\\d{4}_\\d\\d-\\d\\d-\\d{4}\\.${format === "jpeg" ? "jpg" : format}$`));
+    const path = `test-results/downloads/${download.suggestedFilename()}`;
+    await download.saveAs(path);
+    const { size } = await import("node:fs").then((fs) => fs.statSync(path));
+    expect(size).toBeGreaterThan(200);
+    if (format === "csv") {
+      const text = await import("node:fs").then((fs) => fs.readFileSync(path, "utf8"));
+      expect(text.split("\r\n")[0]).toContain("Time,Output Power Phase R (kW),Output Power Phase Y (kW),Output Power Phase B (kW)");
+      expect(text.trim().split("\r\n").length - 1).toBe(Number(await chart.getAttribute("data-points")));
+    }
+  }
+  await expect(page.getByTestId("ups-power-menu-error")).toHaveCount(0);
+
+  await page.getByTestId("ups-power-menu").click();
+  await page.getByTestId("ups-power-menu-fullscreen").click();
+  await expect(chart).toHaveAttribute("data-full-screen", "true");
+  await page.getByTestId("ups-power-menu").click();
+  await expect(page.getByTestId("ups-power-menu-fullscreen")).toHaveText("Exit full Screen");
+  await page.getByTestId("ups-power-menu-fullscreen").click();
+  await expect(chart).toHaveAttribute("data-full-screen", "false");
+  expect(errors).toEqual([]);
+});
