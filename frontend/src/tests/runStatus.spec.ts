@@ -119,6 +119,18 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
         await expect(cell).toHaveText(new RegExp(`^-?[\\d,.]+ ${measure}$`));
       }
       await expect(dialog.getByText("—", { exact: true })).toHaveCount(0);
+      // The new layout: each measured value beside its set point, the time of the reading, each reading on its part of the picture.
+      await expect(page.getByTestId("ahu-updated")).toHaveText(/^Updated \d{2}:\d{2}$/);
+      await expect(page.getByTestId("ahu-returnSetpoint")).toContainText("Setpoint");
+      await expect(page.getByTestId("ahu-co2Setpoint")).toContainText("Setpoint");
+      for (const part of ["Fresh Air Damper", "Filters", "Chilled Water Coil", "Fan"]) await expect(page.getByTestId("ahu-parameters").getByText(part, { exact: true })).toBeVisible();
+      const picture = (await page.getByTestId("ahu-diagram").boundingBox())!;
+      for (const key of ["damper1", "filter1", "chilledWater"]) {
+        const label = (await page.getByTestId(`ahu-${key}`).boundingBox())!;
+        expect(label.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+        expect(label.x).toBeGreaterThan(picture.x);
+        expect(label.x + label.width).toBeLessThan(picture.x + picture.width);
+      }
     } else {
       // The CSU pop-up: the layout is there, with no value; nothing is mapped and nothing is made up.
       await expect(page.getByTestId("ahu-mode")).toContainText(/Auto|Manual|Off|On|Trip|Unavailable/);
@@ -135,7 +147,8 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
     // The card: red frame, pale red heading and a red turning fan while it runs; grey and still otherwise.
     await expect(page.getByTestId("ahu-unit-card")).toHaveAttribute("data-running", String(expected === "on"));
-    await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", expected === "on" ? "rgb(255, 128, 128)" : "rgb(140, 140, 140)");
+    // Stopped: the AHU heading has no frame; the CSU card keeps its grey one.
+    await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", expected === "on" ? "rgb(255, 128, 128)" : c ? "rgba(0, 0, 0, 0)" : "rgb(140, 140, 140)");
     await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", expected === "on" ? "rgb(239, 68, 68)" : "rgb(154, 161, 171)");
     if (c) {
       // Today's supply and return air temperature of the unit, hour by hour.
@@ -145,6 +158,10 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       await expect(trend).not.toContainText("No readings in this period");
       await expect(trend).toContainText("Supply Air Temp");
       await expect(trend).toContainText("Return Air Temp");
+      // One axis for both lines, and the return air set point as a dashed level when it is inside the axis.
+      await expect(trend.getByText("Air Temperature (°C)", { exact: true })).toHaveCount(1);
+      const setpoint = direct(p!.returnSetpoint);
+      if (setpoint !== null) await expect(trend.getByTestId("chart-reference")).toHaveAttribute("data-value", String(setpoint));
     } else {
       await expect(trend).toContainText("No readings in this period");
     }
@@ -197,9 +214,9 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await page.getByTestId("run-status-ahu-st-3-open").click();
   await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", "false");
   await expect(page.locator(".ahu-fan-run")).toHaveCount(0);
-  // Stopped: grey frame, grey heading, grey fan that does not turn.
-  await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", "rgb(140, 140, 140)");
-  await expect(page.getByTestId("ahu-title").locator("xpath=../..")).toHaveCSS("background-color", "rgb(240, 240, 240)");
+  // Stopped: no frame, white heading, grey fan that does not turn.
+  await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(page.getByTestId("ahu-title").locator("xpath=../..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", "rgb(154, 161, 171)");
   expect(await page.getByTestId("ahu-fan-mark").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-off.svg");

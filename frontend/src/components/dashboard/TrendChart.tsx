@@ -150,6 +150,10 @@ interface TrendChartProps {
   showLegend?: boolean;
   /** A soft fill under each line; default none. */
   gradient?: boolean;
+  /** Both lines are the same quantity on the same scale: one axis at the left with this title, none at the right. Default: an axis per line. */
+  sharedAxis?: string;
+  /** A level drawn across the chart as a dashed line, on the first line's scale (a set point). Default none. */
+  reference?: { value: number; label: string; color: string };
 }
 
 /**
@@ -165,6 +169,8 @@ export function TrendChart({
   showLabels = true,
   showLegend = true,
   gradient = false,
+  sharedAxis,
+  reference,
 }: TrendChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -260,7 +266,7 @@ export function TrendChart({
               return (
                 <g key={i}>
                   <line x1={plot.left} x2={plot.right} y1={y} y2={y} stroke={i === 0 ? "#AEB5BE" : "#E6E9ED"} strokeWidth={1} strokeDasharray={i === 0 ? undefined : "3 4"} />
-                  {series.slice(0, 2).map((s, n) => {
+                  {series.slice(0, sharedAxis ? 1 : 2).map((s, n) => {
                     const scale = scales[n];
                     if (!scale) return null;
                     const tick = scale.ticks[i];
@@ -275,13 +281,20 @@ export function TrendChart({
             })}
             {series[0] ? (
               <text transform={`translate(14 ${(plot.top + plot.bottom) / 2}) rotate(-90)`} textAnchor="middle" fill="#6B7280" fontWeight={600}>
-                {axisTitle(series[0])}
+                {sharedAxis ?? axisTitle(series[0])}
               </text>
             ) : null}
-            {series[1] ? (
+            {series[1] && !sharedAxis ? (
               <text transform={`translate(${width - 10} ${(plot.top + plot.bottom) / 2}) rotate(90)`} textAnchor="middle" fill="#6B7280" fontWeight={600}>
                 {axisTitle(series[1])}
               </text>
+            ) : null}
+
+            {reference && scales[0] && reference.value >= scales[0].min && reference.value <= scales[0].max ? (
+              <g data-testid="chart-reference" data-value={reference.value}>
+                <line x1={plot.left} x2={plot.right} y1={yOf(reference.value, scales[0])} y2={yOf(reference.value, scales[0])} stroke={reference.color} strokeWidth={1.5} strokeDasharray="8 6" />
+                <text x={plot.right - 4} y={yOf(reference.value, scales[0]) - 6} textAnchor="end" fill={reference.color}>{reference.label}</text>
+              </g>
             ) : null}
 
             {/* Time axis */}

@@ -210,9 +210,9 @@ body {
   animation: ahu-air 2.4s linear infinite;
 }
 @keyframes ahu-air {
-  0% { transform: translateX(60px); opacity: 0; }
+  0% { transform: translateX(var(--ahu-air-from, 60px)); opacity: 0; }
   12%, 85% { opacity: 0.85; }
-  100% { transform: translateX(585px); opacity: 0; }
+  100% { transform: translateX(var(--ahu-air-to, 585px)); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ahu-fan-run { animation: none; }

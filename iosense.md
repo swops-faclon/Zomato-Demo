@@ -450,3 +450,11 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Asked for by the user, from a supplied design. No new sensor and no new request: the look follows the run status already read (`ZMGBMS_AC1` `D39` for ST-1, `D55` for ST-3, `BMSINT_PP40` `D9` for CSU).
 - Run status 1: the unit card of the pop-up gets a red frame (`#FF8080`) and a pale red heading (`#FFF1F1`), its fan icon turns red and rotates, Status shows ON, and the unit picture runs its fan and airflow. Run status 0 or no reading: grey frame and heading, grey still fan, OFF or Unavailable.
 - Code: `src/components/dashboard/AhuDetail.tsx`.
+
+### AHU 1 / AHU 2 pop-up: new layout (2026-12-05)
+- Asked for by the user after a layout proposal. Only the pop-ups of AHU ST-1 and AHU ST-3 changed; the CSU pop-up keeps the first layout. **No sensor, mapping, rule or request changed**: the same readings (`D32`–`D44`, `D48`–`D60` of `ZMGBMS_AC1`) are placed differently.
+- Heading: name, place, run status, control mode, "Updated hh:mm" (the time of the run-status reading, site time), the pop-up's time picker. Run status 1: red frame, pale red ground, red turning fan mark.
+- Four key numbers: Return Air Temp (with its set point and the difference, return minus set point), Supply Air Temp, ΔT, Indoor CO2 (with its set point and the difference). The differences are plain numbers; no warning limit is applied because none was given.
+- Unit picture: damper states and feedback under the damper, filter states under the filters, chilled water valve feedback under the coil, run status under the fan, return and supply temperature at the two ends.
+- Chart: one axis for both lines; the return air set point is a dashed line when it is read. `TrendChart` got two optional settings for this (`sharedAxis`, `reference`), off by default, so the other charts are unchanged.
+- Code: `src/components/dashboard/AhuUnitView.tsx` (new layout), `AhuParts.tsx` (shared pieces), `AhuDetail.tsx` (pop-up shell, CSU layout, chart).
