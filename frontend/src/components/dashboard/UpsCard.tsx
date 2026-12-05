@@ -8,11 +8,24 @@ import { Panel } from "./Panel";
 /**
  * The UPS Status card: each UPS with the ON or OFF image of its own Network
  * Strength reading in front of its name, and an arrow that opens the UPS's own
- * page. Read only.
+ * page. "Tab Page" opens the four UPS dashboards on one page. Read only.
  */
 export function UpsCard({ units, live }: { units: RunStatusItem[]; live: boolean }) {
   return (
-    <Panel title="UPS Status" testId="ups-card" className="lg:flex-1">
+    <Panel testId="ups-card" className="lg:flex-1">
+      <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+        <h2 className="text-[14px] font-semibold leading-none text-[#2B2B2B]">UPS Status</h2>
+        <Link
+          href="/ups"
+          // Opened on a click only: the card makes no request of its own.
+          prefetch={false}
+          data-testid="ups-tab-page"
+          title="Open all four UPS dashboards on one page"
+          className="-my-[0.3em] flex shrink-0 items-center rounded border border-[#CFD3D8] bg-white px-[0.7em] py-[0.3em] text-[0.8125rem] font-semibold leading-none text-[#2B2B2B] outline-none hover:bg-[#F3F4F6] focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40"
+        >
+          Tab Page
+        </Link>
+      </div>
       <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-3 lg:flex-nowrap">
         {units.map((unit, i) => (
           <div

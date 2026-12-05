@@ -16,7 +16,7 @@ export const PHASES = [
   { key: "b", name: "B", color: "#4F46E5" },
 ];
 
-async function fetchDetail(unit: string, signal: AbortSignal): Promise<UpsDetail> {
+export async function fetchUpsDetail(unit: string, signal: AbortSignal): Promise<UpsDetail> {
   const res = await fetch(`/api/ups?${new URLSearchParams({ unit })}`, { cache: "no-store", signal });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the UPS");
@@ -39,7 +39,7 @@ export function useUpsDetail(initialData: UpsDetail, live: boolean): { data: Ups
     if (!live) return;
     const controller = new AbortController();
     const timer = setInterval(() => {
-      fetchDetail(id, controller.signal)
+      fetchUpsDetail(id, controller.signal)
         .then((next) => {
           setData(next);
           setFailed("");

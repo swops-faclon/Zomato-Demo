@@ -580,3 +580,11 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - The charts follow: Output Power and Output Current side by side, then Battery Voltage across the page.
 - A press on a name in a line chart's legend hides that line (the name is struck through and the axis fits the lines that remain); another press shows it again. The last visible line cannot be hidden. The choice is kept only while the page is open: after a refresh every line is shown. A download holds the visible lines.
 - `TrendChart` got two optional props for this (`legendSeries`, `onLegendToggle`); charts that do not pass them are unchanged.
+
+#### UPS tab page (added 2026-12-05)
+
+- The UPS Status card of the main dashboard has a "Tab Page" button. It opens `/ups`: the four UPS dashboards on one page, as tabs UPS 1, UPS 2, UPS 3, UPS 4.
+- Each tab shows the same dashboard as that UPS's own page (`/ups/<id>`), on its own device (`ZMGBMS_Z1` … `Z4`); nothing new is read. A tab's readings are fetched when it is first opened (`GET /api/ups?unit=<id>`), then follow IOsense every minute.
+- The address keeps the open tab (`/ups?unit=<id>`), so a refresh returns to it. "Back" returns to the main dashboard. Signed out, the page asks for sign-in.
+- The four boxes and arrows of the card, and the single-UPS pages, are unchanged.
+- Code: `app/ups/page.tsx`, `components/ups/UpsTabs.tsx`, `components/dashboard/UpsCard.tsx`; test `tests/upsTabs.spec.ts`.

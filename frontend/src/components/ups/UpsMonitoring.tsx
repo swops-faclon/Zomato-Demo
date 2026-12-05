@@ -111,7 +111,7 @@ function Gauge({ reading, phase, unit, decimals, max, live }: { reading: UpsRead
           <path d={ARC} fill="none" stroke="#EEF1F6" strokeWidth="13" strokeLinecap="round" />
           {share > 0 ? <path d={ARC} fill="none" stroke={phase.color} strokeWidth="13" strokeLinecap="round" strokeDasharray={`${share * HALF} ${HALF}`} /> : null}
         </svg>
-        <p className="absolute inset-x-0 bottom-[4px] text-center text-[26px] font-bold leading-none text-[#101828]">
+        <p className="absolute inset-x-0 bottom-[4px] text-center text-[clamp(16px,1.45vw,26px)] font-bold leading-none text-[#101828]">
           {has ? formatNumber(reading.value, decimals) : <span className="font-normal text-[#9AA1AB]">{live ? NO_READING : NOT_MAPPED}</span>}
           {has ? <span className="ml-[4px] text-[14px] font-medium text-[#667085]">{unit}</span> : null}
         </p>
@@ -371,7 +371,7 @@ function Rail({ alarmsActive }: { alarmsActive: number }) {
  * flows, with the Alarm Status list beside them. Gauges and alarms show the
  * latest readings; each line chart has its own time picker. Read only.
  */
-export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; live: boolean }) {
+export function UpsMonitoring({ initialData, live, top }: { initialData: UpsDetail; live: boolean; /** Drawn over the page's heading: the tabs of the tab page. */ top?: ReactNode }) {
   const { data, failed } = useUpsDetail(initialData, live);
   const row = (key: string) => data.phases.find((r) => r.key === key);
   const gauge = (key: string, stage: Stage, id?: string) => {
@@ -397,6 +397,7 @@ export function UpsMonitoring({ initialData, live }: { initialData: UpsDetail; l
       data-generated-at={data.generatedAt}
       className="flex min-h-dvh flex-col gap-[14px] bg-[#F3F5F9] p-[12px] text-[#2B2B2B]"
     >
+      {top}
       <UpsHeader data={data} live={live} />
 
       {failed ? (
