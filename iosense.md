@@ -400,3 +400,25 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Readings are shown as IOsense gives them. On 2026-12-05 `D3` read -24.94 % and `D4` read -0.1 %: negative feedback values come from the device, not from the app.
 - Checked 2026-12-05 on the live account: 24 hourly points of yesterday, all 48 values equal to a direct `getWidgetData` read; card and list values equal to a direct `getLastDataPoints` read.
 - Code: `src/services/dashboard/config.ts` (`RUN_STATUS_UNITS`), `ahuTrend.ts`, `src/app/api/ahu-trend/route.ts`, `src/components/dashboard/AhuDetail.tsx`; tests in `src/tests/runStatus.spec.ts`.
+
+### AHU 1 (ST-01) sensor mapping corrected to D32–D44 (2026-12-05)
+- Corrected by the user. **This is the current mapping of AHU 1 / ST-1 and replaces the D0–D12 mapping above** (kept as history only). Nothing else changed: same names, units, rules, layout, routes and calls. AHU ST-3 (`D55`) and CSU (`BMSINT_PP40` `D9`) are not changed.
+- Device `ZMGBMS_AC1`:
+
+| Sensor | Parameter | Where it is used |
+|---|---|---|
+| `D32` | Return Air Temperature (°C) | card, ΔT, chart line |
+| `D33` | Supply Air Temperature (°C) | card, ΔT, chart line |
+| `D34` | Indoor CO2 (ppm) | parameter list |
+| `D35` | Chilled Water Feedback (%) | parameter list |
+| `D36` | Fresh Air Damper Feedback (%) | parameter list |
+| `D37` | Return Air Temperature Setpoint (°C) | parameter list |
+| `D38` | CO2 Setpoint (ppm) | parameter list |
+| `D39` | Run Status (0 OFF, 1 ON) | AHU(ST1) box on the main page, pop-up Status, fan and airflow |
+| `D40` | Mode (0 MANUAL, 1 AUTO) | pop-up Control Mode |
+| `D41` / `D42` | Filter Status-1 / -2 (0 Clean, 1 Dirty) | parameter list |
+| `D43` / `D44` | Fresh Air Damper Status-1 / -2 (0 Close, 1 Open) | parameter list |
+
+- ΔT = `D32 - D33`. Chart: `getWidgetData` mean of `D33` (supply) and `D32` (return).
+- The only code change is the AHU ST-1 entry of `RUN_STATUS_UNITS` in `src/services/dashboard/config.ts`; every card, list row, status, fan and chart reads its sensor from there.
+- Checked 2026-12-05 on the live account: all 13 values on screen equal a direct `getLastDataPoints` read of `D32`–`D44`; 24 hourly chart points of yesterday equal a direct `getWidgetData` read.

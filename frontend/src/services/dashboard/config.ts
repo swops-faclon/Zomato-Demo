@@ -185,24 +185,24 @@ export interface RunStatusUnit {
  */
 export const RUN_STATUS_UNITS: RunStatusUnit[] = [
   {
-    // AHU 1 (ST-01) is the first block of the AHU device: D0 to D12 (given by the owner, 2026-12-05).
-    // Run status D7 also turns the fan of its pop-up; control mode D8 is 0 manual, 1 auto;
-    // Delta T is return air (D0) minus supply air (D1), the two lines of its chart.
+    // AHU 1 (ST-01) is the third block of the AHU device: D32 to D44 (corrected by the owner, 2026-12-05).
+    // Run status D39 also turns the fan of its pop-up; control mode D40 is 0 manual, 1 auto;
+    // Delta T is return air (D32) minus supply air (D33), the two lines of its chart.
     label: "AHU ST-1",
     devID: "ZMGBMS_AC1",
-    sensor: "D7",
-    card: { mode: "D8", returnAir: "D0", supplyAir: "D1" },
+    sensor: "D39",
+    card: { mode: "D40", returnAir: "D32", supplyAir: "D33" },
     // The parameter list: filter 0 clean / 1 dirty, damper 0 close / 1 open.
     parameters: {
-      co2: "D2",
-      chilledWater: "D3",
-      freshAirDamper: "D4",
-      returnSetpoint: "D5",
-      co2Setpoint: "D6",
-      filter1: "D9",
-      filter2: "D10",
-      damper1: "D11",
-      damper2: "D12",
+      co2: "D34",
+      chilledWater: "D35",
+      freshAirDamper: "D36",
+      returnSetpoint: "D37",
+      co2Setpoint: "D38",
+      filter1: "D41",
+      filter2: "D42",
+      damper1: "D43",
+      damper2: "D44",
     },
   },
   { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },

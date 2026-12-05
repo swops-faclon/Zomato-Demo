@@ -15,9 +15,9 @@ test("1 is ON, 0 is OFF, anything else is neither; each equipment has its own se
     {
       label: "AHU ST-1",
       devID: "ZMGBMS_AC1",
-      sensor: "D7",
-      card: { mode: "D8", returnAir: "D0", supplyAir: "D1" },
-      parameters: { co2: "D2", chilledWater: "D3", freshAirDamper: "D4", returnSetpoint: "D5", co2Setpoint: "D6", filter1: "D9", filter2: "D10", damper1: "D11", damper2: "D12" },
+      sensor: "D39",
+      card: { mode: "D40", returnAir: "D32", supplyAir: "D33" },
+      parameters: { co2: "D34", chilledWater: "D35", freshAirDamper: "D36", returnSetpoint: "D37", co2Setpoint: "D38", filter1: "D41", filter2: "D42", damper1: "D43", damper2: "D44" },
     },
     { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
     { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
@@ -34,7 +34,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   // Straight from IOsense: the three sensors.
   const last = await page.request.post("/api/iosense/getLastDataPoints", {
-    data: { devices: [...RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })), ...["D8", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D9", "D10", "D11", "D12"].map((sensor) => ({ devID: "ZMGBMS_AC1", sensor }))] },
+    data: { devices: [...RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })), ...["D40", "D32", "D33", "D34", "D35", "D36", "D37", "D38", "D41", "D42", "D43", "D44"].map((sensor) => ({ devID: "ZMGBMS_AC1", sensor }))] },
   });
   const rows = ((await last.json()).data ?? []) as { devID: string; sensor: string; value: number | null; time: string }[];
   const direct = (sensor: string) => rows.find((r) => r.devID === "ZMGBMS_AC1" && r.sensor === sensor)?.value ?? null;
@@ -75,15 +75,15 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     else await expect(page.getByTestId("ahu-status")).toContainText("Unavailable");
     if (i === 0) {
       // AHU 1: control mode, return and supply air temperature from its own sensors, and their difference.
-      const mode = controlMode(direct("D8"));
+      const mode = controlMode(direct("D40"));
       await expect(page.getByTestId("ahu-mode")).toContainText(mode ?? "--");
       const shownReturn = Number(await page.getByTestId("ahu-return").locator("[data-value]").getAttribute("data-value"));
       const shownSupply = Number(await page.getByTestId("ahu-supply").locator("[data-value]").getAttribute("data-value"));
       const shownDelta = Number(await page.getByTestId("ahu-delta").locator("[data-value]").getAttribute("data-value"));
-      console.log(`AHU 1 card: mode D8=${direct("D8")} -> ${mode}; return D0 ${direct("D0")} (shown ${shownReturn}); supply D1 ${direct("D1")} (shown ${shownSupply}); delta T shown ${shownDelta}`);
+      console.log(`AHU 1 card: mode D40=${direct("D40")} -> ${mode}; return D32 ${direct("D32")} (shown ${shownReturn}); supply D33 ${direct("D33")} (shown ${shownSupply}); delta T shown ${shownDelta}`);
       // The air moves a little between the two reads.
-      expect(Math.abs(shownReturn - direct("D0")!)).toBeLessThan(1.5);
-      expect(Math.abs(shownSupply - direct("D1")!)).toBeLessThan(1.5);
+      expect(Math.abs(shownReturn - direct("D32")!)).toBeLessThan(1.5);
+      expect(Math.abs(shownSupply - direct("D33")!)).toBeLessThan(1.5);
       expect(shownDelta).toBeCloseTo(shownReturn - shownSupply, 6);
       const text = (n: number) => `${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} °C`;
       await expect(page.getByTestId("ahu-return")).toContainText(text(shownReturn));
@@ -95,7 +95,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     if (i === 0) {
       // AHU 1's list: every row from its own sensor of ZMGBMS_AC1.
       await expect(page.getByTestId("ahu-parameters")).toHaveAttribute("data-mapped", "true");
-      for (const [key, sensor, rule] of [["filter1", "D9", filterState], ["filter2", "D10", filterState], ["damper1", "D11", damperState], ["damper2", "D12", damperState]] as const) {
+      for (const [key, sensor, rule] of [["filter1", "D41", filterState], ["filter2", "D42", filterState], ["damper1", "D43", damperState], ["damper2", "D44", damperState]] as const) {
         const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
         await expect(cell).toHaveAttribute("title", `ZMGBMS_AC1 / ${sensor}`);
         const meaning = rule(direct(sensor));
@@ -103,7 +103,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
         await expect(cell).toHaveAttribute("data-state", meaning ?? "");
         await expect(cell).toHaveText(meaning ? meaning[0] + meaning.slice(1).toLowerCase() : "--");
       }
-      for (const [key, sensor, unit, slack] of [["co2", "D2", "ppm", 150], ["chilledWater", "D3", "%", 30], ["freshAirDamper", "D4", "%", 30], ["returnSetpoint", "D5", "°C", 0.01], ["co2Setpoint", "D6", "ppm", 0.01]] as const) {
+      for (const [key, sensor, unit, slack] of [["co2", "D34", "ppm", 150], ["chilledWater", "D35", "%", 30], ["freshAirDamper", "D36", "%", 30], ["returnSetpoint", "D37", "°C", 0.01], ["co2Setpoint", "D38", "ppm", 0.01]] as const) {
         const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
         await expect(cell).toHaveAttribute("title", `ZMGBMS_AC1 / ${sensor}`);
         const shown = Number(await cell.getAttribute("data-value"));
@@ -127,9 +127,9 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", String(expected === "on"));
     await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
     if (i === 0) {
-      // AHU 1: today's supply (D1) and return (D0) air temperature, hour by hour.
+      // AHU 1: today's supply (D33) and return (D32) air temperature, hour by hour.
       await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
-      await expect(trend).toHaveAttribute("data-sensors", "ZMGBMS_AC1/D1,ZMGBMS_AC1/D0");
+      await expect(trend).toHaveAttribute("data-sensors", "ZMGBMS_AC1/D33,ZMGBMS_AC1/D32");
       expect(Number(await trend.getAttribute("data-points"))).toBeGreaterThan(0);
       await expect(trend).not.toContainText("No readings in this period");
       await expect(trend).toContainText("Supply Air Temp");
@@ -277,7 +277,7 @@ test("signed out, the three names are shown and nothing is claimed", async ({ pa
   await expect(page.getByTestId("ahu-dialog")).toHaveCount(0);
 });
 
-test("signed in, the chart of AHU 1 is the hourly mean of supply (D1) and return (D0) air temperature", async ({ page, baseURL }) => {
+test("signed in, the chart of AHU 1 is the hourly mean of supply (D33) and return (D32) air temperature", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   // Yesterday in India: a complete day, so both answers must agree exactly.
@@ -288,14 +288,14 @@ test("signed in, the chart of AHU 1 is the hourly mean of supply (D1) and return
   const res = await page.request.get(`/api/ahu-trend?unit=ahu-st-1&start=${start}&end=${end}`);
   expect(res.status()).toBe(200);
   const api = (await res.json()).data;
-  expect(api).toMatchObject({ devID: "ZMGBMS_AC1", sensors: { supply: "D1", return: "D0" }, periodicity: "hour" });
+  expect(api).toMatchObject({ devID: "ZMGBMS_AC1", sensors: { supply: "D33", return: "D32" }, periodicity: "hour" });
   const widget = await page.request.post("/api/iosense/getWidgetData", {
     data: {
       startTime: start, endTime: end, timezone: "Asia/Kolkata", timeBucket: ["year", "month", "day", "hour"], timeFrame: "hour",
       type: "combinedBarLineChartV2", cycleTime: "00:00",
       config: [
-        { type: "device", devID: "ZMGBMS_AC1", sensor: "D1", operator: "mean", key: "s" },
-        { type: "device", devID: "ZMGBMS_AC1", sensor: "D0", operator: "mean", key: "r" },
+        { type: "device", devID: "ZMGBMS_AC1", sensor: "D33", operator: "mean", key: "s" },
+        { type: "device", devID: "ZMGBMS_AC1", sensor: "D32", operator: "mean", key: "r" },
       ],
     },
   });
@@ -305,7 +305,7 @@ test("signed in, the chart of AHU 1 is the hourly mean of supply (D1) and return
   expect(api.points.length).toBeGreaterThan(0);
   let compared = 0;
   for (const [i, key] of keys.entries()) {
-    for (const [line, sensor] of [["supply", "D1"], ["return", "D0"]] as const) {
+    for (const [line, sensor] of [["supply", "D33"], ["return", "D32"]] as const) {
       const raw = hours[key].find((p) => p.sensor === sensor)?.data;
       const shown = api.points[i].values[line];
       if (raw === null || raw === undefined) expect(shown).toBeNull();
