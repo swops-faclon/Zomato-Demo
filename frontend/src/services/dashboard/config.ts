@@ -104,14 +104,14 @@ export const VRV_UNITS: VrvUnitConfig[] = [
 /**
  * Yoga air-purifier locations: how many purifiers there are, and how many are on and off.
  *
- * Both locations are live: each purifier's RMS current (mA) is read, and a
+ * Each purifier's RMS current (mA) is read from the location's device, and a
  * purifier counts as ON above `YOGA_ON_ABOVE`, OFF at or below it.
- *  - Asked for on ZMGBMS_R41 (ST1) and ZMGBMS_R42 (ST3), which stopped reporting
- *    on 2026-10-16 and 2026-09-23. BMSINT_PP41 and BMSINT_PP42 have the same
- *    sensors and report now, so they are used (as for the zones). To use a
- *    ZMGBMS_R device, change the devID below.
+ *  - Devices BMSINT_PP41 (ST1) and BMSINT_PP42 (ST3) are the dashboard owner's
+ *    choice (2026-12-05); both report live. ZMGBMS_R41 / ZMGBMS_R42 were used
+ *    before and had stopped reporting.
  *  - Purifier-4 was asked for on D5, which IOsense names "Yoga Device-3 Power";
- *    the current of Device-4 is D6, in line with the other five, so D6 is used.
+ *    the current of Device-4 is D6, in line with the other five, so D6 is used
+ *    (owner's choice).
  */
 export interface YogaLocationConfig {
   label: string;
@@ -122,6 +122,8 @@ export interface YogaLocationConfig {
   placeholder?: { total: number; on: number; off: number };
 }
 export const YOGA_ON_ABOVE = 60;
+/** A purifier reading older than this is not real time: it is shown as N/A, not as ON or OFF. */
+export const YOGA_REALTIME_MS = 5 * 60 * 1000;
 export const YOGA_LOCATIONS: YogaLocationConfig[] = [
   {
     label: "ST1 Location",

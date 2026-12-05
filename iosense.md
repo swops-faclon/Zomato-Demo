@@ -280,3 +280,34 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - Same readings and same rule as the counts (`purifierStatus` in `services/dashboard/yoga.ts`: above 60 ON, 60 or below OFF), so list and counts always agree. A purifier with no reading shows "Unavailable" with no image.
 - No new request: the readings come with the dashboard's latest values and refresh every 60 s.
 - Not yet checked signed in: on 2026-12-05 the IOsense session had expired and the SSO token supplied was rejected ("Invalid or expired token"). The signed-in tests in `src/tests/yoga.spec.ts` are written and need a fresh one-time token to run.
+
+### YOGA card: devices switched to ZMGBMS_R41 / ZMGBMS_R42 (2026-12-05)
+
+- The user chose the named devices: ST1 reads `ZMGBMS_R41`, ST3 reads `ZMGBMS_R42` (same sensor tags `D0`, `D2`, `D4`, `D6`, `D8`, `D10`; Purifier-4 stays on `D6`, also the user's choice).
+- When checked on 2026-12-04 these devices had last reported on 2026-10-16 (R41) and 2026-09-23 (R42). The counts and the list show those last readings. When the newest reading is older than 30 minutes, the purifier list says "<device> last sent data on <time>…" and the ON / OFF rows carry the same text as a hover note.
+- `BMSINT_PP41` / `BMSINT_PP42` carry the same sensors and were reporting; switching back is the `devID` in `YOGA_LOCATIONS`.
+- Verified signed in on 2026-12-05 (31 of 31 tests): both devices answer with their last readings (R41: 2026-10-16 11:34 UTC, R42: 2026-09-23 14:28 UTC), all twelve purifiers above 60 mA, so each location shows Total 6, ON 6, OFF 0 with the "last sent data" note.
+
+### YOGA card: real-time rule, N/A after 5 minutes (2026-12-05)
+- Asked for by the user: a data point with no reading for more than 5 minutes shows "N/A".
+- `YOGA_REALTIME_MS` (5 minutes) in `services/dashboard/config.ts`. In `data.ts` a purifier reading older than that is dropped: the purifier shows "N/A" in the list (no ON / OFF image), and the location's ON and OFF counts show "N/A". Total stays 6 (the number of mapped purifiers).
+- No new API call: the reading time comes from the same `getLastDataPoints` answer.
+- Effect today: `ZMGBMS_R41` (last data 2026-10-16) and `ZMGBMS_R42` (last data 2026-09-23) are not reporting, so both locations show N/A. Checked signed in, 31 tests passed.
+- Applies to the YOGA card only.
+
+### YOGA card: devices changed to BMSINT_PP41 / BMSINT_PP42 (2026-12-05)
+- Asked for by the user: ST1 reads `BMSINT_PP41`, ST3 reads `BMSINT_PP42`. Sensors (`D0`, `D2`, `D4`, `D6`, `D8`, `D10`), the ON above 60 rule and the 5-minute N/A rule are unchanged. Only `devID` in `YOGA_LOCATIONS` changed.
+
+### YOGA card: OFF event history pop-up (added 2026-12-05)
+- The info icon beside each location's OFF count opens a pop-up with one red bar per purifier: the number of separate OFF events in a period. It replaces the short list of purifiers that are off (the Total icon still lists all six with their status).
+- Devices and sensors: the ones already in `YOGA_LOCATIONS` (`BMSINT_PP41` for ST1, `BMSINT_PP42` for ST3; `D0`, `D2`, `D4`, `D6`, `D8`, `D10`). The request text named `ZMGBMS_R41` and `D5` for Purifier-4; the mapping the user confirmed earlier the same day was kept, as the request also says not to change mappings.
+- App route: `GET /api/yoga-off-history?location=st1-location|st3-location&start=&end=` (`services/dashboard/yogaHistory.ts`).
+- IOsense call: functionId `getDataByTimeRangeWithCalibration`, `GET /api/account/deviceData/getDataCalibration/{devID}/{sensor}/{sTime}/{eTime}/true`, once per sensor per 10 days of the period, plus one call for the hour before the period (the preceding reading). Readings arrive every 30 seconds.
+- Rule (`countOffEvents` in `services/dashboard/yoga.ts`): readings in time order; an OFF event starts when a reading is 60 or below and the one before it was not; it ends with a reading above 60. An OFF period already running before the period is not counted as a new event. A gap is taken for neither ON nor OFF. No readings in the period shows "N/A", not 0.
+- The pop-up has its own time picker (default Current Month); each location keeps its own period, apart from the dashboard's picker.
+- No dummy data. Checked signed in on 2026-12-05 against the raw readings: 1 Dec to 5 Dec, ST1 Purifier-5 had 1 OFF event, every other purifier 0.
+
+### BMS loading screen (added 2026-12-05)
+- `components/loading/BmsLoadingScreen.tsx`, shown over the home page from the first paint of an open or refresh. It stays at least 4 seconds and until the dashboard has mounted (`components/loading/ready.ts`), then fades out. After 30 seconds without a dashboard it offers Retry.
+- No IOsense call. Background refreshes, period changes and pop-ups never show it again.
+- Tests of the other features switch it off with localStorage `bms-loader` = `off` (set in `playwright.config.ts`); `src/tests/loading.spec.ts` runs with it on.

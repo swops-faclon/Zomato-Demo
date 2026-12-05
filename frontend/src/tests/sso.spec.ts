@@ -356,9 +356,10 @@ test("signed in, the same layout shows live IOsense data", async ({ page, contex
       if (current !== null && previous !== null) {
         await expect(page.getByTestId(`kpi-${name}`)).toHaveAttribute(
           "data-change",
-          kwh(current) === kwh(previous) ? "same" : current > previous ? "up" : "down",
+          // The card's own rule: the difference as shown (two decimals) decides, so a rounding-sized gap is "same".
+          Math.round((current - previous) * 100) / 100 === 0 ? "same" : current > previous ? "up" : "down",
         );
-        if (kwh(current) !== kwh(previous)) {
+        if (Math.round((current - previous) * 100) / 100 !== 0) {
           await expect(page.getByTestId(`${name}-change`)).toContainText(
             `${kwh(Math.abs(current - previous))} (${(Math.abs((current - previous) / previous) * 100).toFixed(2)} %)`,
           );

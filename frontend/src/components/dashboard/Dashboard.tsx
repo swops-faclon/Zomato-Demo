@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_PRESET, presetPeriod, type Period } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData } from "@/services/dashboard/types";
+import { markAppReady } from "@/components/loading/ready";
 import { DashboardHeader } from "./DashboardHeader";
 import { EnergyCard } from "./EnergyCard";
 import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "./EnergyDetail";
@@ -62,6 +63,8 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
   const [openUnit, setOpenUnit] = useState<string | null>(null);
   const closeUnit = useCallback(() => setOpenUnit(null), []);
   const unit = openUnit ? data.vrv.find((u) => u.label === openUnit) : undefined;
+  // The dashboard is on screen with its first values: the loading screen may go. Marked once only.
+  useEffect(() => markAppReady(), []);
   // The range the values on screen were read for; a change of range reloads at once.
   const shown = useRef(initialData.period);
   const { preset } = selection;
@@ -146,7 +149,7 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
           <KpiCards comparison={visible.comparison} period={data.period} state={!live ? "signedOut" : loading ? "loading" : "ready"} />
           <FloorPlan callouts={data.callouts} onZoneClick={setOpenZone} />
           <div className="flex shrink-0 flex-col gap-3 lg:h-[12.375rem] lg:flex-row">
-            <YogaCard locations={data.yoga} />
+            <YogaCard locations={data.yoga} live={live} />
             <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:flex-[742]">
               <StatusCard title="AHU / CSU Status" items={data.ahuCsu} testId="ahu-card" />
               <StatusCard title="UPS Status" items={data.ups} testId="ups-card" />

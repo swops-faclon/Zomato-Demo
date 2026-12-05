@@ -32,6 +32,7 @@ import {
   VRV_UNITS,
   YOGA_LOCATIONS,
   YOGA_ON_ABOVE,
+  YOGA_REALTIME_MS,
   ZONE_IDS,
 } from "./config";
 import { purifierStatus, yogaCounts } from "./yoga";
@@ -370,16 +371,29 @@ export async function getDashboardData(
   // A location with mapped purifiers is counted from their latest readings; one without
   // shows its fixed placeholder counts (dummy data). Signed out, both stay empty.
   const yoga = YOGA_LOCATIONS.map((location) => {
-    if (!token) return { label: location.label, total: null, on: null, off: null, missing: 0, purifiers: [] };
+    const empty = { label: location.label, devID: location.devID, total: null, on: null, off: null, missing: 0, purifiers: [], lastReading: null, stale: false };
+    if (!token) return empty;
     if (location.purifiers) {
-      const purifiers = location.purifiers.map((p) => {
-        const reading = read(location.devID, p.sensor);
-        return { name: p.name, sensor: p.sensor, value: reading.value, unit: reading.unit, status: purifierStatus(reading.value, YOGA_ON_ABOVE) };
+      const readings = location.purifiers.map((p) => ({ ...p, reading: read(location.devID, p.sensor) }));
+      // Real time only: a reading older than the limit says nothing about now, so it is dropped (N/A).
+      const purifiers = readings.map(({ name, sensor, reading }) => {
+        const live = reading.time !== null && now - Date.parse(reading.time) <= YOGA_REALTIME_MS;
+        const value = live ? reading.value : null;
+        return { name, sensor, value, unit: reading.unit, status: purifierStatus(value, YOGA_ON_ABOVE) };
       });
-      // Counted from the very readings listed, so the list and the counts cannot disagree.
-      return { label: location.label, ...yogaCounts(purifiers.map((p) => p.value), YOGA_ON_ABOVE), purifiers };
+      // The newest of the readings: when even that one is old, the device has stopped reporting.
+      const times = readings.map((r) => r.reading.time).filter((t): t is string => t !== null);
+      const lastReading = times.length ? times.reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b)) : null;
+      return {
+        ...empty,
+        // Counted from the very readings listed, so the list and the counts cannot disagree.
+        ...yogaCounts(purifiers.map((p) => p.value), YOGA_ON_ABOVE),
+        purifiers,
+        lastReading,
+        stale: lastReading !== null && now - Date.parse(lastReading) > YOGA_REALTIME_MS,
+      };
     }
-    return { label: location.label, total: null, on: null, off: null, ...location.placeholder, missing: 0, purifiers: [] };
+    return { ...empty, ...location.placeholder };
   });
 
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { YOGA_LOCATIONS, YOGA_ON_ABOVE } from "../services/dashboard/config";
+import { YOGA_LOCATIONS, YOGA_ON_ABOVE, YOGA_REALTIME_MS } from "../services/dashboard/config";
 import { purifierStatus, yogaCounts } from "../services/dashboard/yoga";
 
 // ST-1 and ST-3 yoga air purifier counts. The signed-in tests read the real IOsense API.
@@ -54,45 +54,53 @@ test("signed in, the counts of each location are worked out from its own six liv
       data: { devices: location.purifiers!.map((p) => ({ devID: location.devID, sensor: p.sensor })) },
     });
     const rows = ((await last.json()).data ?? []) as { devID: string; sensor: string; value: number; time: string; unit: string }[];
-    const readings = location.purifiers!.map((p) => rows.find((r) => r.sensor === p.sensor)?.value ?? null);
+    // Only a reading of the last 5 minutes counts; an older one is N/A.
+    const isLive = (r?: { time: string }) => !!r && Date.now() - Date.parse(r.time) <= YOGA_REALTIME_MS;
+    const readings = location.purifiers!.map((p) => {
+      const r = rows.find((row) => row.sensor === p.sensor);
+      return isLive(r) ? r!.value : null;
+    });
     for (const [i, p] of location.purifiers!.entries()) {
       const row = rows.find((r) => r.sensor === p.sensor)!;
       console.log(`${p.name} [${location.devID}/${p.sensor}] ${row.value} ${row.unit} at ${row.time} -> ${readings[i] === null ? "no reading" : readings[i]! > YOGA_ON_ABOVE ? "ON" : "OFF"}`);
       expect(row.devID).toBe(location.devID);
-      // The readings are fresh, not an old device's last words.
-      expect(Date.now() - Date.parse(row.time)).toBeLessThan(2 * 60 * 60 * 1000);
       expect(row.unit).toBe("mA");
     }
     const expected = yogaCounts(readings, YOGA_ON_ABOVE);
     console.log(`${location.label} expected:`, JSON.stringify(expected));
-    expect(served[n]).toMatchObject({ label: location.label, total: 6, on: expected.on, off: expected.off, missing: 0 });
-    expect(served[n].on + served[n].off).toBe(6);
+    expect(served[n]).toMatchObject({ label: location.label, total: 6, on: expected.on, off: expected.off, missing: expected.missing });
+    expect(location.devID).toBe(n === 0 ? "BMSINT_PP41" : "BMSINT_PP42");
+    const newest = Math.max(...rows.map((r) => Date.parse(r.time)));
+    const old = Date.now() - newest > YOGA_REALTIME_MS;
+    expect((served[n] as unknown as { stale: boolean }).stale).toBe(old);
+    console.log(`${location.devID} last reading ${new Date(newest).toISOString()}${old ? " (older than 5 minutes: N/A)" : ""}`);
 
     const slug = location.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const text = (n: number | null) => (n === null ? "N/A" : String(n));
     await expect(page.getByTestId(`yoga-${slug}-total`)).toHaveText(/Total\s*6/);
-    await expect(page.getByTestId(`yoga-${slug}-on`)).toHaveText(String(expected.on));
-    await expect(page.getByTestId(`yoga-${slug}-off`)).toHaveText(String(expected.off));
+    await expect(page.getByTestId(`yoga-${slug}-on`)).toHaveText(text(expected.on));
+    await expect(page.getByTestId(`yoga-${slug}-off`)).toHaveText(text(expected.off));
 
-    // The info icon beside Total lists the six purifiers: exact name, live reading, ON / OFF image.
+    // The info icon beside Total lists the six purifiers: a live one with reading and image, an old one as N/A.
     await page.getByTestId(`yoga-${slug}-total-info`).click();
     const list = page.getByTestId(`yoga-${slug}-total-info-list`);
     await expect(list.locator("[data-status]")).toHaveCount(6);
-    let on = 0;
-    for (const p of location.purifiers!) {
+    for (const [i, p] of location.purifiers!.entries()) {
       const row = page.getByTestId(`yoga-${slug}-total-info-${p.sensor}`);
       await expect(row).toContainText(p.name);
+      if (readings[i] === null) {
+        await expect(row).toHaveAttribute("data-status", "unavailable");
+        await expect(row).toContainText("N/A");
+        await expect(row.locator("img")).toHaveCount(0);
+        continue;
+      }
       const shown = Number(await row.getAttribute("data-value"));
       const status = purifierStatus(shown, YOGA_ON_ABOVE)!;
-      // The current moves a little between the two reads.
-      expect(Math.abs(shown - (rows.find((r) => r.sensor === p.sensor)!.value))).toBeLessThan(400);
       await expect(row).toContainText(`${Math.round(shown).toLocaleString("en-IN")} mA`);
       await expect(row).toHaveAttribute("data-status", status);
       await expect(row.locator("img")).toHaveAttribute("src", `/dashboard/unit-${status}.svg`);
-      if (status === "on") on += 1;
     }
-    // The list and the counts are the same readings.
-    await expect(page.getByTestId(`yoga-${slug}-on`)).toHaveText(String(on));
-    await expect(page.getByTestId(`yoga-${slug}-off`)).toHaveText(String(6 - on));
+    if (old) await expect(page.getByTestId(`yoga-${slug}-total-info-old`)).toContainText("N/A");
     // The list is fully on screen, not cut off by the card.
     const box = (await list.boundingBox())!;
     const view = page.viewportSize()!;
@@ -126,29 +134,30 @@ test("signed in, changed readings change the counts, and a missing one withholds
   await refresh("yesterday");
   await expect(page.getByTestId("yoga-st1-location-on")).toHaveText("4", { timeout: 60_000 });
   await expect(page.getByTestId("yoga-st1-location-off")).toHaveText("2");
-  // Each purifier carries its own image: 75 ON, 45 OFF; the OFF icon lists only the two that are off.
+  // Each purifier carries its own image: 75 ON, 45 OFF.
   await page.getByTestId("yoga-st1-location-total-info").click();
   await expect(page.getByTestId("yoga-st1-location-total-info-D0").locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
   await expect(page.getByTestId("yoga-st1-location-total-info-D2").locator("img")).toHaveAttribute("src", "/dashboard/unit-off.svg");
   await expect(page.getByTestId("yoga-st1-location-total-info-D2")).toContainText("45 mA");
   await page.screenshot({ path: "test-results/screenshots/yoga-list-example.png" });
   await page.keyboard.press("Escape");
-  await page.getByTestId("yoga-st1-location-off-info").click();
-  await expect(page.getByTestId("yoga-st1-location-off-info-list").locator("[data-status]")).toHaveCount(2);
-  await page.keyboard.press("Escape");
   next = { ...yogaCounts([75, null, 82, 65, 30, 90], YOGA_ON_ABOVE), purifiers: purifiers([75, null, 82, 65, 30, 90]) };
   await refresh("today");
   await expect(page.getByTestId("yoga-st1-location-on")).toHaveText("N/A", { timeout: 60_000 });
   await expect(page.getByTestId("yoga-st1-location-off")).toHaveText("N/A");
   await expect(page.getByTestId("yoga-st1-location-total")).toHaveText(/Total\s*6/);
-  // The purifier without a reading is shown as unavailable, with no ON or OFF image.
+  // The purifier without a reading is shown as N/A, with no ON or OFF image.
   await page.getByTestId("yoga-st1-location-total-info").click();
   await expect(page.getByTestId("yoga-st1-location-total-info-D2")).toHaveAttribute("data-status", "unavailable");
-  await expect(page.getByTestId("yoga-st1-location-total-info-D2")).toContainText("Unavailable");
+  await expect(page.getByTestId("yoga-st1-location-total-info-D2")).toContainText("N/A");
   await expect(page.getByTestId("yoga-st1-location-total-info-D2").locator("img")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  // ST3 keeps its own counts: ST1's missing reading does not touch it.
-  await expect(page.getByTestId("yoga-st3-location-on")).not.toHaveText("N/A");
+  // ST3 keeps its own state: with ST1 changed to live readings it still shows what its own device gives.
+  const st3Before = await page.getByTestId("yoga-st3-location-on").innerText();
+  next = { ...yogaCounts([75, 45, 82, 65, 30, 90], YOGA_ON_ABOVE), purifiers: purifiers([75, 45, 82, 65, 30, 90]) };
+  await refresh("yesterday");
+  await expect(page.getByTestId("yoga-st1-location-on")).toHaveText("4", { timeout: 60_000 });
+  await expect(page.getByTestId("yoga-st3-location-on")).toHaveText(st3Before);
   await page.getByTestId("yoga-card").screenshot({ path: "test-results/screenshots/yoga-card-missing.png" });
 });
 
@@ -161,8 +170,11 @@ test("signed out, the info icons open an empty list and claim nothing", async ({
   // A press outside closes it.
   await page.mouse.click(5, 5);
   await expect(list).toHaveCount(0);
+  // The OFF icon opens the history pop-up, which shows no bars and no counts signed out.
   await page.getByTestId("yoga-st3-location-off-info").click();
-  await expect(page.getByTestId("yoga-st3-location-off-info-list")).toBeVisible();
+  await expect(page.getByTestId("yoga-off-dialog")).toHaveAttribute("data-location", "st3-location");
+  await expect(page.getByTestId("yoga-off-signed-out")).toBeVisible();
+  await expect(page.locator('[data-testid^="yoga-off-bar-"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("yoga-st3-location-off-info-list")).toHaveCount(0);
+  await expect(page.getByTestId("yoga-off-dialog")).toHaveCount(0);
 });

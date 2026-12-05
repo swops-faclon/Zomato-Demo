@@ -35,3 +35,55 @@ export function yogaCounts(readings: (number | null | undefined)[], onAbove: num
   const on = statuses.filter((status) => status === "on").length;
   return { total: readings.length, on, off: readings.length - on, missing: 0 };
 }
+
+/** What is known of a purifier just before a period starts. */
+export type PurifierState = PurifierStatus | "unknown";
+
+/**
+ * Counts the separate OFF events in readings given in time order. An event
+ * starts when a reading is at or below the limit and the reading before it was
+ * not; further readings at or below the limit belong to the same event; a
+ * reading above the limit ends it. `before` is the state just ahead of the
+ * first reading: "off" means an event was already running, so its readings
+ * are not counted as a new one. Unusable values are skipped: a gap is taken
+ * for neither ON nor OFF, and the state carries over it.
+ */
+export function countOffEvents(
+  values: Iterable<number | null | undefined>,
+  onAbove: number,
+  before: PurifierState = "unknown",
+): { events: number; readings: number; last: PurifierState } {
+  let state = before;
+  let events = 0;
+  let readings = 0;
+  for (const value of values) {
+    const status = purifierStatus(value, onAbove);
+    if (status === null) continue;
+    readings += 1;
+    if (status === "off" && state !== "off") events += 1;
+    state = status;
+  }
+  return { events, readings, last: state };
+}
+
+/** One purifier's bar in the OFF history pop-up. */
+export interface YogaOffBar {
+  name: string;
+  sensor: string;
+  /** Separate OFF events in the period; null when the period holds no reading. */
+  offEvents: number | null;
+  /** Usable readings the count was worked out from. */
+  readings: number;
+}
+
+/** Answer of GET /api/yoga-off-history. */
+export interface YogaOffHistory {
+  label: string;
+  devID: string;
+  onAbove: number;
+  period: { startTime: number; endTime: number };
+  purifiers: YogaOffBar[];
+  generatedAt: string;
+}
+
+export const yogaSlug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-");

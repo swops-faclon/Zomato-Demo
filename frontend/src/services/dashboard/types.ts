@@ -61,8 +61,14 @@ export interface YogaLocation {
   off: number | null;
   /** Purifiers with no usable reading; above 0 the ON and OFF counts are withheld. */
   missing: number;
-  /** Each purifier: its latest reading and whether that makes it on or off (null: no usable reading). */
+  /** Each purifier: its latest reading and whether that makes it on or off (null: no reading in the last 5 minutes). */
   purifiers: YogaPurifier[];
+  /** The device the purifiers are read from. */
+  devID: string;
+  /** ISO time of the newest reading among the purifiers; null when there is none. */
+  lastReading: string | null;
+  /** True when that newest reading is older than the real-time limit (5 minutes). */
+  stale: boolean;
 }
 
 export interface YogaPurifier {
