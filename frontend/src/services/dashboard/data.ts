@@ -45,6 +45,7 @@ import type {
   CalloutId,
   DashboardData,
   Reading,
+  RunStatusItem,
   StatusItem,
 } from "./types";
 
@@ -75,7 +76,7 @@ function latestValuePairs(): DeviceSensorPair[] {
   YOGA_LOCATIONS.forEach((y) => add(y.devID, ...(y.purifiers ?? []).map((p) => p.sensor)));
   VRV_UNITS.forEach((u) => add(u.devID, u.room, u.setPoint, u.error, u.power));
   add(CSU.devID, CSU.on, CSU.off, CSU.trip, CSU.st1Auto, CSU.st1Manual, CSU.st3Auto, CSU.st3Manual);
-  RUN_STATUS_UNITS.forEach((u) => add(u.devID, u.sensor, ...(u.card ? Object.values(u.card) : [])));
+  RUN_STATUS_UNITS.forEach((u) => add(u.devID, u.sensor, ...Object.values(u.card ?? {}), ...Object.values(u.parameters ?? {})));
   UPS_UNITS.forEach((u) => add(u.devID, ...UPS_LOAD_SENSORS));
   return pairs;
 }
@@ -423,15 +424,20 @@ export async function getDashboardData(
   // Run status of AHU ST-1, AHU ST-3 and the CSU: each from its own sensor, 1 ON and 0 OFF.
   const runStatus = RUN_STATUS_UNITS.map((u) => {
     const reading = read(u.devID, u.sensor);
-    const { card: sensors, ...unit } = u;
-    const item = { ...unit, value: reading.value, status: runState(reading.value), time: reading.time };
-    if (!sensors) return item;
-    const returnAirC = read(u.devID, sensors.returnAir).value;
-    const supplyAirC = read(u.devID, sensors.supplyAir).value;
-    return {
-      ...item,
-      card: { mode: controlMode(read(u.devID, sensors.mode).value), returnAirC, supplyAirC, deltaT: deltaT(returnAirC, supplyAirC), sensors },
-    };
+    const { card: sensors, parameters: mapped, ...unit } = u;
+    const item: RunStatusItem = { ...unit, value: reading.value, status: runState(reading.value), time: reading.time };
+    if (sensors) {
+      const returnAirC = read(u.devID, sensors.returnAir).value;
+      const supplyAirC = read(u.devID, sensors.supplyAir).value;
+      item.card = { mode: controlMode(read(u.devID, sensors.mode).value), returnAirC, supplyAirC, deltaT: deltaT(returnAirC, supplyAirC), sensors };
+    }
+    if (mapped) {
+      // Each parameter from its own sensor; what the reading means is decided where it is shown.
+      item.parameters = Object.fromEntries(
+        Object.entries(mapped).map(([key, sensor]) => [key, { sensor, value: read(u.devID, sensor).value }]),
+      ) as NonNullable<RunStatusItem["parameters"]>;
+    }
+    return item;
   });
 
   // UPS: reporting or not, and the average output load of the three phases

@@ -1,3 +1,4 @@
+import type { AhuParameter } from "./ahu";
 // Shapes shared by the server (which builds them from IOsense) and the browser.
 
 export interface Reading {
@@ -106,7 +107,8 @@ export interface RunStatusItem {
     /** Return air minus supply air; null unless both are read. */
     deltaT: number | null;
     sensors: { mode: string; returnAir: string; supplyAir: string };
-  };
+  };  /** The latest readings of the pop-up's parameter list, each with its sensor; absent while not mapped. */
+  parameters?: Record<AhuParameter, { sensor: string; value: number | null }>;
 }
 
 export interface DashboardData {

@@ -355,3 +355,23 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - AHU 2 (ST-03) and CSU pop-ups: unchanged, their card rows are not mapped.
 - Status badge: the existing images are kept (grey OFF, green ON). The request text also said "1 = Red indicator"; not applied, pending the owner's word.
 - Checked signed in on 2026-12-05: OFF, AUTO, 22.95 °C, 21.71 °C, ΔT 1.24 °C.
+
+### AHU 1 pop-up: parameter list (added 2026-12-05)
+- Mapping given by the user, device `ZMGBMS_AC1` (sensor names in IOsense match):
+
+| Row | Sensor | Shown as |
+|---|---|---|
+| Indoor CO2 Level | `D50` | ppm |
+| Chilled Water Valve Feedback | `D51` | % |
+| Fresh Air Damper Feedback | `D52` | % |
+| Return Air Temp Setpoint | `D53` | °C |
+| CO2 Setpoint | `D54` | ppm |
+| Filter Status-1 | `D57` | 0 = Clean, 1 = Dirty |
+| Filter Status-2 | `D58` | 0 = Clean, 1 = Dirty |
+| Fresh Air Damper Status-1 | `D59` | 0 = Close, 1 = Open |
+| Fresh Air Damper Status-2 | `D60` | 0 = Close, 1 = Open |
+
+- The two damper rows were named "Fire Damper Open Status-1/2" in the reference picture; for AHU 1 they now carry the user's (and IOsense's) name "Fresh Air Damper Status-1/2". The AHU 2 and CSU pop-ups keep the picture's names and are still not mapped.
+- Rules in `services/dashboard/ahu.ts`; a reading that is missing or not 0 / 1 shows "--". Read with the dashboard's existing latest-value call (nine pairs added); served in `runStatus[0].parameters` of `/api/dashboard`; refreshed every 60 seconds.
+- Still not mapped: the two lines of the "Supply And Return Air Temperature" chart.
+- Checked signed in on 2026-12-05: 385 ppm, 2.1 %, 0.3 %, 20 °C, 500 ppm, Clean, Clean, Close, Close.

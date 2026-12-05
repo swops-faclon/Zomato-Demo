@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { RUN_STATUS_UNITS } from "../services/dashboard/config";
-import { controlMode, deltaT } from "../services/dashboard/ahu";
+import { controlMode, damperState, deltaT, filterState } from "../services/dashboard/ahu";
 import { runSlug, runState } from "../services/dashboard/runStatus";
 
 // ON / OFF of AHU ST-1, AHU ST-3 and the CSU. The signed-in tests read the real IOsense API.
@@ -12,7 +12,13 @@ test("1 is ON, 0 is OFF, anything else is neither; each equipment has its own se
   expect(runState(0)).toBe("off");
   expect([null, undefined, Number.NaN, 2, -1, 0.5, 20737].map((v) => runState(v))).toEqual([null, null, null, null, null, null, null]);
   expect(RUN_STATUS_UNITS).toEqual([
-    { label: "AHU ST-1", devID: "ZMGBMS_AC1", sensor: "D39", card: { mode: "D56", returnAir: "D48", supplyAir: "D49" } },
+    {
+      label: "AHU ST-1",
+      devID: "ZMGBMS_AC1",
+      sensor: "D39",
+      card: { mode: "D56", returnAir: "D48", supplyAir: "D49" },
+      parameters: { co2: "D50", chilledWater: "D51", freshAirDamper: "D52", returnSetpoint: "D53", co2Setpoint: "D54", filter1: "D57", filter2: "D58", damper1: "D59", damper2: "D60" },
+    },
     { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
     { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
   ]);
@@ -28,7 +34,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   // Straight from IOsense: the three sensors.
   const last = await page.request.post("/api/iosense/getLastDataPoints", {
-    data: { devices: [...RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })), ...["D56", "D48", "D49"].map((sensor) => ({ devID: "ZMGBMS_AC1", sensor }))] },
+    data: { devices: [...RUN_STATUS_UNITS.map(({ devID, sensor }) => ({ devID, sensor })), ...["D56", "D48", "D49", "D50", "D51", "D52", "D53", "D54", "D57", "D58", "D59", "D60"].map((sensor) => ({ devID: "ZMGBMS_AC1", sensor }))] },
   });
   const rows = ((await last.json()).data ?? []) as { devID: string; sensor: string; value: number | null; time: string }[];
   const direct = (sensor: string) => rows.find((r) => r.devID === "ZMGBMS_AC1" && r.sensor === sensor)?.value ?? null;
@@ -86,12 +92,35 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     } else {
       await expect(page.getByTestId("ahu-mode")).toContainText(/Auto|Manual|Off|On|Trip|Unavailable/);
     }
-    // Every other parameter of the layout is there, with no value: nothing is mapped and nothing is made up.
-    for (const name of ["Return Air Temp", "Supply Air Temp", "ΔT", "Filter Status-1", "Filter Status-2", "Open Status-1", "Open Status-2", "Level", "Chilled Water Valve Feedback", "Fresh Air Damper Feedback", "Return Air Temp Setpoint", "Setpoint"]) {
-      await expect(dialog.getByText(name, { exact: false }).first()).toBeVisible();
+    if (i === 0) {
+      // AHU 1's list: every row from its own sensor of ZMGBMS_AC1.
+      await expect(page.getByTestId("ahu-parameters")).toHaveAttribute("data-mapped", "true");
+      for (const [key, sensor, rule] of [["filter1", "D57", filterState], ["filter2", "D58", filterState], ["damper1", "D59", damperState], ["damper2", "D60", damperState]] as const) {
+        const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
+        await expect(cell).toHaveAttribute("title", `ZMGBMS_AC1 / ${sensor}`);
+        const meaning = rule(direct(sensor));
+        console.log(`AHU 1 ${key} ${sensor}=${direct(sensor)} -> ${meaning ?? "--"}`);
+        await expect(cell).toHaveAttribute("data-state", meaning ?? "");
+        await expect(cell).toHaveText(meaning ? meaning[0] + meaning.slice(1).toLowerCase() : "--");
+      }
+      for (const [key, sensor, unit, slack] of [["co2", "D50", "ppm", 150], ["chilledWater", "D51", "%", 30], ["freshAirDamper", "D52", "%", 30], ["returnSetpoint", "D53", "°C", 0.01], ["co2Setpoint", "D54", "ppm", 0.01]] as const) {
+        const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
+        await expect(cell).toHaveAttribute("title", `ZMGBMS_AC1 / ${sensor}`);
+        const shown = Number(await cell.getAttribute("data-value"));
+        console.log(`AHU 1 ${key} ${sensor}=${direct(sensor)} ${unit}, shown "${await cell.innerText()}"`);
+        // A measured value moves a little between the two reads; a set point does not.
+        expect(Math.abs(shown - direct(sensor)!)).toBeLessThanOrEqual(slack);
+        await expect(cell).toHaveText(new RegExp(`^[\\d,.]+ ${unit}$`));
+      }
+      await expect(dialog.getByText("—", { exact: true })).toHaveCount(0);
+    } else {
+      // The other two pop-ups: the layout is there, with no value; nothing is mapped and nothing is made up.
+      for (const name of ["Return Air Temp", "Supply Air Temp", "ΔT", "Filter Status-1", "Filter Status-2", "Open Status-1", "Open Status-2", "Level", "Chilled Water Valve Feedback", "Fresh Air Damper Feedback", "Return Air Temp Setpoint", "Setpoint"]) {
+        await expect(dialog.getByText(name, { exact: false }).first()).toBeVisible();
+      }
+      await expect(dialog.getByText("—", { exact: true })).toHaveCount(12);
+      expect(await page.getByTestId("ahu-parameters").evaluate((el) => /\d\s*(°C|ppm|%)/.test((el as HTMLElement).innerText))).toBe(false);
     }
-    await expect(dialog.getByText("—", { exact: true })).toHaveCount(i === 0 ? 9 : 12);
-    expect(await page.getByTestId("ahu-parameters").evaluate((el) => /\d\s*(°C|ppm|%)/.test((el as HTMLElement).innerText))).toBe(false);
     await expect(page.getByTestId("ahu-trend")).toContainText("Supply And Return Air Temperature");
     await expect(page.getByTestId("ahu-trend")).toContainText("No readings in this period");
     // Its own time picker, on Today; the dashboard's picker is not touched.
@@ -150,6 +179,9 @@ test("AHU 1's card: 1 is AUTO and 0 is MANUAL; Delta T is return minus supply, a
   expect(deltaT(22.92, 22.17)).toBeCloseTo(0.75, 10);
   expect(deltaT(20, 23.5)).toBeCloseTo(-3.5, 10);
   expect([deltaT(null, 22), deltaT(22, undefined), deltaT(Number.NaN, 22), deltaT(null, null)]).toEqual([null, null, null, null]);
+  // The list: filter 0 clean / 1 dirty, damper 0 close / 1 open; anything else is neither.
+  expect([0, 1, 2, null, Number.NaN].map((v) => filterState(v))).toEqual(["CLEAN", "DIRTY", null, null, null]);
+  expect([0, 1, 2, null, Number.NaN].map((v) => damperState(v))).toEqual(["CLOSE", "OPEN", null, null, null]);
 });
 
 test("signed in, AHU 1's card follows changed readings, and a missing one shows --", async ({ page, baseURL }) => {
@@ -157,12 +189,14 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   // The real answer of the dashboard API with only AHU 1's card readings replaced, to see each state drawn.
   let next: { mode: number | null; returnAirC: number | null; supplyAirC: number | null } | null = null;
+  let parameters: Record<string, number | null> = {};
   await page.route("**/api/dashboard?*", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
     if (next) {
       const card = json.data.runStatus[0].card;
       Object.assign(card, { mode: controlMode(next.mode), returnAirC: next.returnAirC, supplyAirC: next.supplyAirC, deltaT: deltaT(next.returnAirC, next.supplyAirC) });
+      for (const [key, value] of Object.entries(parameters)) json.data.runStatus[0].parameters[key].value = value;
     }
     await route.fulfill({ response, json });
   });
@@ -181,6 +215,8 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
   await expect(page.getByTestId("ahu-supply")).toContainText("18.25 °C");
   await expect(page.getByTestId("ahu-delta")).toContainText("6.25 °C");
   await page.getByTestId("ahu-close").click();
+  // The list rows too: a dirty filter, an open damper, a missing CO2 reading.
+  parameters = { filter1: 1, damper2: 1, co2: null, chilledWater: 45.26 };
   next = { mode: 5, returnAirC: 24.5, supplyAirC: null };
   await refresh("today");
   await page.getByTestId("run-status-ahu-st-1-open").click();
@@ -188,6 +224,11 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
   await expect(page.getByTestId("ahu-mode")).toContainText("--");
   await expect(page.getByTestId("ahu-return")).toContainText("24.50 °C");
   await expect(page.getByTestId("ahu-delta")).toContainText("--");
+  await expect(page.getByTestId("ahu-filter1")).toContainText("Dirty");
+  await expect(page.getByTestId("ahu-damper2")).toContainText("Open");
+  await expect(page.getByTestId("ahu-co2")).toContainText("--");
+  await expect(page.getByTestId("ahu-chilledWater")).toContainText("45.3 %");
+  await page.getByTestId("ahu-dialog").screenshot({ path: "test-results/screenshots/ahu-popup-states.png" });
   await page.getByTestId("ahu-close").click();
   // The other two pop-ups have no card sensors and stay as they were.
   await page.getByTestId("run-status-ahu-st-3-open").click();

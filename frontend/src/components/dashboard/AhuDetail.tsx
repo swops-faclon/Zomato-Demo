@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { damperState, filterState, type AhuParameter } from "@/services/dashboard/ahu";
 import { presetPeriod } from "@/services/dashboard/period";
 import { periodicityFor } from "@/services/dashboard/zone";
 import type { RunStatusItem, StatusItem } from "@/services/dashboard/types";
@@ -15,6 +16,19 @@ const NOT_MAPPED = "—";
 const NO_READING = "--";
 /** "22.90 °C", or "--" without a reading. */
 const temperature = (value: number | null): string => (value === null || !Number.isFinite(value) ? NO_READING : `${formatNumber(value, 2)} °C`);
+
+/** A whole number or one decimal, as the reading needs: "20", "2.1". */
+const upToOne = (value: number) => value.toLocaleString("en-IN", { maximumFractionDigits: 1 });
+/** A state shown as a small coloured label, as in the reference picture. */
+function StateBadge({ text, color }: { text: string; color: string }) {
+  return (
+    <span className="rounded-[3px] px-1.5 py-[3px] text-[12px] font-semibold leading-none text-white" style={{ background: color }}>
+      {text}
+    </span>
+  );
+}
+const STATE_COLOR: Record<string, string> = { Clean: "#3BA7D9", Dirty: "#C2410C", Close: "#B42318", Open: "#0A8A26" };
+const titleCase = (text: string) => text[0] + text.slice(1).toLowerCase();
 
 /** One row of a list: a parameter and, at the right, its value. */
 function Row({ name, children, testId }: { name: ReactNode; children: ReactNode; testId?: string }) {
@@ -119,6 +133,29 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
 
   const status = live ? (run?.status ?? null) : null;
   const card = run?.card;
+  const parameters = run?.parameters;
+  /** A row whose reading is a number with a unit. */
+  const number = (key: AhuParameter, name: ReactNode, text: (value: number) => string) => {
+    const reading = parameters![key];
+    const usable = live && reading.value !== null && Number.isFinite(reading.value);
+    return (
+      <Row name={name} testId={`ahu-${key}`}>
+        <span data-value={reading.value ?? ""} title={`${run?.devID} / ${reading.sensor}`}>{usable ? text(reading.value!) : NO_READING}</span>
+      </Row>
+    );
+  };
+  /** A row whose reading is one of two states. */
+  const state = (key: AhuParameter, name: ReactNode, rule: (value: number | null) => string | null) => {
+    const reading = parameters![key];
+    const meaning = live ? rule(reading.value) : null;
+    return (
+      <Row name={name} testId={`ahu-${key}`}>
+        <span data-value={reading.value ?? ""} data-state={meaning ?? ""} title={`${run?.devID} / ${reading.sensor}`}>
+          {meaning ? <StateBadge text={titleCase(meaning)} color={STATE_COLOR[titleCase(meaning)]} /> : NO_READING}
+        </span>
+      </Row>
+    );
+  };
   return (
     <div
       data-testid="ahu-overlay"
@@ -211,22 +248,45 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
             )}
           </section>
 
-          <section data-testid="ahu-parameters" className="rounded bg-white">
-            <div className="grid grid-cols-2">
-              <Unmapped name="Filter Status-1" />
-              <Unmapped name="Filter Status-2" />
-            </div>
-            <div className="grid grid-cols-2 border-t border-[#EFEFEF]">
-              <Unmapped name={<>Fire Damper<br />Open Status-1</>} />
-              <Unmapped name={<>Fire Damper<br />Open Status-2</>} />
-            </div>
-            <div className="border-t border-[#EFEFEF]">
-              <Unmapped name={<>Indoor CO<sub>2</sub> Level</>} />
-              <Unmapped name="Chilled Water Valve Feedback" />
-              <Unmapped name="Fresh Air Damper Feedback" />
-              <Unmapped name="Return Air Temp Setpoint" />
-              <Unmapped name={<>CO<sub>2</sub> Setpoint</>} />
-            </div>
+          <section data-testid="ahu-parameters" data-mapped={parameters ? "true" : "false"} className="rounded bg-white">
+            {parameters ? (
+              <>
+                {/* Each row reads its own sensor; a reading that is missing or not valid shows "--". */}
+                <div className="grid grid-cols-2">
+                  {state("filter1", "Filter Status-1", filterState)}
+                  {state("filter2", "Filter Status-2", filterState)}
+                </div>
+                <div className="grid grid-cols-2 border-t border-[#EFEFEF]">
+                  {state("damper1", <>Fresh Air Damper<br />Status-1</>, damperState)}
+                  {state("damper2", <>Fresh Air Damper<br />Status-2</>, damperState)}
+                </div>
+                <div className="border-t border-[#EFEFEF]">
+                  {number("co2", <>Indoor CO<sub>2</sub> Level</>, (v) => `${formatNumber(v, 0)} ppm`)}
+                  {number("chilledWater", "Chilled Water Valve Feedback", (v) => `${upToOne(v)} %`)}
+                  {number("freshAirDamper", "Fresh Air Damper Feedback", (v) => `${upToOne(v)} %`)}
+                  {number("returnSetpoint", "Return Air Temp Setpoint", (v) => `${upToOne(v)} °C`)}
+                  {number("co2Setpoint", <>CO<sub>2</sub> Setpoint</>, (v) => `${formatNumber(v, 0)} ppm`)}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2">
+                  <Unmapped name="Filter Status-1" />
+                  <Unmapped name="Filter Status-2" />
+                </div>
+                <div className="grid grid-cols-2 border-t border-[#EFEFEF]">
+                  <Unmapped name={<>Fire Damper<br />Open Status-1</>} />
+                  <Unmapped name={<>Fire Damper<br />Open Status-2</>} />
+                </div>
+                <div className="border-t border-[#EFEFEF]">
+                  <Unmapped name={<>Indoor CO<sub>2</sub> Level</>} />
+                  <Unmapped name="Chilled Water Valve Feedback" />
+                  <Unmapped name="Fresh Air Damper Feedback" />
+                  <Unmapped name="Return Air Temp Setpoint" />
+                  <Unmapped name={<>CO<sub>2</sub> Setpoint</>} />
+                </div>
+              </>
+            )}
           </section>
 
           <section className="flex min-h-[200px] items-center justify-center rounded bg-white p-6">

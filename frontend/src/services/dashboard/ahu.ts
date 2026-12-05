@@ -13,3 +13,29 @@ export function deltaT(returnAir: number | null | undefined, supplyAir: number |
   if (!Number.isFinite(returnAir) || !Number.isFinite(supplyAir)) return null;
   return returnAir - supplyAir;
 }
+
+export type FilterState = "CLEAN" | "DIRTY";
+/** 0 is CLEAN, 1 is DIRTY. Anything else is neither. */
+export function filterState(value: number | null | undefined): FilterState | null {
+  return value === 0 ? "CLEAN" : value === 1 ? "DIRTY" : null;
+}
+
+export type DamperState = "CLOSE" | "OPEN";
+/** 0 is CLOSE, 1 is OPEN. Anything else is neither. */
+export function damperState(value: number | null | undefined): DamperState | null {
+  return value === 0 ? "CLOSE" : value === 1 ? "OPEN" : null;
+}
+
+/** The sensors of the parameter list of an AHU pop-up, by what they measure. */
+export interface AhuParameterSensors {
+  co2: string;
+  chilledWater: string;
+  freshAirDamper: string;
+  returnSetpoint: string;
+  co2Setpoint: string;
+  filter1: string;
+  filter2: string;
+  damper1: string;
+  damper2: string;
+}
+export type AhuParameter = keyof AhuParameterSensors;

@@ -1,4 +1,5 @@
 import type { CalloutId } from "./types";
+import type { AhuParameterSensors } from "./ahu";
 
 /**
  * Which IOsense device and sensor feeds each box of the dashboard.
@@ -173,6 +174,8 @@ export interface RunStatusUnit {
   sensor: string;
   /** The sensors of the unit's pop-up card, on the same device; absent while they are not mapped. */
   card?: { mode: string; returnAir: string; supplyAir: string };
+  /** The sensors of the pop-up's parameter list, on the same device; absent while they are not mapped. */
+  parameters?: AhuParameterSensors;
 }
 
 /**
@@ -183,7 +186,24 @@ export interface RunStatusUnit {
 export const RUN_STATUS_UNITS: RunStatusUnit[] = [
   // AHU 1's card (given by the owner, 2026-12-05): control mode D56 (0 manual, 1 auto),
   // return air D48, supply air D49; Delta T is return minus supply.
-  { label: "AHU ST-1", devID: "ZMGBMS_AC1", sensor: "D39", card: { mode: "D56", returnAir: "D48", supplyAir: "D49" } },
+  {
+    label: "AHU ST-1",
+    devID: "ZMGBMS_AC1",
+    sensor: "D39",
+    card: { mode: "D56", returnAir: "D48", supplyAir: "D49" },
+    // The parameter list (given by the owner, 2026-12-05): filter 0 clean / 1 dirty, damper 0 close / 1 open.
+    parameters: {
+      co2: "D50",
+      chilledWater: "D51",
+      freshAirDamper: "D52",
+      returnSetpoint: "D53",
+      co2Setpoint: "D54",
+      filter1: "D57",
+      filter2: "D58",
+      damper1: "D59",
+      damper2: "D60",
+    },
+  },
   { label: "AHU ST-3", devID: "ZMGBMS_AC1", sensor: "D55" },
   { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
 ];
