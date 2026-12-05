@@ -722,3 +722,10 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - Asked for by the user. No new IOsense API call, functionID or datapoint mapping; no sign-in rule changed.
 - `frontend/src/components/test3d/journey/DeskScreens.tsx` (Ground Floor reception of the journey only; Floor 1 and the room's furniture are unchanged): a desktop monitor and a tablet in a holder stand on the counter beside Jenny, both turned to the person at the desk. Dark at first; they power on when Jenny asks for the details and stay on. The monitor shows the reception status ("Awaiting sign-in" / "Access verified" / "Invalid details", for a visitor "Awaiting details" / "Registration complete" / "Details not accepted"); the tablet shows the form of the chosen role as labels and empty boxes. Nothing the user types, and no password, is drawn in the 3D scene: the fields are in the dialog beside it.
 - Camera fix (`Walker.tsx`): in the steps "Jenny speaks between two steps", "visitor form" and "confirmation" the camera turned to the lift on the right. In every step at the desk it now stays where it stands, on Jenny. Typing, opening a dialog or a message moves nothing; the user can still look around by dragging.
+
+### 3D test page: energy card shows EB + DG for the day (2026-12-05)
+
+- Asked for by the user. The two rows of the "Overall Energy Monitoring" card on `/test` that showed "Today's EB (Grid)" and "Today's DG (Generator)" now show the two added together: "Today's EB + DG" (00:00 to now), "Yesterday" (the whole previous day) and the difference in kWh and percent.
+- No new API call or mapping: the four values are the existing `energy.today.ebKwh` and `energy.today.dgKwh` readings (`current` and `previous`) of `/api/dashboard`. A missing reading gives "--", not a partial sum.
+- To know: the cluster behind "Today's EB" is listed above with members D30 + D66, and the DG cluster with D66. If that is so, generator energy is counted twice in the sum on a day the generator runs.
+- The card's main value, its comparison line, the time picker, the refresh and the main dashboard are unchanged.
