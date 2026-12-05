@@ -9,6 +9,7 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { Sky } from "./CampusLife";
 import { OfficePeople } from "./OfficePeople";
 import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { RoofSign } from "./RoofSign";
 import { GroundLobby } from "./journey/GroundLobby";
 import { inLobby, type Journey } from "./journey/useJourney";
 import { Walker } from "./journey/Walker";
@@ -628,6 +629,8 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           {/* Whole building: the grounds round it. */}
           <Sky show={floor === null} />
           <Campus y={floorY(1) - 0.54} show={floor === null} />
+          {/* Whole building: the name board on the roof. */}
+          {floor === null ? <RoofSign /> : null}
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
           {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}

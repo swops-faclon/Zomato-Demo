@@ -730,3 +730,9 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - To know: the cluster behind "Today's EB" is listed above with members D30 + D66, and the DG cluster with D66. If that is so, generator energy is counted twice in the sum on a day the generator runs.
 - The card's main value, its comparison line, the time picker, the refresh and the main dashboard are unchanged.
 - Later the same day, on the user's request: the rows "Today's EB (Grid)" and "Today's DG (Generator)" are shown again, above the two comparison rows. The card is two rows taller.
+
+### Logo removed; name board on the roof of the 3D building (2026-12-05)
+
+- Asked for by the user. No API call, mapping or data changed.
+- The "eternal" logo is removed from every page: main dashboard header, 3D page header, UPS pages, AHU pop-up and sign-in page. The image file stays in `frontend/public/dashboard/`, unused.
+- `frontend/src/components/test3d/RoofSign.tsx`: a name board "Building Management System" with a small building mark, on posts at the front edge of the roof. Shown in the building overview only; it is gone when a floor is open. Decoration only: no data, no click, and the building, camera and floor tags are as before.
