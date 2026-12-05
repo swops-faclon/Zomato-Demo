@@ -729,3 +729,4 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - No new API call or mapping: the four values are the existing `energy.today.ebKwh` and `energy.today.dgKwh` readings (`current` and `previous`) of `/api/dashboard`. A missing reading gives "--", not a partial sum.
 - To know: the cluster behind "Today's EB" is listed above with members D30 + D66, and the DG cluster with D66. If that is so, generator energy is counted twice in the sum on a day the generator runs.
 - The card's main value, its comparison line, the time picker, the refresh and the main dashboard are unchanged.
+- Later the same day, on the user's request: the rows "Today's EB (Grid)" and "Today's DG (Generator)" are shown again, above the two comparison rows. The card is two rows taller.

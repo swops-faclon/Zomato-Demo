@@ -629,6 +629,8 @@ export function TestDashboard({
           <div className="t3-card-value">{loading ? "--" : fmt(energyShown, "", 2)} <small>kWh</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.currentKwh, c.previousKwh, c.previousLabel)}</div>
           <div className="t3-card-rows">
+            <span>Today&apos;s EB (Grid)</span><b data-testid="t3-day-eb">{fmt(data.energy.today.ebKwh.current, "kWh")}</b>
+            <span>Today&apos;s DG (Generator)</span><b data-testid="t3-day-dg">{fmt(data.energy.today.dgKwh.current, "kWh")}</b>
             <span>Today&apos;s EB + DG</span><b data-testid="t3-day-today">{fmt(dayNow, "kWh")}</b>
             <span data-testid="t3-day-yesterday">Yesterday: {fmt(dayBefore, "kWh")}</span><b data-testid="t3-day-change" title={dayChange ? `${fmt(dayChange.difference, "kWh")} ${dayChange.direction === "up" ? "more" : dayChange.direction === "down" ? "less" : "difference"} than the whole of yesterday` : undefined}>{dayText}</b>
           </div>
