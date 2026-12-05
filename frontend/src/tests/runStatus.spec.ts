@@ -133,6 +133,10 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
     // The fan turns and the air moves only while the unit runs.
     await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", String(expected === "on"));
     await expect(page.getByTestId("ahu-airflow")).toHaveCount(expected === "on" ? 1 : 0);
+    // The card: red frame, pale red heading and a red turning fan while it runs; grey and still otherwise.
+    await expect(page.getByTestId("ahu-unit-card")).toHaveAttribute("data-running", String(expected === "on"));
+    await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", expected === "on" ? "rgb(255, 128, 128)" : "rgb(140, 140, 140)");
+    await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", expected === "on" ? "rgb(239, 68, 68)" : "rgb(154, 161, 171)");
     if (c) {
       // Today's supply and return air temperature of the unit, hour by hour.
       await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
@@ -193,13 +197,24 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
   await page.getByTestId("run-status-ahu-st-3-open").click();
   await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", "false");
   await expect(page.locator(".ahu-fan-run")).toHaveCount(0);
+  // Stopped: grey frame, grey heading, grey fan that does not turn.
+  await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", "rgb(140, 140, 140)");
+  await expect(page.getByTestId("ahu-title").locator("xpath=../..")).toHaveCSS("background-color", "rgb(240, 240, 240)");
+  await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", "rgb(154, 161, 171)");
+  expect(await page.getByTestId("ahu-fan-mark").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-off.svg");
   await page.getByTestId("ahu-close").click();
   await page.getByTestId("run-status-ahu-st-1-open").click();
   await expect(page.getByTestId("ahu-status").locator("img")).toHaveAttribute("src", "/dashboard/unit-on.svg");
+  // Running: red frame (#FF8080), pale red heading (#FFF1F1), red fan that turns, ON badge.
+  await expect(page.getByTestId("ahu-unit-card")).toHaveCSS("border-top-color", "rgb(255, 128, 128)");
+  await expect(page.getByTestId("ahu-title").locator("xpath=../..")).toHaveCSS("background-color", "rgb(255, 241, 241)");
+  await expect(page.getByTestId("ahu-fan-mark")).toHaveCSS("color", "rgb(239, 68, 68)");
+  expect(await page.getByTestId("ahu-fan-mark").evaluate((el) => getComputedStyle(el).animationName)).toBe("bms-spin");
   // Running: the fan turns and the air moves through the unit.
   await expect(page.getByTestId("ahu-diagram")).toHaveAttribute("data-running", "true");
   await expect(page.getByTestId("ahu-airflow").locator("path")).toHaveCount(9);
-  expect(await page.locator(".ahu-fan-run").evaluate((el) => getComputedStyle(el).animationName)).toBe("bms-spin");
+  expect(await page.getByTestId("ahu-diagram").locator(".ahu-fan-run").evaluate((el) => getComputedStyle(el).animationName)).toBe("bms-spin");
   expect(await page.getByTestId("ahu-airflow").locator("path").first().evaluate((el) => getComputedStyle(el).animationName)).toBe("ahu-air");
   await page.getByTestId("ahu-dialog").screenshot({ path: "test-results/screenshots/ahu-popup-running.png" });
   await page.getByTestId("ahu-close").click();

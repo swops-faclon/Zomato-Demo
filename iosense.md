@@ -445,3 +445,8 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - The Control Mode of this pop-up now comes from `D56`, not from the CSU panel sensors `D7`/`D8` of `BMSINT_PP40`.
 - The only code change is the AHU ST-3 entry of `RUN_STATUS_UNITS` in `src/services/dashboard/config.ts`.
 - Checked 2026-12-05 on the live account: all 13 values on screen equal a direct `getLastDataPoints` read of `D48`–`D60`; 24 hourly chart points of yesterday equal a direct `getWidgetData` read.
+
+### AHU / CSU pop-up: card look while the unit runs (2026-12-05)
+- Asked for by the user, from a supplied design. No new sensor and no new request: the look follows the run status already read (`ZMGBMS_AC1` `D39` for ST-1, `D55` for ST-3, `BMSINT_PP40` `D9` for CSU).
+- Run status 1: the unit card of the pop-up gets a red frame (`#FF8080`) and a pale red heading (`#FFF1F1`), its fan icon turns red and rotates, Status shows ON, and the unit picture runs its fan and airflow. Run status 0 or no reading: grey frame and heading, grey still fan, OFF or Unavailable.
+- Code: `src/components/dashboard/AhuDetail.tsx`.

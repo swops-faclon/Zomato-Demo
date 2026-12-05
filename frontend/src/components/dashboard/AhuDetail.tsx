@@ -51,13 +51,22 @@ function Unmapped({ name }: { name: ReactNode }) {
 }
 
 /** The fan mark beside the title. */
-function FanMark() {
+function FanMark({ running }: { running: boolean }) {
+  // Running: red and turning. Stopped or unknown: grey and still.
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className="h-10 w-10 shrink-0 text-[#9AA1AB]" fill="currentColor">
+    <svg
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      data-testid="ahu-fan-mark"
+      data-running={running}
+      className={`h-10 w-10 shrink-0 ${running ? "ahu-fan-run text-[#EF4444]" : "text-[#9AA1AB]"}`}
+      style={{ transformOrigin: "50% 50%" }}
+      fill="currentColor"
+    >
       {[0, 90, 180, 270].map((a) => (
         <path key={a} transform={`rotate(${a} 16 16)`} d="M16 15c-1-4 0-8 3-11 4-1 7 2 7 5-1 4-5 6-10 6z" />
       ))}
-      <circle cx="16" cy="16" r="3" fill="#F0F0F0" stroke="currentColor" strokeWidth="2" />
+      <circle cx="16" cy="16" r="3" fill={running ? "#FFF1F1" : "#F0F0F0"} stroke="currentColor" strokeWidth="2" />
     </svg>
   );
 }
@@ -177,6 +186,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   useEffect(() => dialog.current?.focus(), []);
 
   const status = live ? (run?.status ?? null) : null;
+  const running = status === "on";
 
   // The chart: read for a unit whose supply and return air sensors are mapped, over the pop-up's own period.
   const unit = run?.card ? runSlug(run.label) : null;
@@ -278,13 +288,14 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
         </div>
 
         <div className="grid shrink-0 grid-cols-1 gap-3 lg:grid-cols-[24fr_24fr_49fr]">
-          <section className="overflow-hidden rounded border-2 border-[#8C8C8C] bg-white">
-            <div className="flex items-center justify-between gap-3 bg-[#F0F0F0] px-3.5 py-4">
+          {/* A running unit: red frame and pale red heading, as in the supplied design. */}
+          <section data-testid="ahu-unit-card" data-running={running} className={`overflow-hidden rounded border-2 bg-white ${running ? "border-[#FF8080]" : "border-[#8C8C8C]"}`}>
+            <div className={`flex items-center justify-between gap-3 px-3.5 py-4 ${running ? "bg-[#FFF1F1]" : "bg-[#F0F0F0]"}`}>
               <div className="min-w-0">
                 <h2 data-testid="ahu-title" className="truncate text-[22px] leading-tight">{title}</h2>
                 <p data-testid="ahu-place" className="mt-1.5 truncate text-[15px]">{place}</p>
               </div>
-              <FanMark />
+              <FanMark running={running} />
             </div>
             <Row name="Status" testId="ahu-status">
               {status ? (
@@ -371,7 +382,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
           </section>
 
           <section className="flex min-h-[200px] items-center justify-center rounded bg-white p-6">
-            <UnitDiagram running={status === "on"} />
+            <UnitDiagram running={running} />
           </section>
         </div>
 
