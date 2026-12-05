@@ -7,7 +7,7 @@ import { AhuDetail } from "./AhuDetail";
 import { Panel } from "./Panel";
 
 /** The ON or OFF image; a reading that is neither 1 nor 0 gets a grey "N/A" of the same size. */
-function Badge({ status }: { status: RunStatusItem["status"] }) {
+export function RunStatusBadge({ status }: { status: RunStatusItem["status"] }) {
   if (!status) {
     return (
       <span className="flex h-[1.15em] shrink-0 items-center rounded-[3px] bg-[#9AA1AB] px-[0.3em] text-[0.7em] font-bold leading-none text-white" title="Unavailable">
@@ -43,7 +43,7 @@ function Unit({ item, run, live, onOpen }: { item: StatusItem; run: RunStatusIte
       data-status={run?.status ?? "unavailable"}
       className="flex min-h-[2.1875rem] min-w-0 flex-1 items-center gap-2 rounded bg-[#F3F4F5] px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)]"
     >
-      {live ? <Badge status={run?.status ?? null} /> : null}
+      {live ? <RunStatusBadge status={run?.status ?? null} /> : null}
       <span className="truncate text-[#646465]">{item.label}</span>
       <button
         type="button"

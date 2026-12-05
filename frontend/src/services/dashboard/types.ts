@@ -95,7 +95,7 @@ export interface RunStatusItem {
   sensor: string;
   /** The reading as IOsense gave it; null when there is none. */
   value: number | null;
-  /** ON for 1, OFF for 0, null for anything else. */
+  /** ON for 1, OFF for 0, null for anything else (a UPS: ON for 1 or more, else OFF). */
   status: "on" | "off" | null;
   /** ISO time of the reading; null when there is none. */
   time: string | null;
@@ -158,5 +158,6 @@ export interface DashboardData {
   ahuCsu: StatusItem[];
   /** ON / OFF of AHU ST-1, AHU ST-3 and the CSU, each from its own run-status sensor. */
   runStatus: RunStatusItem[];
-  ups: StatusItem[];
+  /** ON / OFF of each UPS from its Network Strength reading (1 or more is ON); status is null when signed out. */
+  ups: RunStatusItem[];
 }

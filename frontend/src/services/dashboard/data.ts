@@ -27,8 +27,7 @@ import {
   PEAK_DEMAND_CLUSTER,
   DG_CONSUMPTION_CLUSTER,
   TOTAL_CONSUMPTION_CLUSTER,
-  STALE_AFTER_MS,
-  UPS_LOAD_SENSORS,
+  UPS_STATUS_SENSOR,
   UPS_UNITS,
   VRV_UNITS,
   RUN_STATUS_UNITS,
@@ -38,7 +37,7 @@ import {
   ZONE_IDS,
 } from "./config";
 import { controlMode, deltaT } from "./ahu";
-import { runState } from "./runStatus";
+import { runState, upsState } from "./runStatus";
 import { csuMode, tripState } from "./csu";
 import { purifierStatus, yogaCounts } from "./yoga";
 import { comparisonPeriod, DEFAULT_PRESET, periodProblem, presetPeriod, type Period } from "./period";
@@ -81,7 +80,7 @@ function latestValuePairs(): DeviceSensorPair[] {
   RUN_STATUS_UNITS.forEach((u) => add(u.devID, u.sensor, ...Object.values(u.card ?? {}), ...Object.values(u.parameters ?? {})));
   add(CSU_MONITOR.devID, CSU_MONITOR.trip, CSU_MONITOR.auto, CSU_MONITOR.manual);
   add(CSU_MONITOR.btu.devID, CSU_MONITOR.btu.flow, CSU_MONITOR.btu.temp1, CSU_MONITOR.btu.temp2);
-  UPS_UNITS.forEach((u) => add(u.devID, ...UPS_LOAD_SENSORS));
+  UPS_UNITS.forEach((u) => add(u.devID, UPS_STATUS_SENSOR));
   return pairs;
 }
 
@@ -325,8 +324,6 @@ export async function getDashboardData(
     const value = typeof point.value === "number" && Number.isFinite(point.value) ? point.value : null;
     return { value, unit: point.unit ?? "", time };
   };
-  const isFresh = (reading: Reading) =>
-    reading.time !== null && now - Date.parse(reading.time) <= STALE_AFTER_MS;
   const table = tableResult.status === "fulfilled" ? tableResult.value : new Map<string, number>();
   const tableAnswered = token !== null && tableResult.status === "fulfilled";
   const used = (devID: string, sensor: string): number | null => consumption.get(`${devID}/${sensor}`) ?? null;
@@ -465,17 +462,10 @@ export async function getDashboardData(
     return item;
   });
 
-  // UPS: reporting or not, and the average output load of the three phases
-  const ups: StatusItem[] = UPS_UNITS.map((u) => {
-    const phases = UPS_LOAD_SENSORS.map((sensor) => read(u.devID, sensor));
-    const load = mean(phases.map((p) => p.value));
-    if (!token) return { label: u.label, state: null, tone: "neutral" };
-    if (!phases.some(isFresh)) return { label: u.label, state: "Offline", tone: "bad" };
-    return {
-      label: u.label,
-      state: load === null ? "Online" : `${Math.round(load)}% load`,
-      tone: "good",
-    };
+  // UPS: ON or OFF from each unit's own Network Strength reading
+  const ups: RunStatusItem[] = UPS_UNITS.map((u) => {
+    const reading = read(u.devID, UPS_STATUS_SENSOR);
+    return { label: u.label, devID: u.devID, sensor: UPS_STATUS_SENSOR, value: reading.value, status: token ? upsState(reading.value) : null, time: reading.time };
   });
 
   return {

@@ -63,7 +63,7 @@ The device mapping lives in `frontend/src/services/dashboard/config.ts`.
 | VRV Meeting Room-13 | `ZMGBMS_AE6` | room `D20`, error `D19` |
 | Yoga ST1 / ST3 Location | none (was `BMSINT_PP41` / `BMSINT_PP42`, `D22`, `D21`, `D20`) | values removed 2026-12-04 at the user's request; the card and its rows stay, empty, and the sensors are no longer requested |
 | AHU(ST1), AHU(ST3), Cafeteria Csu | `BMSINT_PP40` | `D5`/`D6` ST1 auto/manual, `D7`/`D8` ST3 auto/manual, `D2`/`D3`/`D4` on/off/trip |
-| UPS-1 … UPS-4 | `ZMGBMS_Z1` … `ZMGBMS_Z4` | `D56`–`D58` output load per phase (%) |
+| UPS-1 … UPS-4 | `ZMGBMS_Z1` … `ZMGBMS_Z4` | `RSSI` (Network Strength): ON / OFF of the card |
 
 Mapping notes (checked against live values on 2026-12-04):
 
@@ -506,3 +506,18 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 
 - Checked 2026-12-05 on the live account: every value on screen equals a direct read; the CO2 trend of AHU 1 equals a direct `getWidgetData` read.
 - Code: `src/components/dashboard/AhuUnitView.tsx`, `CsuUnitView.tsx`, `AhuParts.tsx`, `AhuDetail.tsx`; `src/services/dashboard/ahuTrend.ts`; `src/app/api/ahu-trend/route.ts`.
+
+### UPS Status cards: ON / OFF (added 2026-12-05)
+
+| Card | Device | Sensor |
+|---|---|---|
+| UPS-1 (60KVA) | `ZMGBMS_Z1` | `RSSI` (Network Strength) |
+| UPS-2 (20KVA) | `ZMGBMS_Z2` | `RSSI` (Network Strength) |
+| UPS-3 (20KVA) | `ZMGBMS_Z3` | `RSSI` (Network Strength) |
+| UPS-4 (30KVA) | `ZMGBMS_Z4` | `RSSI` (Network Strength) |
+
+- Function: `getLastDataPoints`, in the dashboard's one request for all latest values.
+- Rule (user's): a reading of 1 or more is ON; anything else, or no reading, is OFF (`upsState` in `services/dashboard/runStatus.ts`). The age of the reading is not checked.
+- The card no longer shows the output load (`D56`–`D58`); those sensors are no longer requested.
+- Read only: no pop-up, no arrow, no write.
+- Component `components/dashboard/UpsCard.tsx`; test `tests/ups.spec.ts`.

@@ -250,20 +250,21 @@ export const RUN_STATUS_UNITS: RunStatusUnit[] = [
   { label: "CSU", devID: "BMSINT_PP40", sensor: "D9" },
 ];
 
-/** UPS units. D56–D58 = output load of the three phases (%). */
+/**
+ * UPS units. Each card shows ON or OFF from the unit's own "Network Strength"
+ * sensor (RSSI): a reading of 1 or more is ON, anything else is OFF.
+ */
 export const UPS_UNITS = [
   { label: "UPS-1 (60KVA)", devID: "ZMGBMS_Z1" },
   { label: "UPS-2 (20KVA)", devID: "ZMGBMS_Z2" },
   { label: "UPS-3 (20KVA)", devID: "ZMGBMS_Z3" },
   { label: "UPS-4 (30KVA)", devID: "ZMGBMS_Z4" },
 ];
-export const UPS_LOAD_SENSORS = ["D56", "D57", "D58"];
+export const UPS_STATUS_SENSOR = "RSSI";
 
 export const SITE_TIMEZONE = "Asia/Kolkata";
 /** Offset of the site from UTC, used to find today's midnight. */
 export const SITE_UTC_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-/** A reading older than this is treated as "not reporting". */
-export const STALE_AFTER_MS = 30 * 60 * 1000;
 
 /**
  * Cluster behind the Total Consumption comparison card: every 5th-floor energy

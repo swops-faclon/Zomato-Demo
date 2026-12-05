@@ -11,7 +11,7 @@ import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "./EnergyDeta
 import { FloorPlan } from "./FloorPlan";
 import { HvacCard } from "./HvacCard";
 import { KpiCards } from "./KpiCards";
-import { StatusCard } from "./StatusCard";
+import { UpsCard } from "./UpsCard";
 import { TimePicker, type TimeSelection } from "./TimePicker";
 import { UnitDetail } from "./UnitDetail";
 import { VrvCard } from "./VrvCard";
@@ -153,7 +153,7 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
             <YogaCard locations={data.yoga} live={live} />
             <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:flex-[742]">
               <AhuCsuCard items={data.ahuCsu} runStatus={data.runStatus} live={live} />
-              <StatusCard title="UPS Status" items={data.ups} testId="ups-card" />
+              <UpsCard units={data.ups} live={live} />
             </div>
           </div>
         </div>
