@@ -44,11 +44,17 @@ export type AhuParameter = keyof AhuParameterSensors;
 export interface AhuTrend {
   unit: string;
   devID: string;
-  /** An AHU: supply and return air. The CSU: BTU temperature 1 (supply) and BTU temperature 2 (return). */
-  sensors: { supply: string; return: string };
+  /** temperature, co2 or valve for an AHU; temperature or flow for the CSU. */
+  metric: string;
+  /**
+   * The sensor of each line, by the key of its values. temperature: supply and
+   * return (the CSU: BTU temperature 1 and 2); co2: co2; valve: chilledWater
+   * and freshAirDamper; flow: flow.
+   */
+  sensors: Record<string, string>;
   period: { startTime: number; endTime: number };
   periodicity: "hour" | "day" | "month";
-  /** One point per hour, day or month: the mean of each temperature in it (null without readings). */
+  /** One point per hour, day or month: the mean of each line in it (null without readings). */
   points: { time: number; values: Record<string, number | null> }[];
   generatedAt: string;
 }

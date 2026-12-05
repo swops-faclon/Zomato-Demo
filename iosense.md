@@ -486,3 +486,23 @@ Every tile of the VRV card opens its unit's pop-up (same component as Server Roo
 - New for the CSU: a chart of BTU Temperature 1 and 2 over the pop-up's own period (default Today). `GET /api/ahu-trend?unit=csu&start=&end=` → `getWidgetData` mean of `BMSINT_PP29` `D4` and `D5` per hour, day or month; in the answer `sensors.supply` is `D4` and `sensors.return` is `D5`. Still read only.
 - Heading of all three pop-ups: while the unit runs, the red frame and pale red ground go around the fan mark, name, place and ON mark only; the rest of the line (mode, time, picker, logo) stays white.
 - Code: `src/components/dashboard/CsuUnitView.tsx`, `AhuUnitView.tsx` (`UnitHeader`), `AhuDetail.tsx`, `src/services/dashboard/ahuTrend.ts`.
+
+### AHU 1, AHU 2 and CSU pop-ups: control-room layout, chart tabs (2026-12-05)
+- Asked for by the user after a second layout proposal. **No sensor mapping or status rule changed**; the same readings are arranged differently. The CSU card stays read only.
+- Layout of all three pop-ups: heading (name, place, run status, control mode, updated time, time picker); a side column of small panels; at its right the process view (unit picture with a value tag joined to each part) over the chart.
+  - AHU side column: Setpoint tracking (Return Air Temp and Indoor CO2, each with its set point, the difference and a bar marked at the set point), Air temperatures (Supply, Return, ΔT), Component status (Filter 1 / 2, Fresh Air Damper 1 / 2).
+  - CSU side column: BTU meter (Flow Rate, BTU Temperature 1 / 2, ΔT), Equipment status (read-only ON / OFF switch, Trip Indication, Control Mode).
+- Colours: green only for good, amber for a warning, grey for a neutral state. Filter clean = good, dirty = warning. A damper open or closed is neutral (grey; it was red before). **Default limits, chosen with the layout and not given by the owner** (`AHU_LIMITS` in `config.ts`): return air within 1 °C of its set point is good, further away is a warning; indoor CO2 at or under its set point is good, over it is a warning.
+- Chart tabs, new reads on sensors already mapped. Route: `GET /api/ahu-trend?unit=<slug>&metric=<metric>&start=&end=` → `getWidgetData` (`type: "combinedBarLineChartV2"`, operator `mean`, per hour / day / month). `metric` defaults to `temperature`; one a unit does not have gets 400.
+
+| Unit | Tab (`metric`) | Device | Sensors |
+|---|---|---|---|
+| AHU ST-1 | Temperature (`temperature`) | `ZMGBMS_AC1` | `D33` supply, `D32` return; set point `D37` as a dashed line with a ±1 °C band |
+| AHU ST-1 | CO₂ (`co2`) | `ZMGBMS_AC1` | `D34`; set point `D38` as a dashed line |
+| AHU ST-1 | Valve & Damper (`valve`) | `ZMGBMS_AC1` | `D35` chilled water valve feedback, `D36` fresh air damper feedback |
+| AHU ST-3 | Temperature / CO₂ / Valve & Damper | `ZMGBMS_AC1` | `D49`, `D48` (set point `D53`) / `D50` (set point `D54`) / `D51`, `D52` |
+| CSU | Temperature (`temperature`) | `BMSINT_PP29` | `D4` BTU temperature 1, `D5` BTU temperature 2 |
+| CSU | Flow (`flow`) | `BMSINT_PP29` | `D1` |
+
+- Checked 2026-12-05 on the live account: every value on screen equals a direct read; the CO2 trend of AHU 1 equals a direct `getWidgetData` read.
+- Code: `src/components/dashboard/AhuUnitView.tsx`, `CsuUnitView.tsx`, `AhuParts.tsx`, `AhuDetail.tsx`; `src/services/dashboard/ahuTrend.ts`; `src/app/api/ahu-trend/route.ts`.

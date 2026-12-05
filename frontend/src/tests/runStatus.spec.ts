@@ -98,7 +98,7 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       await expect(page.getByTestId("ahu-supply")).toContainText(text(shownSupply));
       await expect(page.getByTestId("ahu-delta")).toContainText(text(shownDelta));
       // The list: every row from its own sensor of the unit's device.
-      await expect(page.getByTestId("ahu-parameters")).toHaveAttribute("data-mapped", "true");
+      await expect(page.getByTestId("ahu-parameters").locator('[data-mapped="true"]')).toHaveCount(1);
       for (const [key, rule] of [["filter1", filterState], ["filter2", filterState], ["damper1", damperState], ["damper2", damperState]] as const) {
         const sensor = p[key];
         const cell = page.getByTestId(`ahu-${key}`).locator("[data-value]");
@@ -106,7 +106,10 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
         const meaning = rule(direct(sensor));
         console.log(`${name} ${key} ${sensor}=${direct(sensor)} -> ${meaning ?? "--"}`);
         await expect(cell).toHaveAttribute("data-state", meaning ?? "");
-        await expect(cell).toHaveText(meaning ? meaning[0] + meaning.slice(1).toLowerCase() : "--");
+        // Clean is good (green), dirty is a warning (amber); a damper open or closed is neither (grey).
+        const words: Record<string, [string, string]> = { CLEAN: ["Clean", "good"], DIRTY: ["Dirty", "warn"], CLOSE: ["Closed", "neutral"], OPEN: ["Open", "neutral"] };
+        await expect(cell).toHaveText(meaning ? words[meaning][0] : "--");
+        if (meaning) await expect(cell.locator("[data-tone]")).toHaveAttribute("data-tone", words[meaning][1]);
       }
       for (const [key, measure, slack] of [["co2", "ppm", 150], ["chilledWater", "%", 30], ["freshAirDamper", "%", 30], ["returnSetpoint", "°C", 0.01], ["co2Setpoint", "ppm", 0.01]] as const) {
         const sensor = p[key];
@@ -123,14 +126,27 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       await expect(page.getByTestId("ahu-updated")).toHaveText(/^Updated \d{2}:\d{2}$/);
       await expect(page.getByTestId("ahu-returnSetpoint")).toContainText("Setpoint");
       await expect(page.getByTestId("ahu-co2Setpoint")).toContainText("Setpoint");
-      for (const part of ["Fresh Air Damper", "Filters", "Chilled Water Coil", "Fan"]) await expect(page.getByTestId("ahu-parameters").getByText(part, { exact: true })).toBeVisible();
+      // The side column: set point tracking, air temperatures, component status; at its right the process view over the chart.
+      const side = (await page.getByTestId("ahu-tracking").boundingBox())!;
       const picture = (await page.getByTestId("ahu-diagram").boundingBox())!;
-      for (const key of ["damper1", "filter1", "chilledWater"]) {
-        const label = (await page.getByTestId(`ahu-${key}`).boundingBox())!;
-        expect(label.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-        expect(label.x).toBeGreaterThan(picture.x);
-        expect(label.x + label.width).toBeLessThan(picture.x + picture.width);
+      const chart = (await page.getByTestId("ahu-trend").boundingBox())!;
+      expect(side.x + side.width).toBeLessThanOrEqual(picture.x);
+      expect(picture.y + picture.height).toBeLessThanOrEqual(chart.y);
+      expect((await page.getByTestId("ahu-components").boundingBox())!.x).toBe(side.x);
+      // Each value tag sits over the picture, inside its width.
+      for (const key of ["freshAirDamper", "chilledWater"]) {
+        const tag = (await page.getByTestId(`ahu-${key}`).boundingBox())!;
+        expect(tag.y + tag.height).toBeLessThanOrEqual(picture.y);
+        expect(tag.x).toBeGreaterThan(picture.x);
+        expect(tag.x + tag.width).toBeLessThan(picture.x + picture.width);
       }
+      // The difference from the set point is coloured by the rule: return air within 1 °C is good; CO2 at or under its set point is good.
+      const shownSet = Number(await page.getByTestId("ahu-returnSetpoint").locator("[data-value]").getAttribute("data-value"));
+      const tones = page.getByTestId("ahu-tracking").locator("[data-tone]");
+      await expect(tones.nth(0)).toHaveAttribute("data-tone", Math.abs(shownReturn - shownSet) <= 1 ? "good" : "warn");
+      const shownCo2 = Number(await page.getByTestId("ahu-co2").locator("[data-value]").getAttribute("data-value"));
+      const shownCo2Set = Number(await page.getByTestId("ahu-co2Setpoint").locator("[data-value]").getAttribute("data-value"));
+      await expect(tones.nth(1)).toHaveAttribute("data-tone", shownCo2 <= shownCo2Set ? "good" : "warn");
     } else {
       // The CSU pop-up has the same layout from its own readings (see csu.spec.ts), and none of the AHU's rows.
       await expect(page.getByTestId("csu-toggle")).toHaveAttribute("data-state", expected ?? "unknown");
@@ -166,6 +182,17 @@ test("signed in, each box shows the ON or OFF image of its own live reading, and
       await expect(trend.getByText("Air Temperature (°C)", { exact: true })).toHaveCount(1);
       const setpoint = direct(p!.returnSetpoint);
       if (setpoint !== null) await expect(trend.getByTestId("chart-reference")).toHaveAttribute("data-value", String(setpoint));
+      // The other tabs chart the unit's own CO2, and its valve and damper feedback.
+      await page.getByTestId("ahu-tab-co2").click();
+      await expect(trend).toHaveAttribute("data-sensors", `${unit.devID}/${p!.co2}`, { timeout: 60_000 });
+      await expect(trend).toHaveAttribute("data-metric", "co2");
+      await expect(trend).toContainText("Indoor CO₂");
+      expect(Number(await trend.getAttribute("data-points"))).toBeGreaterThan(0);
+      await page.getByTestId("ahu-tab-valve").click();
+      await expect(trend).toHaveAttribute("data-sensors", `${unit.devID}/${p!.chilledWater},${unit.devID}/${p!.freshAirDamper}`, { timeout: 60_000 });
+      await expect(trend.getByText("Feedback (%)", { exact: true })).toHaveCount(1);
+      await page.getByTestId("ahu-tab-temperature").click();
+      await expect(trend).toHaveAttribute("data-sensors", `${unit.devID}/${c.supplyAir},${unit.devID}/${c.returnAir}`, { timeout: 60_000 });
     }
     // Its own time picker, on Today; the dashboard's picker is not touched.
     await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
@@ -404,6 +431,23 @@ test("signed in, the chart of AHU 1 is the hourly mean of supply (D33) and retur
   const csu = (await (await page.request.get(`/api/ahu-trend?unit=csu&start=${start}&end=${end}`)).json()).data;
   expect(csu).toMatchObject({ devID: "BMSINT_PP29", sensors: { supply: "D4", return: "D5" }, periodicity: "hour" });
   expect((await page.request.get(`/api/ahu-trend?unit=nope&start=${start}&end=${end}`)).status()).toBe(400);
+  // Other metrics: each from the unit's own sensors; one the unit does not have is refused.
+  const co2 = (await (await page.request.get(`/api/ahu-trend?unit=ahu-st-1&metric=co2&start=${start}&end=${end}`)).json()).data;
+  expect(co2).toMatchObject({ devID: "ZMGBMS_AC1", metric: "co2", sensors: { co2: "D34" } });
+  const directCo2 = await page.request.post("/api/iosense/getWidgetData", {
+    data: {
+      startTime: start, endTime: end, timezone: "Asia/Kolkata", timeBucket: ["year", "month", "day", "hour"], timeFrame: "hour",
+      type: "combinedBarLineChartV2", cycleTime: "00:00",
+      config: [{ type: "device", devID: "ZMGBMS_AC1", sensor: "D34", operator: "mean", key: "c" }],
+    },
+  });
+  const co2Hours = (await directCo2.json()).data.data.hour as Record<string, { sensor: string; data: number | string | null }[]>;
+  const firstKey = Object.keys(co2Hours).sort((a, b) => Number(a.split("-")[0]) - Number(b.split("-")[0]))[0];
+  expect(co2.points[0].values.co2).toBeCloseTo(Number(co2Hours[firstKey].find((x) => x.sensor === "D34")!.data), 6);
+  expect((await (await page.request.get(`/api/ahu-trend?unit=ahu-st-3&metric=valve&start=${start}&end=${end}`)).json()).data).toMatchObject({ sensors: { chilledWater: "D51", freshAirDamper: "D52" } });
+  expect((await (await page.request.get(`/api/ahu-trend?unit=csu&metric=flow&start=${start}&end=${end}`)).json()).data).toMatchObject({ devID: "BMSINT_PP29", sensors: { flow: "D1" } });
+  expect((await page.request.get(`/api/ahu-trend?unit=csu&metric=co2&start=${start}&end=${end}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/ahu-trend?unit=ahu-st-1&metric=flow&start=${start}&end=${end}`)).status()).toBe(400);
   expect((await page.request.get(`/api/ahu-trend?unit=ahu-st-1&start=${end}&end=${start}`)).status()).toBe(400);
 });
 

@@ -7,8 +7,10 @@ import { runSlug } from "@/services/dashboard/runStatus";
 import { periodicityFor } from "@/services/dashboard/zone";
 import type { RunStatusItem, StatusItem } from "@/services/dashboard/types";
 import { FanMark, NOT_MAPPED, Row, RunBadge, upToOne, usable } from "./AhuParts";
-import { CsuUnitHeader, CsuUnitView, isCsu } from "./CsuUnitView";
-import { AhuUnitHeader, AhuUnitView, isMapped } from "./AhuUnitView";
+import { AHU_LIMITS } from "@/services/dashboard/config";
+import { formatNumber } from "./format";
+import { CsuProcessView, CsuSidePanel, CsuUnitHeader, isCsu } from "./CsuUnitView";
+import { AhuProcessView, AhuSidePanel, AhuUnitHeader, isMapped } from "./AhuUnitView";
 import { TimePicker, type TimeSelection } from "./TimePicker";
 import { TrendChart, type ChartSeries } from "./TrendChart";
 
@@ -83,8 +85,8 @@ function sharedTicks(points: AhuTrend["points"], setpoint: number | null): numbe
   return [0, 1, 2, 3, 4].map((i) => low + i * step);
 }
 
-async function fetchTrend(unit: string, period: Period, signal: AbortSignal): Promise<AhuTrend> {
-  const res = await fetch(`/api/ahu-trend?${new URLSearchParams({ unit, start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
+async function fetchTrend(unit: string, metric: string, period: Period, signal: AbortSignal): Promise<AhuTrend> {
+  const res = await fetch(`/api/ahu-trend?${new URLSearchParams({ unit, metric, start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the temperature trend");
   return json.data as AhuTrend;
@@ -95,6 +97,40 @@ const REFRESH_MS = 60_000;
 const SERIES: ChartSeries[] = [
   { key: "supply", label: "Supply Air Temperature", unit: "°C", color: "#1D6FE0", marker: "circle" },
   { key: "return", label: "Return Air Temperature", unit: "°C", color: "#EF4444", marker: "circle" },
+];
+
+/** What the chart of a pop-up can show: the tabs over it. */
+interface Metric {
+  key: string;
+  tab: string;
+  title: string;
+  series: ChartSeries[];
+  /** Title of the one axis both lines share; absent for a single line. */
+  axis?: string;
+}
+const AHU_METRICS: Metric[] = [
+  { key: "temperature", tab: "Temperature", title: "Supply And Return Air Temperature", series: SERIES, axis: "Air Temperature (°C)" },
+  { key: "co2", tab: "CO₂", title: "Indoor CO₂", series: [{ key: "co2", label: "Indoor CO₂", unit: "ppm", color: "#7A5AF8", marker: "circle", floor: 0 }] },
+  {
+    key: "valve",
+    tab: "Valve & Damper",
+    title: "Chilled Water Valve And Fresh Air Damper Feedback",
+    series: [
+      { key: "chilledWater", label: "Chilled Water Valve Feedback", unit: "%", color: "#1D6FE0", marker: "circle" },
+      { key: "freshAirDamper", label: "Fresh Air Damper Feedback", unit: "%", color: "#F79009", marker: "circle" },
+    ],
+    axis: "Feedback (%)",
+  },
+];
+const csuMetrics = (flowUnit: string): Metric[] => [
+  {
+    key: "temperature",
+    tab: "Temperature",
+    title: "BTU Temperature 1 And 2",
+    series: SERIES.map((line, i) => ({ ...line, label: `BTU Temperature ${i + 1}` })),
+    axis: "Temperature (°C)",
+  },
+  { key: "flow", tab: "Flow", title: "Flow Rate", series: [{ key: "flow", label: "Flow Rate", unit: flowUnit, color: "#0E9384", marker: "circle", floor: 0 }] },
 ];
 
 interface AhuDetailProps {
@@ -145,7 +181,12 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   const unit = run && (run.card || run.csu) ? runSlug(run.label) : null;
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
-  const key = `${unit}/${preset}/${startTime}/${endTime}`;
+  const [picked, setPicked] = useState("temperature");
+  const mapped = isMapped(run) ? run : null;
+  const csu = isCsu(run) ? run : null;
+  const metrics = mapped ? AHU_METRICS : csu ? csuMetrics(csu.csu.btu.flow.unit) : [];
+  const metric = metrics.find((m) => m.key === picked) ?? metrics[0] ?? AHU_METRICS[0];
+  const key = `${unit}/${metric.key}/${preset}/${startTime}/${endTime}`;
   const [loaded, setLoaded] = useState<{ key: string; data: AhuTrend } | null>(null);
   const [trendError, setTrendError] = useState<{ key: string; message: string } | null>(null);
   useEffect(() => {
@@ -154,7 +195,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
     const load = () => {
       // A ready-made range follows the clock ("Today" ends now, not when it was picked).
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
-      fetchTrend(unit, period, controller.signal)
+      fetchTrend(unit, metric.key, period, controller.signal)
         .then((data) => {
           setLoaded({ key, data });
           setTrendError(null);
@@ -169,19 +210,23 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
       controller.abort();
       clearInterval(timer);
     };
-  }, [live, unit, preset, startTime, endTime, key]);
+  }, [live, unit, metric.key, preset, startTime, endTime, key]);
   // Data read for another period is not shown under this one's name.
   const trend = loaded?.key === key ? loaded.data : null;
   const trendFailed = trendError?.key === key ? trendError.message : "";
   const trendLoading = live && !!unit && !trend && !trendFailed;
-  const mapped = isMapped(run) ? run : null;
-  const csu = isCsu(run) ? run : null;
-  // The return air set point: a level across the chart, when it is read.
-  const setpointValue = mapped?.parameters.returnSetpoint.value;
-  const setpoint = live && usable(setpointValue) ? setpointValue : null;
-  const ticks = trend ? sharedTicks(trend.points, mapped ? setpoint : null) : undefined;
-  // The CSU's two lines are its BTU temperatures.
-  const series = SERIES.map((line, i) => ({ ...line, ...(csu ? { label: `BTU Temperature ${i + 1}` } : null), ticks }));
+  // A set point is a level across its chart, when it is read: return air on the temperature chart, CO2 on the CO2 chart.
+  const level = (value: number | null | undefined) => (live && usable(value) ? value : null);
+  const setpoint = !mapped ? null : metric.key === "temperature" ? level(mapped.parameters.returnSetpoint.value) : metric.key === "co2" ? level(mapped.parameters.co2Setpoint.value) : null;
+  // Lines that share one axis, and a line with a set point, get round steps that hold every value.
+  const ticks = trend && (metric.axis || setpoint !== null) ? sharedTicks(trend.points, setpoint) : undefined;
+  const series = metric.series.map((line) => ({ ...line, ticks }));
+  const reference =
+    setpoint === null
+      ? undefined
+      : metric.key === "temperature"
+        ? { value: setpoint, label: `Return setpoint ${upToOne(setpoint)} °C`, color: "#0A8A26", band: AHU_LIMITS.returnBandC }
+        : { value: setpoint, label: `Setpoint ${formatNumber(setpoint, 0)} ppm`, color: "#0A8A26" };
   const controls = (
     <>
       <TimePicker selection={selection} loading={trendLoading} onChange={setSelection} idPrefix="ahu-time" panel="centered" />
@@ -201,6 +246,55 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
         </button>
       </div>
     </>
+  );
+  const trendSection = (
+    <section
+      data-testid="ahu-trend"
+      data-loading={trendLoading}
+      data-points={trend ? trend.points.length : ""}
+      data-period={trend ? `${trend.period.startTime}/${trend.period.endTime}` : ""}
+      data-metric={metric.key}
+      data-sensors={trend ? metric.series.map((line) => `${trend.devID}/${trend.sensors[line.key]}`).join(",") : ""}
+      className="shrink-0 rounded-[8px] border border-[#E3E7EC] bg-white p-3"
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-x-[12px] gap-y-[6px]">
+        <h3 className="text-[16px] font-semibold">{metric.title}</h3>
+        <span className="flex-1" />
+        {metrics.length > 1 ? (
+          <div role="tablist" aria-label="Chart" className="flex gap-[4px]">
+            {metrics.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                role="tab"
+                aria-selected={m.key === metric.key}
+                data-testid={`ahu-tab-${m.key}`}
+                onClick={() => setPicked(m.key)}
+                className={`cursor-pointer rounded-[6px] px-[12px] py-[5px] text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40 ${m.key === metric.key ? "bg-[#1F2933] font-semibold text-white" : "text-[#475467] hover:bg-[#F3F4F6]"}`}
+              >
+                {m.tab}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {trendFailed ? (
+        <p role="status" data-testid="ahu-trend-error" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{trendFailed}</p>
+      ) : null}
+      {/* Without mapped sensors the chart has no points and says so. */}
+      <TrendChart
+        points={trend ? trend.points : []}
+        series={series}
+        periodicity={trend ? trend.periodicity : periodicityFor(selection.period)}
+        loading={trendLoading}
+        showPoints
+        showLabels={false}
+        showLegend
+        gradient={false}
+        sharedAxis={metric.axis}
+        reference={reference}
+      />
+    </section>
   );
   return (
     <div
@@ -223,15 +317,23 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
         data-status={status ?? "unavailable"}
         className="flex max-h-full w-full max-w-[1500px] flex-col gap-3 overflow-y-auto rounded-lg bg-[#EFEFEF] p-3 text-[#2B2B2B] shadow-[0_12px_40px_rgba(0,0,0,0.3)] outline-none"
       >
-        {mapped ? (
+        {mapped || csu ? (
           <>
-            <AhuUnitHeader title={title} place={place} run={mapped} live={live} status={status} controls={controls} />
-            <AhuUnitView run={mapped} live={live} status={status} />
-          </>
-        ) : csu ? (
-          <>
-            <CsuUnitHeader title={title} place={place} run={csu} live={live} status={status} controls={controls} />
-            <CsuUnitView run={csu} live={live} status={status} />
+            {mapped ? (
+              <AhuUnitHeader title={title} place={place} run={mapped} live={live} status={status} controls={controls} />
+            ) : (
+              <CsuUnitHeader title={title} place={place} run={csu!} live={live} status={status} controls={controls} />
+            )}
+            {/* Facts at the left; the process and its history at the right. */}
+            <div className="grid shrink-0 grid-cols-1 gap-[12px] lg:grid-cols-[300px_minmax(0,1fr)]">
+              <div className="flex min-w-0 flex-col gap-[12px]">
+                {mapped ? <AhuSidePanel run={mapped} live={live} /> : <CsuSidePanel run={csu!} live={live} status={status} />}
+              </div>
+              <div className="flex min-w-0 flex-col gap-[12px]">
+                {mapped ? <AhuProcessView run={mapped} live={live} status={status} /> : <CsuProcessView run={csu!} live={live} status={status} />}
+                {trendSection}
+              </div>
+            </div>
           </>
         ) : (
           <>
@@ -284,32 +386,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
           </>
         )}
 
-        <section
-          data-testid="ahu-trend"
-          data-loading={trendLoading}
-          data-points={trend ? trend.points.length : ""}
-          data-period={trend ? `${trend.period.startTime}/${trend.period.endTime}` : ""}
-          data-sensors={trend ? `${trend.devID}/${trend.sensors.supply},${trend.devID}/${trend.sensors.return}` : ""}
-          className="shrink-0 rounded bg-white p-3"
-        >
-          <h3 className="mb-2 text-[16px] font-semibold">{csu ? "BTU Temperature 1 And 2" : "Supply And Return Air Temperature"}</h3>
-          {trendFailed ? (
-            <p role="status" data-testid="ahu-trend-error" className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{trendFailed}</p>
-          ) : null}
-          {/* Without mapped sensors the chart has no points and says so. */}
-          <TrendChart
-            points={trend ? trend.points : []}
-            series={series}
-            periodicity={trend ? trend.periodicity : periodicityFor(selection.period)}
-            loading={trendLoading}
-            showPoints
-            showLabels={false}
-            showLegend
-            gradient={false}
-            sharedAxis={mapped ? "Air Temperature (°C)" : csu ? "Temperature (°C)" : undefined}
-            reference={mapped && setpoint !== null ? { value: setpoint, label: `Return setpoint ${upToOne(setpoint)} °C`, color: "#0A8A26" } : undefined}
-          />
-        </section>
+        {mapped || csu ? null : trendSection}
       </div>
     </div>
   );

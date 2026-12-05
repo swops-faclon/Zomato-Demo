@@ -182,6 +182,14 @@ export const CSU_MONITOR = {
   btu: { devID: "BMSINT_PP29", flow: "D1", temp1: "D4", temp2: "D5" },
 };
 
+/**
+ * How the AHU pop-ups judge a reading against its set point. Defaults chosen
+ * with the layout (2026-12-05), not given by the owner: return air within
+ * this many °C of its set point is good, further away is a warning; indoor
+ * CO2 at or under its set point is good, over it is a warning.
+ */
+export const AHU_LIMITS = { returnBandC: 1 };
+
 export interface RunStatusUnit {
   label: string;
   devID: string;

@@ -153,7 +153,7 @@ interface TrendChartProps {
   /** Both lines are the same quantity on the same scale: one axis at the left with this title, none at the right. Default: an axis per line. */
   sharedAxis?: string;
   /** A level drawn across the chart as a dashed line, on the first line's scale (a set point). Default none. */
-  reference?: { value: number; label: string; color: string };
+  reference?: { value: number; label: string; color: string; /** Half-width of a soft band around the level. */ band?: number };
 }
 
 /**
@@ -292,6 +292,16 @@ export function TrendChart({
 
             {reference && scales[0] && reference.value >= scales[0].min && reference.value <= scales[0].max ? (
               <g data-testid="chart-reference" data-value={reference.value}>
+                {reference.band ? (
+                  <rect
+                    x={plot.left}
+                    width={plot.right - plot.left}
+                    y={Math.max(plot.top, yOf(reference.value + reference.band, scales[0]))}
+                    height={Math.max(0, Math.min(plot.bottom, yOf(reference.value - reference.band, scales[0])) - Math.max(plot.top, yOf(reference.value + reference.band, scales[0])))}
+                    fill={reference.color}
+                    opacity={0.07}
+                  />
+                ) : null}
                 <line x1={plot.left} x2={plot.right} y1={yOf(reference.value, scales[0])} y2={yOf(reference.value, scales[0])} stroke={reference.color} strokeWidth={1.5} strokeDasharray="8 6" />
                 <text x={plot.right - 4} y={yOf(reference.value, scales[0]) - 6} textAnchor="end" fill={reference.color}>{reference.label}</text>
               </g>

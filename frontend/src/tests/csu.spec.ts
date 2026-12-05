@@ -110,6 +110,15 @@ test("signed in, the CSU card shows the live reading of each of its sensors, and
   await expect(trend).toHaveAttribute("data-sensors", "BMSINT_PP29/D4,BMSINT_PP29/D5");
   expect(Number(await trend.getAttribute("data-points"))).toBeGreaterThan(0);
   await expect(page.getByTestId("ahu-time-preset")).toHaveText("Today");
+  // Its second tab: the flow rate of the same meter.
+  await page.getByTestId("ahu-tab-flow").click();
+  await expect(trend).toHaveAttribute("data-sensors", "BMSINT_PP29/D1", { timeout: 60_000 });
+  await expect(trend).toContainText("Flow Rate");
+  // Same layout as the AHUs: facts at the left, the process view over the chart at the right.
+  const side = (await page.getByTestId("csu-btu").boundingBox())!;
+  const picture = (await page.getByTestId("csu-diagram").boundingBox())!;
+  expect(side.x + side.width).toBeLessThanOrEqual(picture.x);
+  expect(picture.y + picture.height).toBeLessThanOrEqual((await trend.boundingBox())!.y);
   await page.waitForTimeout(500);
   expect(sent.slice(before).filter((r) => !r.startsWith("GET "))).toEqual([]);
   expect(sent.filter((r) => !r.startsWith("GET ") && !r.includes("/_next/"))).toEqual([]);
