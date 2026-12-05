@@ -45,8 +45,12 @@ test("signed in, each location's pop-up shows the OFF events of its own six puri
 
   for (const location of YOGA_LOCATIONS) {
     const slug = yogaSlug(location.label);
-    await page.getByTestId(`yoga-${slug}-off-info`).click();
     const dialog = page.getByTestId("yoga-off-dialog");
+    // The first press can land before the page has finished starting up; it is repeated until the pop-up is there.
+    await expect(async () => {
+      if (!(await dialog.count())) await page.getByTestId(`yoga-${slug}-off-info`).click();
+      await expect(dialog).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
     // Its own device, and Current Month to start with.
     await expect(dialog).toHaveAttribute("data-location", slug);
     await expect(dialog).toHaveAttribute("data-device", location.devID);

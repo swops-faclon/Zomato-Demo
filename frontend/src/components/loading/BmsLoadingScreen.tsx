@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { isAppReady, subscribeAppReady } from "./ready";
+import { isAppReady, markLoaderLeft, subscribeAppReady } from "./ready";
 
 /** The loading screen stays at least this long, however fast the dashboard is. */
 export const MIN_LOADING_MS = 4000;
@@ -125,6 +125,8 @@ export function BmsLoadingScreen() {
   const leaving = ready && minimumDone;
   useEffect(() => {
     if (!leaving) return;
+    // The equipment overview may start now; it sits under this screen as it fades.
+    markLoaderLeft();
     const timer = setTimeout(() => setGone(true), FADE_MS);
     return () => clearTimeout(timer);
   }, [leaving]);

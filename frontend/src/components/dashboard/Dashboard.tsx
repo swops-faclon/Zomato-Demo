@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_PRESET, presetPeriod, type Period } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData } from "@/services/dashboard/types";
 import { markAppReady } from "@/components/loading/ready";
+import { BmsOverview } from "@/components/overview/BmsOverview";
 import { DashboardHeader } from "./DashboardHeader";
 import { EnergyCard } from "./EnergyCard";
 import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "./EnergyDetail";
@@ -162,6 +163,8 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
           <VrvCard units={data.vrv} onUnitClick={setOpenUnit} />
         </div>
       </div>
+      {/* Played once, straight after the loading screen; an overlay, so the layout under it is untouched. */}
+      {live ? <BmsOverview ahuCsu={data.ahuCsu} yoga={data.yoga} /> : null}
       {openZone ? <ZoneDetail key={openZone} zone={openZone} live={live} onClose={closeZone} /> : null}
       {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} /> : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (
