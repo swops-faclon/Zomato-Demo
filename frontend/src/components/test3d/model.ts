@@ -189,7 +189,6 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
       key: `ups:${id}`, kind: "ups", system: "ups", name: u.label,
       ...(alarms.length ? { tone: "bad" as const, state: "Alarm" } : live ? onOff(u.status) : unknown),
       value: num(ups[id]?.loadPercent, "%"), at: [r.at[0] + (i - 1.5) * 0.33, r.at[1] + r.size[1] * 0.2], placed: true, shape: "cabinet", scale: 0.7,
-      note: "Drawn in the UPS Room; the cabinet's exact spot in the room is not on the plan.",
     });
   });
   data.ahuCsu.forEach((unit, i) => {

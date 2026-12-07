@@ -347,28 +347,6 @@ function ChartCard({ unit, name, spec, live, now, id }: { id?: string; unit: str
   );
 }
 
-/** The side rail: one mark per stage, in the order power flows; a press moves the page to that stage. */
-function Rail({ alarmsActive }: { alarmsActive: number }) {
-  return (
-    <nav aria-label="Sections" data-testid="ups-rail" className="sticky top-[12px] hidden w-[64px] shrink-0 flex-col items-center gap-[6px] self-start rounded-[14px] bg-white py-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04),0_4px_16px_rgba(16,24,40,0.05)] lg:flex">
-      {(Object.keys(STAGES) as Stage[]).map((stage, i) => (
-        <a
-          key={stage}
-          href={`#ups-${stage}`}
-          title={STAGES[stage].name}
-          className="flex w-[52px] flex-col items-center gap-[3px] rounded-[10px] py-[7px] text-[10px] font-semibold text-[#475467] outline-none hover:bg-[#F3F5F9] focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40"
-        >
-          <span className="relative flex h-[28px] w-[28px] items-center justify-center rounded-[9px] text-[12px] font-bold" style={{ background: STAGES[stage].tint, color: STAGES[stage].color }}>
-            {stage === "alarms" ? "!" : i + 1}
-            {stage === "alarms" && alarmsActive ? <span className="absolute -right-[3px] -top-[3px] block h-[9px] w-[9px] rounded-full bg-[#F04438] ring-2 ring-white" /> : null}
-          </span>
-          {STAGES[stage].name}
-        </a>
-      ))}
-    </nav>
-  );
-}
-
 /**
  * The page of a UPS (/ups/<id>), as a card dashboard:
  * key numbers, then Input, Output, Bypass and Battery in the order power
@@ -409,7 +387,6 @@ export function UpsMonitoring({ initialData, live, top }: { initialData: UpsDeta
       ) : null}
 
       <div className="flex items-start gap-[14px]">
-        <Rail alarmsActive={active} />
 
         <div className="flex min-w-0 flex-1 flex-col gap-[14px]">
           <div className="grid grid-cols-2 gap-[14px] lg:grid-cols-5">
