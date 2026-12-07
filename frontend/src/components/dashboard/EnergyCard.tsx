@@ -55,7 +55,7 @@ function TodayBox({ testId, label, figures }: { testId: string; label: string; f
 export function EnergyCard({ energy, onSourceClick }: { energy: DashboardData["energy"]; onSourceClick?: (devID: string) => void }) {
   return (
     <Panel title="Total Energy Consumption" testId="energy-card" className="lg:flex-[513]">
-      <div className="mb-3 flex shrink-0 items-center justify-between rounded border border-[#E5E5E5] px-2 py-2.5">
+      <div className="mb-3 flex shrink-0 items-center justify-center gap-2 rounded border border-[#E5E5E5] px-2 py-2.5">
         <span className="text-[14px] leading-none text-[#646465]">Total</span>
         <span data-testid="energy-total" className="text-[14px] font-semibold leading-none text-[#2B2B2B]">
           {formatWithUnit(energy.totalKwh, "kWh")}
