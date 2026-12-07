@@ -7,7 +7,7 @@ const sessionCookie = process.env.E2E_SESSION_COOKIE;
 
 test("signed out, the UPS card has the Tab Page button and the tab page asks for sign-in", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("ups-tab-page")).toHaveText("Tab Page");
+  await expect(page.getByTestId("ups-tab-page")).toHaveText("View all UPS");
   await expect(page.getByTestId("ups-tab-page")).toHaveAttribute("href", "/ups");
   await page.goto("/ups");
   await expect(page).toHaveURL(/\/login\?next=%2Fups$/);

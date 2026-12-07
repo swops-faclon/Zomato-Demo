@@ -775,3 +775,11 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - It is removed when IOsense refuses its token (`/api/auth/logout?reason=expired`). Then one new SSO sign-in is needed: open the app with `?token=<sso>`.
 - Security Mode ON still closes the data as before. `IOSENSE_SESSION_FILE=off` turns the saved session off (the tests use this).
 - Limit: the lifetime of the IOsense token is set by IOsense and is not known here.
+
+## Main dashboard: status cards (2026-12-07)
+
+- No new IOsense API call and no new reading. The three cards show the same data as before, in a new arrangement.
+- YOGA, AHU / CSU and UPS cards: a summary at the top right ("12 of 12 ON"), computed from the states already on the card. A unit with no usable reading is counted as N/A, not guessed.
+- YOGA card: the ON count is the main number, with a bar for the share that is ON; Total and OFF, the purifier list and the OFF history stay.
+- A unit that is OFF has an amber tile. The whole tile opens the pop-up or the UPS page. "Tab Page" is renamed "View all UPS" (same link, `/ups`).
+- Not shown, because the card data does not hold them: the time a unit went OFF, and the load of each UPS.

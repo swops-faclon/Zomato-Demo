@@ -5,6 +5,7 @@ import { runSlug } from "@/services/dashboard/runStatus";
 import type { RunStatusItem, StatusItem } from "@/services/dashboard/types";
 import { AhuDetail } from "./AhuDetail";
 import { Panel } from "./Panel";
+import { StatusSummary, tileTone } from "./StatusSummary";
 
 /** The ON or OFF image; a reading that is neither 1 nor 0 gets a grey "N/A" of the same size. */
 export function RunStatusBadge({ status }: { status: RunStatusItem["status"] }) {
@@ -41,10 +42,10 @@ function Unit({ item, run, live, onOpen }: { item: StatusItem; run: RunStatusIte
       data-sensor={run?.sensor ?? ""}
       data-value={run?.value ?? ""}
       data-status={run?.status ?? "unavailable"}
-      className="flex min-h-[2.1875rem] min-w-0 flex-1 items-center gap-2 rounded bg-[#F3F4F5] px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)]"
+      className={`relative flex min-h-[2.1875rem] min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)] min-[1700px]:max-w-[calc((100%-2.25rem)/4)] ${tileTone(run?.status ?? null, live)}`}
     >
       {live ? <RunStatusBadge status={run?.status ?? null} /> : null}
-      <span className="truncate text-[#646465]">{item.label}</span>
+      <span className="min-w-0 flex-1 truncate text-[#646465]">{item.label}</span>
       <button
         type="button"
         aria-label={`${item.label}: open dashboard`}
@@ -52,7 +53,8 @@ function Unit({ item, run, live, onOpen }: { item: StatusItem; run: RunStatusIte
         aria-haspopup="dialog"
         data-testid={`run-status-${slug}-open`}
         onClick={onOpen}
-        className="flex h-[1.4em] w-[1.4em] shrink-0 cursor-pointer items-center justify-center rounded text-[#646465] outline-none hover:bg-[#E4E6E9] hover:text-[#2B2B2B] focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40"
+        // The whole box opens the pop-up: the button reaches to the edges of the box.
+        className="flex h-[1.4em] w-[1.4em] shrink-0 cursor-pointer items-center justify-center rounded text-[#646465] outline-none after:absolute after:inset-0 after:rounded hover:text-[#2B2B2B] focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40"
       >
         <svg viewBox="0 0 12 12" aria-hidden="true" className="h-[0.8em] w-[0.8em]" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3.5 8.5l5-5M4.5 3.5h4v4" />
@@ -73,7 +75,12 @@ export function AhuCsuCard({ items, runStatus, live }: { items: StatusItem[]; ru
   const close = useCallback(() => setOpen(null), []);
   const shown = open === null ? undefined : items[open];
   return (
-    <Panel title="AHU / CSU Status" testId="ahu-card" className="lg:flex-1">
+    <Panel
+      title="AHU / CSU Status"
+      testId="ahu-card"
+      className="lg:flex-1"
+      aside={live ? <StatusSummary testId="ahu-summary" states={items.map((_, i) => runStatus[i]?.status ?? null)} /> : undefined}
+    >
       <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-3 lg:flex-nowrap">
         {items.map((item, i) => (
           <Unit key={item.label} item={item} run={runStatus[i]} live={live} onOpen={() => setOpen(i)} />

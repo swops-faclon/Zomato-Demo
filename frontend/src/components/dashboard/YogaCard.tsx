@@ -7,6 +7,7 @@ import { monthName, siteParts } from "@/services/dashboard/period";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import { formatNumber } from "./format";
 import { Panel } from "./Panel";
+import { StatusSummary } from "./StatusSummary";
 import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "./YogaOffHistory";
 
 function Badge({ state }: { state: "on" | "off" }) {
@@ -177,8 +178,16 @@ export function YogaCard({ locations, live }: { locations: YogaLocation[]; live:
   };
   const closeHistory = useCallback(() => setHistory(null), []);
   const shown = history ? locations.find((l) => yogaSlug(l.label) === history) : undefined;
+  // The summary of the card: every purifier of every location, when each has a usable reading.
+  const counted = live && locations.length > 0 && locations.every((l) => l.missing === 0 && l.on !== null && l.off !== null);
+  const summary = counted ? locations.flatMap((l) => [...Array<"on">(l.on ?? 0).fill("on"), ...Array<"off">(l.off ?? 0).fill("off")]) : null;
   return (
-    <Panel title="YOGA (Air Purifier) Devices" testId="yoga-card" className="lg:flex-[491]">
+    <Panel
+      title="YOGA (Air Purifier) Devices"
+      testId="yoga-card"
+      className="lg:flex-[491]"
+      aside={summary ? <StatusSummary testId="yoga-summary" states={summary} /> : undefined}
+    >
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
         {locations.map((location) => {
           const slug = yogaSlug(location.label);
@@ -187,45 +196,48 @@ export function YogaCard({ locations, live }: { locations: YogaLocation[]; live:
             location.stale && location.lastReading
               ? `${location.devID} last sent data on ${timeText(location.lastReading)}. No real-time data, so the status shows N/A.`
               : "";
-          const rows = [
-            {
-              key: "total",
-              value: location.total,
-              name: <span className="text-[#646465]">Total</span>,
-              info: { label: `${location.label}: every air purifier`, purifiers: location.purifiers, empty: "No readings to show.", oldNote },
-            },
-            { key: "on", value: location.on, name: <Badge state="on" />, info: null },
-            { key: "off", value: location.off, name: <Badge state="off" />, info: null },
-          ];
+          const withheld = location.missing > 0;
+          const withheldNote = `${location.missing} of ${location.total} purifiers have no reading in the last 5 minutes`;
+          // How much of the bar is filled: the share of the purifiers that are ON. Nothing when the counts are withheld or unknown.
+          const share = !withheld && location.on !== null && location.total ? Math.min(1, location.on / location.total) : 0;
           return (
             <div key={location.label} className="flex min-h-0 min-w-0 flex-col">
               <p className="mb-2 shrink-0 text-[14px] leading-none text-[#2B2B2B]">{location.label}</p>
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-[#E5E5E5] text-[14px]">
-                {rows.map((row, i) => (
-                  <div
-                    key={row.key}
-                    data-testid={`yoga-${slug}-${row.key}`}
-                    data-value={row.value ?? ""}
-                    title={row.key !== "total" && oldNote ? oldNote : undefined}
-                    className={`flex min-h-[1.5rem] flex-1 items-center justify-between gap-2 px-2 ${i ? "border-t border-[#E5E5E5]" : ""}`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      {row.name}
-                      {row.info ? <PurifierInfo testId={`yoga-${slug}-${row.key}-info`} {...row.info} /> : null}
-                      {row.key === "off" ? (
-                        <HistoryButton testId={`yoga-${slug}-off-info`} label={`${location.label}: OFF event history`} onClick={() => openHistory(slug)} />
-                      ) : null}
-                    </span>
-                    {/* With a reading missing, the ON and OFF counts are withheld, not guessed. */}
-                    {location.missing > 0 && row.key !== "total" ? (
-                      <span className="truncate font-semibold text-[#646465]" title={`${location.missing} of ${location.total} purifiers have no reading in the last 5 minutes`}>
+              <div className="flex min-h-0 flex-1 flex-col justify-between gap-1 overflow-hidden rounded border border-[#E5E5E5] px-2 py-1.5 text-[14px]">
+                <div className="flex items-center justify-between gap-2">
+                  {/* How many are ON: the main number of the box. With a reading missing, the count is withheld, not guessed. */}
+                  <span data-testid={`yoga-${slug}-on`} data-value={location.on ?? ""} title={oldNote || undefined} className="flex min-w-0 items-center gap-2">
+                    <Badge state="on" />
+                    {withheld ? (
+                      <span className="truncate font-semibold text-[#646465]" title={withheldNote}>
                         N/A
                       </span>
                     ) : (
-                      <span className="truncate font-semibold text-[#2B2B2B]">{formatNumber(row.value, 0)}</span>
+                      <span className="truncate text-[1.5rem] font-semibold leading-none text-[#2B2B2B]">{formatNumber(location.on, 0)}</span>
                     )}
-                  </div>
-                ))}
+                  </span>
+                  <span data-testid={`yoga-${slug}-total`} data-value={location.total ?? ""} className="flex shrink-0 items-center gap-1.5">
+                    <span className="text-[#646465]">Total</span>
+                    <span className="font-semibold text-[#2B2B2B]">{formatNumber(location.total, 0)}</span>
+                    <PurifierInfo testId={`yoga-${slug}-total-info`} label={`${location.label}: every air purifier`} purifiers={location.purifiers} empty="No readings to show." oldNote={oldNote} />
+                  </span>
+                </div>
+                <div aria-hidden="true" data-testid={`yoga-${slug}-bar`} className="h-1.5 shrink-0 overflow-hidden rounded-full bg-[#E5E7EB]">
+                  <div className="h-full rounded-full bg-[#16A34A]" style={{ width: `${share * 100}%` }} />
+                </div>
+                <div data-testid={`yoga-${slug}-off`} data-value={location.off ?? ""} title={oldNote || undefined} className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Badge state="off" />
+                    <HistoryButton testId={`yoga-${slug}-off-info`} label={`${location.label}: OFF event history`} onClick={() => openHistory(slug)} />
+                  </span>
+                  {withheld ? (
+                    <span className="truncate font-semibold text-[#646465]" title={withheldNote}>
+                      N/A
+                    </span>
+                  ) : (
+                    <span className="truncate font-semibold text-[#2B2B2B]">{formatNumber(location.off, 0)}</span>
+                  )}
+                </div>
               </div>
             </div>
           );
