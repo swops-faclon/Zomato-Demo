@@ -1,8 +1,8 @@
 "use client";
 
-import { Html, OrbitControls } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Campus } from "./Campus";
 import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
@@ -415,7 +415,7 @@ function Room({ item, selected, onSelect, label }: PickProps & { label: boolean 
           <meshStandardMaterial color="#2B3840" />
         </mesh>
       ))}
-      {label || selected ? <Tag y={ROOM_HEIGHT + 0.55} title={item.name} lines={[item.value]} color={color} strong={selected} /> : null}
+      {label || selected ? <Tag y={ROOM_HEIGHT + 0.55} title={item.name} lines={[item.value, item.humidity ?? "", item.hydrogen ?? ""]} color={color} strong={selected} /> : null}
     </group>
   );
 }
@@ -461,7 +461,6 @@ function Equipment({
 
 /** The strip in front of the floor for equipment whose place on the plan is not known yet. */
 function Dock({ count }: { count: number }) {
-  const layer = useContext(TagLayer);
   if (!count) return null;
   const width = count * 1.28 + 0.8;
   return (
@@ -470,17 +469,6 @@ function Dock({ count }: { count: number }) {
         <boxGeometry args={[width, 0.08, 1.7]} />
         <meshStandardMaterial color="#0F2C38" />
       </mesh>
-      <Html
-        position={[0, 0.1, 1.25]}
-        center
-        zIndexRange={[5, 0]}
-        style={{ pointerEvents: "none" }}
-        portal={layer}
-      >
-        <div className="t3-dock-note">
-          Energy meters: their places are not on the floor plan yet
-        </div>
-      </Html>
     </group>
   );
 }
@@ -580,8 +568,8 @@ export interface SceneProps {
 function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "ready">) {
   const focused = items.filter((i) => i.system === system);
   // Labels of a whole system are shown only while they stay few; else only the selected thing's.
+  // A zone or a room shows its readings only in the pop-up of the selected one.
   const showSystemLabels = ready && system !== "overview" && focused.length <= 9;
-  const zoneLabels = ready && (system === "overview" || system === "zones");
   const unplaced = items.filter((i) => !i.placed).length;
   const select = (key: string) => onSelect(key);
   return (
@@ -595,8 +583,8 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
       ))}
       {items.map((item) => {
         const isSelected = item.key === selected;
-        if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={zoneLabels && !selected} />;
-        if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={ready && system === "zones" && !selected} />;
+        if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={false} />;
+        if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={false} />;
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
       })}
       {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}

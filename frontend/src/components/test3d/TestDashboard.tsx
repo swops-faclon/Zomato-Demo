@@ -74,14 +74,8 @@ function shortName(item: Item): string {
 /** The live readings shown in the card of the selected thing. */
 function infoRows(item: Item, data: DashboardData, ups: Record<string, UpsDetail>): [string, string][] {
   const id = item.key.slice(item.key.indexOf(":") + 1);
-  if (item.kind === "zone" || item.kind === "room") {
-    const c = data.callouts[id as CalloutId];
-    const rows: [string, string][] = [];
-    if (c?.temperature) rows.push(["Temperature", fmt(c.temperature.value, c.temperature.unit || "°C")]);
-    if (c?.humidity) rows.push(["Humidity", fmt(c.humidity.value, c.humidity.unit || "%")]);
-    if (c?.hydrogen) rows.push(["Hydrogen", fmt(c.hydrogen.value, c.hydrogen.unit, 2)]);
-    return rows;
-  }
+  // A zone or a room: its readings are in the pop-up over the floor, not in this card.
+  if (item.kind === "zone" || item.kind === "room") return [];
   if (item.kind === "wld") return [["Status", item.state]];
   if (item.kind === "vrv") {
     const u = data.vrv.find((v) => v.label === id);
@@ -522,7 +516,8 @@ export function TestDashboard({
     <button key={i.key} type="button" className="t3-li" aria-current={selected === i.key} data-testid={`t3-item-${i.key}`} data-tone={i.tone} onClick={() => pick(i)} title={i.name}>
       {dot(i)}
       <span>{shortName(i)}</span>
-      {i.value ? <b>{i.value}</b> : null}
+      {/* A zone or a room shows its readings only in its pop-up over the floor, after a click. */}
+      {i.value && i.kind !== "zone" && i.kind !== "room" ? <b>{i.value}</b> : null}
       {i.state ? <small>{i.state}</small> : null}
     </button>
   );
@@ -691,7 +686,7 @@ export function TestDashboard({
       {onFloorLive ? (
       <aside className="t3-panel t3-right">
         <button type="button" className="t3-card" data-testid="t3-card-energy" onClick={() => { setSystem("energy"); setSelected(null); }}>
-          <div className="t3-card-top"><span>Overall Energy Monitoring</span><span>{status}</span></div>
+          <div className="t3-card-top"><span>Overall Energy Monitoring</span><span className="t3-card-status" data-state={status}>{status}</span></div>
           <div className="t3-card-value">{loading ? "--" : fmt(energyShown, "", 2)} <small>kWh</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.currentKwh, c.previousKwh, c.previousLabel)}</div>
           <div className="t3-card-rows">
@@ -702,7 +697,7 @@ export function TestDashboard({
           </div>
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-electrical" onClick={() => { setSystem("ups"); setSelected(null); }}>
-          <div className="t3-card-top"><span>Building Electrical Monitoring</span><span>{status}</span></div>
+          <div className="t3-card-top"><span>Building Electrical Monitoring</span><span className="t3-card-status" data-state={status}>{status}</span></div>
           <div className="t3-card-value">{loading ? "--" : fmt(peakShown, "", 2)} <small>kW peak demand</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.peakKw.current, c.peakKw.previous, c.previousLabel)}</div>
           <div className="t3-card-rows">
@@ -711,7 +706,7 @@ export function TestDashboard({
           </div>
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-hvac" onClick={() => { setSystem("hvac"); setSelected(null); }}>
-          <div className="t3-card-top"><span>HVAC / Utility Monitoring</span><span>{status}</span></div>
+          <div className="t3-card-top"><span>HVAC / Utility Monitoring</span><span className="t3-card-status" data-state={status}>{status}</span></div>
           <div className="t3-card-value">{loading ? "--" : fmt(hvacShown, "", 1)} <small>kWh HVAC</small></div>
           <div className="t3-card-rows">
             <span>Average temperature</span><b>{fmt(c.temperatureC.current, "°C", 2)}</b>
@@ -750,7 +745,6 @@ export function TestDashboard({
 
       {onFloorLive ? (
       <>
-      <p className="t3-hint">Drag to turn · scroll to zoom · right-drag to move · click a zone or equipment</p>
       <section className="t3-panel t3-bottom" data-testid="t3-bottom">
         {(["hvac", "vrv", "yoga", "ups", "energy"] as const).map((id) => (
           <div key={id} className="t3-group" style={{ flex: id === "yoga" ? 1.5 : 1 }}>

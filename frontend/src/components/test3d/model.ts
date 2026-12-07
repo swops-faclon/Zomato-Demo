@@ -104,8 +104,10 @@ export interface Item {
   state: string;
   /** One value beside the name in lists; empty when there is none. */
   value: string;
-  /** Humidity of a zone, shown on its tag under the temperature; absent when there is no reading. */
+  /** Humidity of a zone or room, shown in its pop-up under the temperature; absent when there is no reading. */
   humidity?: string;
+  /** Hydrogen of a room, shown in its pop-up; absent when there is no reading. */
+  hydrogen?: string;
   /** World place [x, z]; on the plan when known, else on the strip in front of the floor. */
   at: Vec2;
   /** True when the place on the plan is known. */
@@ -155,7 +157,7 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
   }
   for (const r of ROOMS) {
     const c = data.callouts[r.id];
-    items.push({ key: `room:${r.id}`, kind: "room", system: "zones", name: r.label, tone: "none", state: "", value: num(c?.temperature?.value, "°C"), at: r.at, size: r.size, placed: true, shape: "room" });
+    items.push({ key: `room:${r.id}`, kind: "room", system: "zones", name: r.label, tone: "none", state: "", value: num(c?.temperature?.value, c?.temperature?.unit || "°C"), humidity: c?.humidity ? num(c.humidity.value, c.humidity.unit || "%") : undefined, hydrogen: c?.hydrogen ? num(c.hydrogen.value, c.hydrogen.unit, 2) : undefined, at: r.at, size: r.size, placed: true, shape: "room" });
   }
   for (const d of DETECTORS) {
     const status = leakStatus(data.callouts[d.id]?.leakZones?.[0] ?? null);

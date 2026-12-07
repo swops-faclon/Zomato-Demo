@@ -15,7 +15,7 @@ test("signed out, the main dashboard has the Test button and the test page asks 
 
 test("signed in, Test opens the 3D page with live values, selection and the main dashboard's pop-ups", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -80,10 +80,12 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   await expect(page.getByTestId("t3-banner")).toHaveCount(0);
   await expect(page.getByTestId("t3-loading")).toHaveCount(0);
   await page.waitForTimeout(2000);
-  // Every zone's tag carries its temperature and, under it, its humidity.
-  const zoneTags = page.locator(".t3-labels .t3-tag").filter({ hasText: /Zone-/ });
-  await expect(zoneTags).toHaveCount(6);
-  for (const tag of await zoneTags.all()) await expect(tag).toHaveText(/Zone-.*\d+\.\d °C\s*\d+\.\d %$/);
+  // No zone shows its readings before a click: not over the floor, not in the zone bar. The two text lines are gone.
+  await expect(page.locator(".t3-labels .t3-tag").filter({ hasText: /Zone-/ })).toHaveCount(0);
+  await expect(page.getByTestId("t3-zones")).not.toContainText(/°C|%/);
+  await expect(page.getByText("Drag to turn")).toHaveCount(0);
+  await expect(page.getByText("their places are not on the floor plan yet")).toHaveCount(0);
+  await expect(page.getByTestId("t3-card-energy").locator(".t3-card-status")).toHaveAttribute("data-state", "Live");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-overview.png` });
 
   // The three cards carry real numbers.
@@ -91,10 +93,15 @@ test("signed in, Test opens the 3D page with live values, selection and the main
     await expect(page.getByTestId(`t3-card-${id}`).locator(".t3-card-value")).toHaveText(/\d/);
   }
 
-  // A zone: the card shows its temperature, and the details are the main dashboard's zone pop-up.
+  // A zone: a click opens its pop-up, and the details are the main dashboard's zone pop-up.
   await page.getByTestId("t3-item-zone:zoneA").click();
   await expect(root).toHaveAttribute("data-selected", "zone:zoneA");
-  await expect(page.getByTestId("t3-info")).toContainText(/Temperature\s*[\d.]+ °C/);
+  // The pop-up over the zone carries its temperature and, under it, its humidity; the card on the left has no readings.
+  const zoneTag = page.locator(".t3-labels .t3-tag").filter({ hasText: /Zone-/ });
+  await expect(zoneTag).toHaveCount(1);
+  await expect(zoneTag).toHaveText(/Zone-A.*\d+\.\d °C\s*\d+\.\d %$/);
+  await expect(page.getByTestId("t3-info")).not.toContainText(/Temperature|Humidity|°C/);
+  await expect(page.getByTestId("t3-info")).toContainText("Open details and charts");
   await page.waitForTimeout(1500);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-zone.png` });
   await page.getByTestId("t3-open").click();

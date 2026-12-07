@@ -812,3 +812,10 @@ Checked with two real organisations signed in (the live copy and the deployed co
 - No new API or sensor. Same `GET /api/ups?unit=<id>` readings and the same `GET /api/ahu-trend` request; the one chart shows metric `power` (D40–D42) or `outputCurrent` (D16–D18), default period Today.
 - Not on the standard layout: gauges, the battery chart, chart settings and chart downloads. Those stay on the 3D page.
 - Tests: `tests/upsPage.spec.ts`, `tests/upsTabs.spec.ts`.
+
+## 3D Model Dashboard: zone readings in a pop-up after a click (2026-12-07)
+
+- A zone or a room shows no reading until it is clicked (on the floor or in the zone bar). The click opens the small pop-up over it: name, temperature, humidity (Battery Room: also hydrogen). The card on the left keeps the name and "Open details and charts".
+- Same readings as before: `data.callouts[<id>]` of `GET /api/dashboard` (temperature, humidity, hydrogen). No new API, device or sensor.
+- Removed: the notes "Energy meters: their places are not on the floor plan yet" and "Drag to turn · scroll to zoom · …". The Live text of the three cards is green and bold.
+- Code: `components/test3d/model.ts`, `Scene.tsx`, `TestDashboard.tsx`, `test3d.css`; test `tests/test3d.spec.ts`. The Main Dashboard is not changed.
