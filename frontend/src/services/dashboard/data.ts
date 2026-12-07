@@ -144,7 +144,7 @@ const meterKey = (m: MeterSensor) => `${m.devID}/${m.sensor}`;
  * which a meter only started reporting part-way, so those months are read again
  * per day and the days are added up.
  */
-async function periodConsumption(token: string, times: Period, meters: MeterSensor[]): Promise<Map<string, number>> {
+export async function periodConsumption(token: string, times: Period, meters: MeterSensor[]): Promise<Map<string, number>> {
   const configOf = (m: MeterSensor): WidgetConfig => ({
     type: "device",
     devID: m.devID,

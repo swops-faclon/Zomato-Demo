@@ -13,7 +13,7 @@ export function DashboardHeader({ children }: { children?: ReactNode }) {
         data-testid="test-page-link"
         className="ml-auto shrink-0 rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]"
       >
-        Test
+        3D Model Dashboard
       </Link>
     </header>
   );

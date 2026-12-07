@@ -542,6 +542,8 @@ function Rig({ focus, resetTick, floor, paused }: { focus: Vec2 | null; resetTic
       makeDefault
       enabled={!paused}
       enableDamping
+      // The wheel zooms towards the point under the cursor, not the middle of the view.
+      zoomToCursor
       maxPolarAngle={Math.PI / 2.05}
       minDistance={3}
       maxDistance={150}

@@ -795,3 +795,12 @@ Checked with two real organisations signed in (the live copy and the deployed co
 - **Saved sessions:** one per organisation (`frontend/src/auth/sharedSession.ts`). A browser picks its organisation's session by a signed, httpOnly cookie `iosense_org` set at SSO sign-in. A browser without it gets a saved session only while a single organisation is saved on that server; with two or more it must sign in. A forged or unknown organisation gets none.
 - **Not changed:** device ids, sensor ids, calculations, layout, Security Mode. Device readings were already returned to both organisations.
 - **Limit:** the dashboard is the dashboard of one building (fixed device and sensor ids). An organisation sees values only for the devices IOsense shares with it.
+
+## 3D Model Dashboard: Energy Meters follow the time picker (2026-12-07)
+
+- New route `GET /api/energy-meters?start=<epoch ms>&end=<epoch ms>` (`frontend/src/app/api/energy-meters/route.ts`, service `frontend/src/services/dashboard/energyMeters.ts`).
+- It returns, for each of the six incomers (`ENERGY_METERS`: `ZMGBMS_T1`, `T2`, `T3`, `T4`, `T8`, `T9`), the EB energy (sensor `D30`) and DG energy (sensor `D66`) over the asked period.
+- Same IOsense call and calculation as the source table of the Main Dashboard (`periodConsumption` in `data.ts`: `getWidgetData`, type `device`, operator `consumption`, per calendar month, days added for part months). Only the period differs: the table is always "today"; this route takes the range of the 3D page's time picker (Current Month at first).
+- Used by the 3D page only (`TestDashboard.tsx`): the Energy Meters list, the meter's card and "Energy by incomer". A meter's pop-up chart follows the same time picker (the existing "linked" setting of `EnergyDetail`, read from `/api/energy-trend`).
+- The Main Dashboard does not call this route; its source table and its data are unchanged.
+- Security Mode: the route is under `/api/`, so the proxy refuses it like the other data routes while Security Mode is ON and nobody is verified.

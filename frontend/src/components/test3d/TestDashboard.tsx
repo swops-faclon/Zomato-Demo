@@ -26,6 +26,8 @@ import type { CalloutId, DashboardData } from "@/services/dashboard/types";
 import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
 import { faultStatus } from "@/services/dashboard/vrv";
 import { yogaSlug } from "@/services/dashboard/yoga";
+import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
+import { fetchEnergyMeters } from "./energyMeters";
 import { buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
 import { FLOORS, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { JourneyUI } from "./journey/JourneyUI";
@@ -329,11 +331,46 @@ export function TestDashboard({
     };
   }, [live, preset, startTime, endTime, router]);
 
+  // The Energy Meters follow the time picker of this page: each incomer's energy over the picked range
+  // (Current Month at first), read again every minute and at once when the range changes.
+  const [meterRows, setMeterRows] = useState<EnergyMeterRow[] | null>(null);
+  const loadMeters = useRef<(() => Promise<boolean>) | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    let busy = false;
+    const load = async () => {
+      if (busy) return false;
+      busy = true;
+      const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
+      try {
+        const next = await fetchEnergyMeters(period, controller.signal);
+        if (!controller.signal.aborted) setMeterRows(next.rows);
+        return true;
+      } catch (e) {
+        if (!controller.signal.aborted) console.error("[3d] energy meters:", (e as Error)?.message);
+        return false;
+      } finally {
+        busy = false;
+      }
+    };
+    loadMeters.current = load;
+    void load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      loadMeters.current = null;
+      // The values of the range before are not shown under the new range.
+      setMeterRows(null);
+    };
+  }, [live, preset, startTime, endTime]);
+
   /** Reads everything on the page again, with the same requests as the timed refresh. Nothing else changes. */
   const refreshAll = useCallback(async () => {
     // The pop-up or UPS dashboard that is open reads its own data again too.
     requestRefresh();
-    const results = await Promise.all([loadDashboard.current?.() ?? false, loadUps.current?.() ?? false]);
+    const results = await Promise.all([loadDashboard.current?.() ?? false, loadUps.current?.() ?? false, loadMeters.current?.() ?? false]);
     return results[0];
   }, []);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -407,7 +444,16 @@ export function TestDashboard({
     };
   }, [live]);
 
-  const items = useMemo(() => buildItems(data, live, ups), [data, live, ups]);
+  // What the Energy Meters show: the picked range's energy of each incomer, in place of the
+  // "today" values of the main dashboard's source table. Until it is read, no value is shown.
+  const view = useMemo(() => {
+    const rows = data.energy.rows.map((r) => {
+      const m = meterRows?.find((x) => x.devID === r.devID);
+      return { ...r, ebKwh: m ? m.ebKwh : null, dgKwh: m ? m.dgKwh : null };
+    });
+    return { ...data, energy: { ...data.energy, rows } };
+  }, [data, meterRows]);
+  const items = useMemo(() => buildItems(view, live, ups), [view, live, ups]);
   const item = selected ? items.find((i) => i.key === selected) : undefined;
   const select = useCallback((key: string | null) => setSelected(key), []);
   // A visitor looks at the floor only: a click on a zone or a piece of equipment selects nothing.
@@ -428,7 +474,12 @@ export function TestDashboard({
     else if (target.kind === "vrv") setPopup({ type: "vrv", label: id });
     else if (target.kind === "ahu") setPopup({ type: "ahu", index: Number(id) });
     else if (target.kind === "meter") {
-      setEnergyPrefs((all) => (all[id] ? all : { ...all, [id]: defaultEnergyPrefs(Date.now()) }));
+      // On this page a meter's charts follow the page's time picker from the start.
+      setEnergyPrefs((all) => {
+        if (all[id]) return all;
+        const first = defaultEnergyPrefs(Date.now());
+        return { ...all, [id]: { ...first, charts: { eb: { ...first.charts.eb, linked: true }, dg: { ...first.charts.dg, linked: true } } } };
+      });
       setPopup({ type: "meter", devID: id });
     } else if (target.kind === "yoga") {
       const slug = yogaSlug(id.slice(0, id.lastIndexOf(":")));
@@ -466,10 +517,42 @@ export function TestDashboard({
   const status = !live ? "No data" : loading ? "Loading" : "Live";
 
   const dot = (target: Item) => <i className="t3-dot" style={{ background: target.kind === "zone" ? target.color : TONE_COLOR[target.tone] }} />;
+  /** One zone, room or piece of equipment to select: the same button in the left panel and in the zone bar. */
+  const option = (i: Item) => (
+    <button key={i.key} type="button" className="t3-li" aria-current={selected === i.key} data-testid={`t3-item-${i.key}`} data-tone={i.tone} onClick={() => pick(i)} title={i.name}>
+      {dot(i)}
+      <span>{shortName(i)}</span>
+      {i.value ? <b>{i.value}</b> : null}
+      {i.state ? <small>{i.state}</small> : null}
+    </button>
+  );
   const yogaLocation = popup?.type === "yoga" ? data.yoga.find((l) => yogaSlug(l.label) === popup.slug) : undefined;
   const meterRow = popup?.type === "meter" ? data.energy.rows.find((r) => r.devID === popup.devID) : undefined;
   const vrvUnit = popup?.type === "vrv" ? data.vrv.find((u) => u.label === popup.label) : undefined;
   const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
+
+  const infoCard = (item: Item) => (
+        <section className="t3-info" data-testid="t3-info" data-key={item.key}>
+      <div className="t3-info-top">
+        <h3>{item.name}</h3>
+        <button type="button" className="t3-btn" onClick={() => setSelected(null)} aria-label="Close">✕</button>
+      </div>
+      {item.state ? <span className="t3-chip" style={{ background: TONE_COLOR[item.tone] }}>{item.state}</span> : null}
+      <div style={{ marginTop: 8 }}>
+        {infoRows(item, view, ups).map(([name, value]) => (
+          <div key={name} className="t3-row"><span>{name}</span><b>{value}</b></div>
+        ))}
+      </div>
+      {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
+      {item.kind === "ups" ? (
+        <button type="button" className="t3-open" data-testid="t3-open" onClick={() => setUpsOpen(item.key.slice(4))}>Open UPS dashboard</button>
+      ) : (
+        <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>
+          {item.kind === "yoga" ? "Open OFF history" : "Open details and charts"}
+        </button>
+      )}
+    </section>
+  );
 
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
@@ -484,8 +567,7 @@ export function TestDashboard({
           <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
         )}
         <div>
-          <div className="t3-title">BMS Management Dashboard</div>
-          <div className="t3-sub">3D test page · changes are made here, not on the main dashboard</div>
+          <div className="t3-title">Building Management Dashboard</div>
         </div>
         <label className="t3-btn">
           Floor:{" "}
@@ -575,15 +657,13 @@ export function TestDashboard({
             {s.id !== "overview" ? <small>{bySystem(s.id).length}</small> : null}
           </button>
         ))}
-        <div className="t3-h"><span>{system === "overview" ? "Zones & Rooms" : SYSTEMS.find((s) => s.id === system)?.label}</span><span>Live</span></div>
-        {listed.map((i) => (
-          <button key={i.key} type="button" className="t3-li" aria-current={selected === i.key} data-testid={`t3-item-${i.key}`} data-tone={i.tone} onClick={() => pick(i)} title={i.name}>
-            {dot(i)}
-            <span>{shortName(i)}</span>
-            {i.value ? <b>{i.value}</b> : null}
-            {i.state ? <small>{i.state}</small> : null}
-          </button>
-        ))}
+        {/* Floor Overview: its zone options are above the floor layout, not in this panel. */}
+        {system === "overview" ? null : (
+          <>
+            <div className="t3-h"><span>{SYSTEMS.find((s) => s.id === system)?.label}</span><span>Live</span></div>
+            {listed.map(option)}
+          </>
+        )}
       </aside>
       ) : (
       <aside className="t3-panel t3-left" data-testid="t3-floors">
@@ -599,28 +679,14 @@ export function TestDashboard({
       </aside>
       )}
 
-      {item && onFloorLive ? (
-        <section className="t3-info" data-testid="t3-info" data-key={item.key}>
-          <div className="t3-info-top">
-            <h3>{item.name}</h3>
-            <button type="button" className="t3-btn" onClick={() => setSelected(null)} aria-label="Close">✕</button>
-          </div>
-          {item.state ? <span className="t3-chip" style={{ background: TONE_COLOR[item.tone] }}>{item.state}</span> : null}
-          <div style={{ marginTop: 8 }}>
-            {infoRows(item, data, ups).map(([name, value]) => (
-              <div key={name} className="t3-row"><span>{name}</span><b>{value}</b></div>
-            ))}
-          </div>
-          {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
-          {item.kind === "ups" ? (
-            <button type="button" className="t3-open" data-testid="t3-open" onClick={() => setUpsOpen(item.key.slice(4))}>Open UPS dashboard</button>
-          ) : (
-            <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>
-              {item.kind === "yoga" ? "Open OFF history" : "Open details and charts"}
-            </button>
-          )}
-        </section>
-      ) : null}
+      {onFloorLive && !walking && system === "overview" ? (
+        <div className="t3-top">
+          <nav className="t3-zones" aria-label="Zones and rooms" data-testid="t3-zones">
+            {listed.map(option)}
+          </nav>
+          {item ? infoCard(item) : null}
+        </div>
+      ) : item && onFloorLive ? infoCard(item) : null}
 
       {onFloorLive ? (
       <aside className="t3-panel t3-right">
@@ -656,8 +722,8 @@ export function TestDashboard({
         </button>
 
         <div className="t3-h"><span>Energy by incomer</span><span>kWh</span></div>
-        {data.energy.rows.map((r) => (
-          <div key={r.devID} className="t3-row"><span>{r.label.replace(/\s*\(.*\)$/, "")}</span><b>{loading ? "--" : fmt(r.ebKwh)}</b></div>
+        {view.energy.rows.map((r) => (
+          <div key={r.devID} className="t3-row" data-testid={`t3-meter-${r.devID}`} data-value={r.ebKwh ?? ""}><span>{r.label.replace(/\s*\(.*\)$/, "")}</span><b>{loading ? "--" : fmt(r.ebKwh)}</b></div>
         ))}
 
         <div className="t3-h"><span>Active alarms</span><span>{live ? alarmLines.length : ""}</span></div>

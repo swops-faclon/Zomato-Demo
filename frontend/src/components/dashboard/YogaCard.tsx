@@ -226,17 +226,18 @@ export function YogaCard({ locations, live }: { locations: YogaLocation[]; live:
                   <div className="h-full rounded-full bg-[#16A34A]" style={{ width: `${share * 100}%` }} />
                 </div>
                 <div data-testid={`yoga-${slug}-off`} data-value={location.off ?? ""} title={oldNote || undefined} className="flex items-center justify-between gap-2">
+                  {/* The OFF count stands next to its label; the history button is at the right. */}
                   <span className="flex min-w-0 items-center gap-2">
                     <Badge state="off" />
-                    <HistoryButton testId={`yoga-${slug}-off-info`} label={`${location.label}: OFF event history`} onClick={() => openHistory(slug)} />
+                    {withheld ? (
+                      <span className="truncate font-semibold text-[#646465]" title={withheldNote}>
+                        N/A
+                      </span>
+                    ) : (
+                      <span className="truncate font-semibold text-[#2B2B2B]">{formatNumber(location.off, 0)}</span>
+                    )}
                   </span>
-                  {withheld ? (
-                    <span className="truncate font-semibold text-[#646465]" title={withheldNote}>
-                      N/A
-                    </span>
-                  ) : (
-                    <span className="truncate font-semibold text-[#2B2B2B]">{formatNumber(location.off, 0)}</span>
-                  )}
+                  <HistoryButton testId={`yoga-${slug}-off-info`} label={`${location.label}: OFF event history`} onClick={() => openHistory(slug)} />
                 </div>
               </div>
             </div>
