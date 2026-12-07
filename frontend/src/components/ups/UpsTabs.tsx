@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { UPS_UNITS } from "@/services/dashboard/config";
 import type { UpsDetail } from "@/services/dashboard/ups";
 import { fetchUpsDetail } from "./shared";
-import { UpsMonitoring } from "./UpsMonitoring";
+import { UpsDashboard } from "./UpsDashboard";
 
 /**
  * The UPS tab page (/ups): the four UPS dashboards on one page, one tab each,
@@ -57,7 +57,7 @@ export function UpsTabs({ initialData, live }: { initialData: UpsDetail; live: b
     </div>
   );
 
-  if (data) return <UpsMonitoring key={data.id} initialData={data} live={live} top={tabs} />;
+  if (data) return <UpsDashboard key={data.id} initialData={data} live={live} top={tabs} />;
   return (
     <main data-testid="ups-page" data-unit={selected} data-live={live} className="flex min-h-dvh flex-col gap-[14px] bg-[#F3F5F9] p-[12px] text-[#2B2B2B]">
       {tabs}

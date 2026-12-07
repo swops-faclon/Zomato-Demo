@@ -34,17 +34,18 @@ test("signed in, Tab Page opens the four UPS dashboards as tabs, each on its own
     const tab = page.getByTestId(`ups-tab-${unit.id}`);
     if (unit !== UPS_UNITS[0]) await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tab", { selected: true })).toHaveCount(1);
+    await expect(page.getByTestId("ups-tabs").getByRole("tab", { selected: true })).toHaveCount(1);
     await expect(root).toHaveAttribute("data-device", unit.devID, { timeout: 30_000 });
     await expect(root).toHaveAttribute("data-live", "true");
     await expect(page.getByTestId("ups-title")).toHaveText(unit.label);
-    // The whole dashboard of that UPS: alarms, gauges and its three charts on its own sensors.
+    // The standard dashboard of that UPS: alarms, the three-phase table and its chart on its own sensors.
+    await expect(root).toHaveAttribute("data-layout", "standard");
     await expect(page.locator('[data-testid^="ups-alarm-"]')).toHaveCount(10);
-    await expect(page.getByTestId("ups-gauge")).toHaveCount(15);
-    const chart = page.getByTestId("ups-chart-power");
+    await expect(page.getByTestId("ups-gauge")).toHaveCount(0);
+    const chart = page.getByTestId("ups-trend");
     await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
     await expect(chart).toHaveAttribute("data-sensors", ["D40", "D41", "D42"].map((s) => `${unit.devID}/${s}`).join(","));
-    await expect(page.getByTestId("ups-gauge").first()).toContainText(/\d/);
+    await expect(page.getByTestId("ups-row-outputPower")).toContainText(/\d/);
     if (unit === UPS_UNITS[1]) await page.screenshot({ path: "test-results/ups-tab-page.png" });
   }
   // The address keeps the open tab: a refresh returns to it.

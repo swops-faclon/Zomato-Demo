@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
 import { getSession } from "@/auth/session";
-import { UpsMonitoring } from "@/components/ups/UpsMonitoring";
+import { UpsDashboard } from "@/components/ups/UpsDashboard";
 import { getUpsDetail, upsUnit } from "@/services/dashboard/upsData";
 import type { UpsDetail } from "@/services/dashboard/ups";
 import { IOsenseError } from "@/services/iosense";
@@ -29,7 +29,7 @@ async function UpsLoader({ params }: { params: Promise<{ unit: string }> }) {
   }
   const data = live ?? (await getUpsDetail(null, id));
   if (!data) return null;
-  return <UpsMonitoring initialData={data} live={!!live} />;
+  return <UpsDashboard initialData={data} live={!!live} />;
 }
 
 /** /ups/<id>: the dashboard of one UPS (ups-1 … ups-4). */

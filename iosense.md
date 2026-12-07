@@ -804,3 +804,11 @@ Checked with two real organisations signed in (the live copy and the deployed co
 - Used by the 3D page only (`TestDashboard.tsx`): the Energy Meters list, the meter's card and "Energy by incomer". A meter's pop-up chart follows the same time picker (the existing "linked" setting of `EnergyDetail`, read from `/api/energy-trend`).
 - The Main Dashboard does not call this route; its source table and its data are unchanged.
 - Security Mode: the route is under `/api/`, so the proxy refuses it like the other data routes while Security Mode is ON and nobody is verified.
+
+## Main dashboard: UPS pages use the standard layout (2026-12-07)
+
+- The UPS pages opened from the Main Dashboard (`/ups` and `/ups/<id>`) use the standard layout (`components/ups/UpsDashboard.tsx`, `data-layout="standard"`): four KPI tiles, the three-phase table, one line chart, and the Battery, Status and Alarm Status panels.
+- The card and gauge layout (`components/ups/UpsMonitoring.tsx`, `data-layout="monitoring"`) is used only by the UPS dashboard inside the 3D Model Dashboard (`components/test3d/UpsOverlay.tsx`). It is not changed.
+- No new API or sensor. Same `GET /api/ups?unit=<id>` readings and the same `GET /api/ahu-trend` request; the one chart shows metric `power` (D40–D42) or `outputCurrent` (D16–D18), default period Today.
+- Not on the standard layout: gauges, the battery chart, chart settings and chart downloads. Those stay on the 3D page.
+- Tests: `tests/upsPage.spec.ts`, `tests/upsTabs.spec.ts`.

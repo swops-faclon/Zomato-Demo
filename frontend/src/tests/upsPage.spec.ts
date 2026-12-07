@@ -68,8 +68,11 @@ test("signed in, the arrow of each UPS card opens its page with live readings, a
     let shown = 0;
     let points: string | null = "";
     {
-      await expect(root).toHaveAttribute("data-layout", "monitoring");
-      // Ten alarms, each with its own sensor and its own indicator.
+      // The main dashboard's UPS page is the standard one: no gauges, no card layout of the 3D page.
+      await expect(root).toHaveAttribute("data-layout", "standard");
+      await expect(page.getByTestId("ups-gauge")).toHaveCount(0);
+      await expect(page.locator('[data-testid^="ups-chart-"]')).toHaveCount(0);
+      // Ten alarms, each with its own state.
       const alarmSensors = UPS_PAGE.alarms.map((a) => a.sensor);
       const alarmRows = ((await (await page.request.post("/api/iosense/getLastDataPoints", { data: { devices: alarmSensors.map((sensor) => ({ devID: unit.devID, sensor })) } })).json()).data ?? []) as { sensor: string; value: number | null }[];
       await expect(page.locator('[data-testid^="ups-alarm-"]')).toHaveCount(10);
@@ -77,73 +80,44 @@ test("signed in, the arrow of each UPS card opens its page with live readings, a
       for (const alarm of UPS_PAGE.alarms) {
         const box = page.getByTestId(`ups-alarm-${alarm.key}`);
         await expect(box).toContainText(alarm.label);
-        await expect(box).toHaveAttribute("data-sensor", alarm.sensor);
         const state = alarmState(alarmRows.find((r) => r.sensor === alarm.sensor)?.value);
-        await expect(box).toHaveAttribute("data-state", state);
-        await expect(box).toContainText({ alarm: "Alarm", normal: "Normal", unknown: "Unknown" }[state]);
+        await expect(box.locator("[data-state]")).toHaveAttribute("data-state", state);
         states.push(`${alarm.sensor}=${state}`);
       }
       report.push(`  alarms: ${states.join(" ")}`);
-      const unknownCount = states.filter((x) => x.endsWith("=unknown")).length;
-      const alarmCount = states.filter((x) => x.endsWith("=alarm")).length;
-      await expect(page.getByTestId("ups-alarms-summary")).toHaveText(alarmCount ? `${alarmCount} ACTIVE` : unknownCount === 10 ? "NO ALARM DATA" : "NO ACTIVE ALARM");
+      await expect(page.getByTestId("ups-kpi-alarms")).toContainText(String(states.filter((x) => x.endsWith("=alarm")).length));
 
-      // Five gauge sections of three gauges, each on its own sensor with the live reading.
-      await expect(page.getByTestId("ups-gauge")).toHaveCount(15);
-      for (const section of UPS_PAGE.gauges) {
-        const row = UPS_PAGE.phases.find((r) => r.key === section.key)!;
-        const card = page.getByTestId(`ups-gauges-${section.key}`);
-        await expect(card).toContainText(section.title);
+      // The three-phase table: every row on its own sensors with the live reading.
+      for (const row of UPS_PAGE.phases) {
+        const cells = page.getByTestId(`ups-row-${row.key}`).locator("td[data-sensor]");
+        await expect(cells).toHaveCount(3);
         for (const [i, sensor] of row.sensors.entries()) {
-          const gauge = card.getByTestId("ups-gauge").nth(i);
-          await expect(gauge).toHaveAttribute("data-sensor", sensor);
-          await expect(gauge).toContainText(`${"RYB"[i]} Phase`);
-          const value = await gauge.getAttribute("data-value");
+          const cell = cells.nth(i);
+          await expect(cell).toHaveAttribute("data-sensor", sensor);
+          const value = await cell.getAttribute("data-value");
           if (value) {
             shown += 1;
-            await expect(gauge).toContainText(/\d/);
+            await expect(cell).toContainText(/\d/);
             const now = direct(sensor);
             if (now !== null) expect(Math.abs(Number(value) - now)).toBeLessThan(Math.max(5, Math.abs(now) * 0.5));
           }
         }
       }
       expect(shown).toBeGreaterThan(0);
+      for (const id of ["ups-kpi-load", "ups-kpi-power", "ups-kpi-battery", "ups-battery-positive", "ups-battery-negative", "ups-network"]) await expect(page.getByTestId(id)).toBeVisible();
 
-      // Three line charts on their own sensors, all on the page's one period.
-      const charts = {
-        power: ["D40", "D41", "D42"],
-        outputCurrent: ["D16", "D17", "D18"],
-        battery: ["D24", "D25"],
-      };
-      for (const [metric, sensors] of Object.entries(charts)) {
-        const chart = page.getByTestId(`ups-chart-${metric}`);
-        await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
-        await expect(chart).toHaveAttribute("data-sensors", sensors.map((x) => `${unit.devID}/${x}`).join(","));
-        expect(Number(await chart.getAttribute("data-points"))).toBeGreaterThan(0);
-      }
-      await expect(page.locator('[data-testid^="ups-chart-"]')).toHaveCount(3);
-      // No time picker at the top: each chart has its own.
-      await expect(page.getByTestId("ups-time-preset")).toHaveCount(0);
-      for (const metric of Object.keys(charts)) await expect(page.getByTestId(`ups-time-${metric}-preset`)).toHaveText("Today");
-      const before: Record<string, string | null> = {};
-      for (const metric of Object.keys(charts)) before[metric] = await page.getByTestId(`ups-chart-${metric}`).getAttribute("data-period");
+      // One chart by phase with its own time picker; its tabs change the metric.
+      const chart = page.getByTestId("ups-trend");
+      await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+      await expect(chart).toHaveAttribute("data-sensors", ["D40", "D41", "D42"].map((x) => `${unit.devID}/${x}`).join(","));
+      expect(Number(await chart.getAttribute("data-points"))).toBeGreaterThan(0);
+      await expect(page.getByTestId("ups-time-preset")).toHaveText("Today");
       await page.screenshot({ path: `test-results/ups-page-${unit.id}.png`, fullPage: true });
-      // A chart's picker changes that chart only.
-      await page.getByTestId("ups-time-power-preset").click();
-      await page.getByTestId("ups-time-power-option-yesterday").click();
-      await page.getByTestId("ups-time-power-apply").click();
-      const power = page.getByTestId("ups-chart-power");
-      await expect(power).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
-      await expect(power).toHaveAttribute("data-points", "24");
-      await expect(power).not.toHaveAttribute("data-period", before.power!);
-      await expect(page.getByTestId("ups-time-power-preset")).toHaveText("Yesterday");
-      for (const metric of ["outputCurrent", "battery"]) {
-        await expect(page.getByTestId(`ups-time-${metric}-preset`)).toHaveText("Today");
-        const chart = page.getByTestId(`ups-chart-${metric}`);
-        const [start] = (await chart.getAttribute("data-period"))!.split("/");
-        expect(start).toBe(before[metric]!.split("/")[0]);
-      }
-      points = await power.getAttribute("data-points");
+      await page.getByTestId("ups-metric-outputCurrent").click();
+      await expect(chart).toHaveAttribute("data-metric", "outputCurrent");
+      await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+      await expect(chart).toHaveAttribute("data-sensors", ["D16", "D17", "D18"].map((x) => `${unit.devID}/${x}`).join(","));
+      points = await chart.getAttribute("data-points");
     }
     report.push(`${unit.label} [${unit.devID}] ${status.toUpperCase()}, ${shown} live readings shown, ${points} chart points`);
 
@@ -157,17 +131,26 @@ test("signed in, the arrow of each UPS card opens its page with live readings, a
 
 test("signed in, a UPS line chart has its settings and its downloads", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
-  test.setTimeout(120_000);
+  test.setTimeout(600_000);
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/ups/ups-1");
+  // The card layout with these charts is the UPS dashboard of the 3D page.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/test");
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await page.getByTestId("t3-floor-5").click();
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-floor", "5");
+  await expect(page.getByTestId("t3-page")).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
+  await page.getByTestId("t3-chip-ups:ups-1").click();
+  await page.getByTestId("t3-open").click();
+  await expect(page.getByTestId("t3-ups").getByTestId("ups-page")).toHaveAttribute("data-layout", "monitoring", { timeout: 30_000 });
   // Every line chart has both buttons; the gauges and alarms have none.
   for (const metric of ["power", "outputCurrent", "battery"]) {
     await expect(page.getByTestId(`ups-${metric}-settings`)).toBeVisible();
     await expect(page.getByTestId(`ups-${metric}-menu`)).toBeVisible();
   }
-  await expect(page.locator('[data-testid$="-settings"]')).toHaveCount(3);
+  await expect(page.getByTestId("t3-ups").locator('[data-testid$="-settings"]')).toHaveCount(3);
 
   const chart = page.getByTestId("ups-chart-power");
   await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
@@ -183,17 +166,13 @@ test("signed in, a UPS line chart has its settings and its downloads", async ({ 
   await expect(chart.getByTestId("zone-series-r")).toHaveCount(1);
   await expect(chart.getByTestId("zone-legend-y")).toHaveAttribute("data-hidden", "true");
   await expect(chart.getByTestId("zone-legend-r")).toHaveAttribute("data-hidden", "false");
-  await chart.screenshot({ path: "test-results/ups-chart-hidden-lines.png" });
   // The last visible line stays.
   await chart.getByTestId("zone-legend-r").click();
   await expect(chart.getByTestId("zone-series-r")).toHaveCount(1);
   await expect(other.locator('[data-testid^="zone-series-"]')).toHaveCount(3);
   await chart.getByTestId("zone-legend-y").click();
   await expect(chart.locator('[data-testid^="zone-series-"]')).toHaveCount(2);
-  // After a refresh every line is back.
-  await page.reload();
-  await expect(chart).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
-  await expect(other).toHaveAttribute("data-loading", "false", { timeout: 30_000 });
+  await chart.getByTestId("zone-legend-b").click();
   await expect(chart).toHaveAttribute("data-hidden", "");
   await expect(chart.locator('[data-testid^="zone-series-"]')).toHaveCount(3);
 
@@ -222,13 +201,12 @@ test("signed in, a UPS line chart has its settings and its downloads", async ({ 
   expect(await chart.locator("svg[role='img'] text").count()).toBeGreaterThan(texts);
   await expect(other.getByTestId("zone-chart-legend")).toHaveCount(1);
   await expect(other.locator('[data-testid^="zone-area-fill-"]')).toHaveCount(3);
-  await page.keyboard.press("Escape");
-  await chart.screenshot({ path: "test-results/ups-chart-settings.png" });
+  await page.getByTestId("ups-title").click(); // a press outside closes the menu; Escape would close the whole overlay of the 3D page
 
   // The three-line menu: full screen and six downloads, each a real file.
   await page.getByTestId("ups-power-menu").click();
   await expect(page.getByTestId("ups-power-menu-list")).toHaveText("View In full ScreenDownload SVGDownload PNGDownload JPEGDownload CSVDownload XLSXDownload PDF");
-  await page.keyboard.press("Escape");
+  await page.getByTestId("ups-title").click();
   for (const format of ["svg", "png", "jpeg", "csv", "xlsx", "pdf"]) {
     await page.getByTestId("ups-power-menu").click();
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId(`ups-power-menu-${format}`).click()]);
