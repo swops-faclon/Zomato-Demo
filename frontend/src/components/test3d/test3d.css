@@ -59,6 +59,8 @@
 .t3-tag { display: flex; flex-direction: column; gap: 1px; background: rgba(8, 20, 27, 0.92); border: 1.5px solid; border-radius: 7px; padding: 3px 8px; white-space: nowrap; font-size: 11px; color: #f2fbfa; transform: translateY(-50%); }
 .t3-tag b { font-size: 10.5px; letter-spacing: 0.02em; }
 .t3-tag span { font-weight: 700; font-size: 12.5px; }
+.t3-tag-open { pointer-events: auto; cursor: pointer; font-family: inherit; text-align: left; }
+.t3-tag-open:hover, .t3-tag-open:focus-visible { background: rgba(20, 40, 52, 0.96); outline: none; }
 .t3-tag-strong { box-shadow: 0 0 14px rgba(59, 130, 246, 0.7); }
 .t3-hint { position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%); z-index: 10; font-size: 11.5px; color: #6e9198; white-space: nowrap; pointer-events: none; }
 .t3-card { color: #dcedec; }

@@ -100,11 +100,11 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   const zoneTag = page.locator(".t3-labels .t3-tag").filter({ hasText: /Zone-/ });
   await expect(zoneTag).toHaveCount(1);
   await expect(zoneTag).toHaveText(/Zone-A.*\d+\.\d °C\s*\d+\.\d %$/);
-  await expect(page.getByTestId("t3-info")).not.toContainText(/Temperature|Humidity|°C/);
-  await expect(page.getByTestId("t3-info")).toContainText("Open details and charts");
+  // Floor Overview: no card on the left for a zone; a press on the pop-up opens its details.
+  await expect(page.getByTestId("t3-info")).toHaveCount(0);
   await page.waitForTimeout(1500);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/test3d-zone.png` });
-  await page.getByTestId("t3-open").click();
+  await page.getByTestId("t3-zone-popup").click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);

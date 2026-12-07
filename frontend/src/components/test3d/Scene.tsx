@@ -131,7 +131,8 @@ function Zone({
   onSelect,
   dim,
   label,
-}: PickProps & { dim: boolean; label: boolean }) {
+  onOpen,
+}: PickProps & { dim: boolean; label: boolean; onOpen?: () => void }) {
   const zone = ZONES.find((z) => `zone:${z.id}` === item.key)!;
   const pick = usePick({ item, selected, onSelect });
   const [hover, setHover] = useState(false);
@@ -200,6 +201,8 @@ function Zone({
             lines={[item.value, item.humidity ?? ""]}
             color={zone.color}
             strong={selected}
+            onOpen={selected ? onOpen : undefined}
+            testId="t3-zone-popup"
           />
         </group>
       ) : null}
@@ -395,7 +398,7 @@ function Glass({ size, color }: { size: Vec2; color: string }) {
 }
 
 /** A room: a glass box with a floor pad that takes the click; the equipment inside stays clickable. */
-function Room({ item, selected, onSelect, label }: PickProps & { label: boolean }) {
+function Room({ item, selected, onSelect, label, onOpen }: PickProps & { label: boolean; onOpen?: () => void }) {
   const pick = usePick({ item, selected, onSelect });
   const size = item.size ?? [2, 1.5];
   const color = selected ? SELECTED_COLOR : "#2A8C8C";
@@ -415,7 +418,7 @@ function Room({ item, selected, onSelect, label }: PickProps & { label: boolean 
           <meshStandardMaterial color="#2B3840" />
         </mesh>
       ))}
-      {label || selected ? <Tag y={ROOM_HEIGHT + 0.55} title={item.name} lines={[item.value, item.humidity ?? "", item.hydrogen ?? ""]} color={color} strong={selected} /> : null}
+      {label || selected ? <Tag y={ROOM_HEIGHT + 0.55} title={item.name} lines={[item.value, item.humidity ?? "", item.hydrogen ?? ""]} color={color} strong={selected} onOpen={selected ? onOpen : undefined} testId="t3-zone-popup" /> : null}
     </group>
   );
 }
@@ -550,6 +553,8 @@ export interface SceneProps {
   selected: string | null;
   system: SystemId;
   onSelect: (key: string | null) => void;
+  /** Floor Overview: a press on the pop-up of the selected zone or room opens its details and charts. */
+  onOpen?: (key: string) => void;
   resetTick: number;
   /** The open floor; null shows the whole building. */
   floor: number | null;
@@ -565,7 +570,7 @@ export interface SceneProps {
 }
 
 /** The monitored floor: zones, rooms, equipment and walking people. */
-function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "ready">) {
+function LiveFloor({ items, selected, system, onSelect, onOpen, ready }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready">) {
   const focused = items.filter((i) => i.system === system);
   // Labels of a whole system are shown only while they stay few; else only the selected thing's.
   // A zone or a room shows its readings only in the pop-up of the selected one.
@@ -583,8 +588,9 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
       ))}
       {items.map((item) => {
         const isSelected = item.key === selected;
-        if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={false} />;
-        if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={false} />;
+        const open = system === "overview" && onOpen ? () => onOpen(item.key) : undefined;
+        if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={false} onOpen={open} />;
+        if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={false} onOpen={open} />;
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
       })}
       {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}
@@ -600,7 +606,7 @@ function LiveFloor({ items, selected, system, onSelect, ready }: Pick<SceneProps
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, resetTick, floor, ready, onFloor, locked, shut, journey, daytime }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
   const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
@@ -626,7 +632,7 @@ export default function Scene({ items, selected, system, onSelect, resetTick, fl
           {floor === null ? <RoofVents /> : null}
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
-          {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} ready={ready} /> : null}
+          {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
           {floor !== null && floor !== LIVE_FLOOR && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />

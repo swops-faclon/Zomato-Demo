@@ -552,7 +552,7 @@ export function TestDashboard({
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={(key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} />
       </div>
 
       <header className="t3-bar">
@@ -679,7 +679,8 @@ export function TestDashboard({
           <nav className="t3-zones" aria-label="Zones and rooms" data-testid="t3-zones">
             {listed.map(option)}
           </nav>
-          {item ? infoCard(item) : null}
+          {/* Floor Overview: a zone or a room has no card here; a press on its pop-up over the floor opens its details. */}
+          {item && item.kind !== "zone" && item.kind !== "room" ? infoCard(item) : null}
         </div>
       ) : item && onFloorLive ? infoCard(item) : null}
 

@@ -819,3 +819,4 @@ Checked with two real organisations signed in (the live copy and the deployed co
 - Same readings as before: `data.callouts[<id>]` of `GET /api/dashboard` (temperature, humidity, hydrogen). No new API, device or sensor.
 - Removed: the notes "Energy meters: their places are not on the floor plan yet" and "Drag to turn · scroll to zoom · …". The Live text of the three cards is green and bold.
 - Code: `components/test3d/model.ts`, `Scene.tsx`, `TestDashboard.tsx`, `test3d.css`; test `tests/test3d.spec.ts`. The Main Dashboard is not changed.
+- Floor Overview (later the same day): a zone or a room opens no card on the left. A press on its pop-up over the floor opens its details and charts (the same pop-up of the main dashboard as before). In the Zones & Rooms option the card on the left stays.
