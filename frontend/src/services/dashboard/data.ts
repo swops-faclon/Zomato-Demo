@@ -23,10 +23,6 @@ import {
   POWER_SENSOR,
   SITE_TIMEZONE,
   SITE_UTC_OFFSET_MS,
-  AVERAGE_TEMPERATURE_CLUSTER,
-  PEAK_DEMAND_CLUSTER,
-  DG_CONSUMPTION_CLUSTER,
-  TOTAL_CONSUMPTION_CLUSTER,
   UPS_STATUS_SENSOR,
   UPS_UNITS,
   VRV_UNITS,
@@ -40,6 +36,7 @@ import { controlMode, deltaT } from "./ahu";
 import { runState, upsState } from "./runStatus";
 import { csuMode, tripState } from "./csu";
 import { purifierStatus, yogaCounts } from "./yoga";
+import { clusterIdsFor } from "./clusters";
 import { comparisonPeriod, DEFAULT_PRESET, periodProblem, presetPeriod, type Period } from "./period";
 import type {
   CalloutData,
@@ -278,6 +275,10 @@ export async function getDashboardData(
     { devID: m.devID, sensor: DG_ENERGY_SENSOR },
   ]);
   const yesterday = presetPeriod("yesterday", now);
+  // The clusters of the signed-in user's own organisation (clusters.ts); a cluster it does not have gives no figure.
+  const clusters = token ? await clusterIdsFor(token) : null;
+  const clusterFigure = (id: string | null | undefined, ...rest: [Period, ClusterReading, ("noData" | "value")?]) =>
+    token && id ? clusterValue(token, rest[0], id, rest[1], rest[2]) : Promise.resolve(null);
   const [latestResult, consumptionResult, tableResult, currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, monthTotal, ebToday, ebYesterday, dgToday, dgYesterday] = await Promise.allSettled([
     token ? getLastDataPoints(token, latestValuePairs()) : Promise.resolve<LastDataPoint[]>([]),
     // The BTU boxes: cooling energy today (00:00 to now), whatever range is picked.
@@ -285,16 +286,14 @@ export async function getDashboardData(
     // The source table: grid (D30) and generator (D66) energy of each incomer today (00:00 to now).
     token ? periodConsumption(token, today, tableSensors) : Promise.resolve(new Map<string, number>()),
     ...[period, earlier.period].flatMap((times) => [
-      token ? clusterValue(token, times, TOTAL_CONSUMPTION_CLUSTER.id, "consumption") : Promise.resolve(null),
-      token ? clusterValue(token, times, PEAK_DEMAND_CLUSTER.id, "average") : Promise.resolve(null),
-      token ? clusterValue(token, times, AVERAGE_TEMPERATURE_CLUSTER.id, "average") : Promise.resolve(null),
+      clusterFigure(clusters?.total, times, "consumption"),
+      clusterFigure(clusters?.peak, times, "average"),
+      clusterFigure(clusters?.temperature, times, "average"),
     ]),
-    token ? clusterValue(token, thisMonth, TOTAL_CONSUMPTION_CLUSTER.id, "consumption") : Promise.resolve(null),
+    clusterFigure(clusters?.total, thisMonth, "consumption"),
     // The "Today's EB / DG" boxes: today so far and the whole previous day, whatever range is picked.
-    ...[TOTAL_CONSUMPTION_CLUSTER.id, DG_CONSUMPTION_CLUSTER.id].flatMap((clusterID) =>
-      [today, yesterday].map((times) =>
-        token ? clusterValue(token, times, clusterID, "consumption", "value") : Promise.resolve(null),
-      ),
+    ...[clusters?.total, clusters?.dg].flatMap((clusterID) =>
+      [today, yesterday].map((times) => clusterFigure(clusterID, times, "consumption", "value")),
     ),
   ]);
   const clusterResults = [currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, monthTotal, ebToday, ebYesterday, dgToday, dgYesterday];

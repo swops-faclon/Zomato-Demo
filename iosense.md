@@ -783,3 +783,15 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - YOGA card: the ON count is the main number, with a bar for the share that is ON; Total and OFF, the purifier list and the OFF history stay.
 - A unit that is OFF has an amber tile. The whole tile opens the pop-up or the UPS page. "Tab Page" is renamed "View all UPS" (same link, `/ups`).
 - Not shown, because the card data does not hold them: the time a unit went OFF, and the load of each UPS.
+
+## More than one organisation (2026-12-07)
+
+Checked with two real organisations signed in (the live copy and the deployed copy).
+
+- **What limited the data to one organisation:** the fixed cluster ids. A cluster belongs to the organisation that made it; the second organisation has clusters with the same names and other ids, so IOsense answered "N/A" for the configured ids. The `organisation` request header was not the limit: IOsense gave the same answers with it and without it, for both users.
+- **Clusters:** `frontend/src/services/dashboard/clusters.ts` finds each cluster in the signed-in user's own list: by the configured id when the user can read it, or else by its name (letter case and repeated spaces ignored). New call: `loadEntitiesGen`, `PUT /api/account/load-entities-gen/{page}/{limit}` (`frontend/src/services/iosense/clusters.ts`), kept 10 minutes per signed-in token. A cluster the organisation does not have gives "No data"; nothing is taken from another organisation.
+- **Names looked for:** `Gurgoan 5th floor Total Consumption`, `gurgoan 5th floor kw insight`, `5th Floor Average Temp`, `Bangalore 5th Floor DG Total Comsumption`. The second organisation has the first three; it has no DG cluster, so its "Today's DG" box has no data until that cluster is made there.
+- **Organisation of a user:** the one IOsense names in the SSO answer. A sign-in whose answer names no organisation is refused with a clear message.
+- **Saved sessions:** one per organisation (`frontend/src/auth/sharedSession.ts`). A browser picks its organisation's session by a signed, httpOnly cookie `iosense_org` set at SSO sign-in. A browser without it gets a saved session only while a single organisation is saved on that server; with two or more it must sign in. A forged or unknown organisation gets none.
+- **Not changed:** device ids, sensor ids, calculations, layout, Security Mode. Device readings were already returned to both organisations.
+- **Limit:** the dashboard is the dashboard of one building (fixed device and sensor ids). An organisation sees values only for the devices IOsense shares with it.

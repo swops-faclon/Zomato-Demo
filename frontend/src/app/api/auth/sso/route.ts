@@ -3,7 +3,7 @@ import { SESSION_COOKIE } from "@/auth/config";
 import { redirectTo } from "@/auth/redirect";
 import { safeNextPath } from "@/auth/safeNext";
 import { encodeSession, sessionCookieOptions } from "@/auth/session";
-import { saveSharedSession } from "@/auth/sharedSession";
+import { makeOrgCookie, ORG_COOKIE, ORG_COOKIE_MAX_AGE_SECONDS, saveSharedSession } from "@/auth/sharedSession";
 import { validateSSOToken } from "@/services/iosense/sso";
 
 /**
@@ -25,10 +25,16 @@ async function signIn(token: string, next: string) {
 
   try {
     const session = await validateSSOToken(token);
-    // Kept on the server too, so the application stays signed in when it is opened again.
+    // The organisation is the one IOsense names for this user. Without it nothing is loaded: no other organisation stands in.
+    if (!session.organisation) {
+      return loginWith("IOsense did not name an organisation for this user, so no data can be loaded. Please contact your IOsense administrator.");
+    }
+    // Kept on the server too, under its organisation, so the application stays signed in when it is opened again.
     saveSharedSession(session);
     const response = redirectTo(next, 303);
     response.cookies.set(SESSION_COOKIE, encodeSession(session), sessionCookieOptions());
+    // This browser's organisation, signed: it picks that organisation's saved session later, and no other.
+    response.cookies.set(ORG_COOKIE, makeOrgCookie(session.organisation), { ...sessionCookieOptions(), maxAge: ORG_COOKIE_MAX_AGE_SECONDS });
     return response;
   } catch (e) {
     console.error("[auth] SSO sign-in failed:", (e as Error)?.message);
