@@ -6,7 +6,7 @@ import { Panel } from "./Panel";
 export function HvacCard({ hvac }: { hvac: DashboardData["hvac"] }) {
   return (
     <Panel title="Total HVAC Consumption" testId="hvac-card" className="lg:flex-[192]">
-      <div className="mb-3 flex min-h-[2.25rem] flex-1 items-center justify-between rounded border border-[#E5E5E5] px-2">
+      <div className="mb-3 flex min-h-[2.25rem] flex-1 items-center justify-center gap-2 rounded border border-[#E5E5E5] px-2">
         <span className="text-[14px] text-[#646465]">Total</span>
         <span className="text-[14px] font-semibold text-[#2B2B2B]">
           {formatWithUnit(hvac.totalKwh, "kWh")}
