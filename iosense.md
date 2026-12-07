@@ -766,3 +766,12 @@ Charts: `getWidgetData` through `GET /api/ahu-trend?unit=<id>&metric=power|outpu
 - In the building overview the roof has: a lift and stair room, two fresh-air units with louvres joined by ducts, four outdoor cooling units with fans that turn, four exhaust fans and two turbine ventilators that spin.
 - There is no drawing of the real roof: the count and the positions are a general arrangement.
 - Files: `frontend/src/components/test3d/RoofVents.tsx` (new), `RoofSign.tsx` (shares the roof height), `Scene.tsx` (one line, overview only).
+
+## Session kept on the server (2026-12-07)
+
+- Decision of the owner on 2026-12-07: the application stays signed in to IOsense when it is opened again, in any browser. With Security Mode OFF, anyone who has the address then sees live data without a sign-in of their own.
+- No new IOsense API call. `validateSSOToken` is used as before; its result is now also saved on the server.
+- `frontend/src/auth/sharedSession.ts`: the session is written to `frontend/data/iosense-session.json` (out of git, mode 600) at each successful SSO sign-in, and used for a request whose browser has no session cookie. A browser's own cookie comes first.
+- It is removed when IOsense refuses its token (`/api/auth/logout?reason=expired`). Then one new SSO sign-in is needed: open the app with `?token=<sso>`.
+- Security Mode ON still closes the data as before. `IOSENSE_SESSION_FILE=off` turns the saved session off (the tests use this).
+- Limit: the lifetime of the IOsense token is set by IOsense and is not known here.

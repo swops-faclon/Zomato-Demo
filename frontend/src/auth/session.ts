@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "./config";
+import { readSharedSession } from "./sharedSession";
 
 export interface Session {
   /** IOsense JWT, stored without the "Bearer " prefix. */
@@ -45,8 +46,11 @@ export function decodeSession(raw: string | undefined): Session | null {
   }
 }
 
-/** Read the current session from the httpOnly cookie, or null when signed out. */
+/**
+ * Read the current session: the browser's own httpOnly cookie, or else the session the server
+ * keeps from the last SSO sign-in (auth/sharedSession.ts). Null when there is neither.
+ */
 export async function getSession(): Promise<Session | null> {
   const store = await cookies();
-  return decodeSession(store.get(SESSION_COOKIE)?.value);
+  return decodeSession(store.get(SESSION_COOKIE)?.value) ?? readSharedSession();
 }

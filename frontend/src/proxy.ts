@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
+import { readSharedSession } from "@/auth/sharedSession";
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
 
 // Kept in sync with SESSION_COOKIE in auth/config.ts (that module is server-only).
@@ -37,7 +38,8 @@ const SESSION_COOKIE = "iosense_session";
  */
 export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
-  const hasSession = request.cookies.has(SESSION_COOKIE);
+  // Signed in: this browser has a session cookie, or the server keeps a session from the last SSO sign-in.
+  const hasSession = request.cookies.has(SESSION_COOKIE) || readSharedSession() !== null;
   // Security Mode ON: what this browser may have depends on the access session made at reception
   // (security/access.ts): the data APIs for an Admin or an Employer, the other pages for an Admin only.
   const on = isSecurityModeOn();

@@ -3,6 +3,7 @@ import { SESSION_COOKIE } from "@/auth/config";
 import { redirectTo } from "@/auth/redirect";
 import { safeNextPath } from "@/auth/safeNext";
 import { encodeSession, sessionCookieOptions } from "@/auth/session";
+import { saveSharedSession } from "@/auth/sharedSession";
 import { validateSSOToken } from "@/services/iosense/sso";
 
 /**
@@ -24,6 +25,8 @@ async function signIn(token: string, next: string) {
 
   try {
     const session = await validateSSOToken(token);
+    // Kept on the server too, so the application stays signed in when it is opened again.
+    saveSharedSession(session);
     const response = redirectTo(next, 303);
     response.cookies.set(SESSION_COOKIE, encodeSession(session), sessionCookieOptions());
     return response;
