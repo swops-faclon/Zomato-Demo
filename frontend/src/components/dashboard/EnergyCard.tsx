@@ -2,6 +2,7 @@ import type { DashboardData } from "@/services/dashboard/types";
 import { formatNumber, formatWithUnit } from "./format";
 import { Arrow, consumptionChange } from "./ConsumptionCard";
 import { Panel } from "./Panel";
+import { pressable } from "./pressable";
 
 interface DayFigures {
   current: number | null;
@@ -13,7 +14,7 @@ interface DayFigures {
  * whole previous day: an arrow, the difference in kWh and the percentage.
  * Red and up for more than yesterday, green and down for less.
  */
-function TodayBox({ testId, label, figures }: { testId: string; label: string; figures: DayFigures }) {
+function TodayBox({ testId, label, figures, onOpen }: { testId: string; label: string; figures: DayFigures; onOpen?: () => void }) {
   const change = consumptionChange(figures.current, figures.previous);
   const color = change?.direction === "up" ? "#D92D20" : change?.direction === "down" ? "#00A251" : "#646465";
   const two = (value: number) => formatNumber(value, 2);
@@ -23,6 +24,7 @@ function TodayBox({ testId, label, figures }: { testId: string; label: string; f
       data-current={figures.current ?? ""}
       data-previous={figures.previous ?? ""}
       data-change={change?.direction ?? ""}
+      {...pressable(onOpen, `${label}: view trend`)}
       className="flex min-h-[60px] min-w-0 flex-wrap content-center items-start justify-between gap-x-2 gap-y-1.5 rounded border border-[#E5E5E5] px-2 py-2"
     >
       <span className="truncate text-[14px] leading-none text-[#646465]">{label}</span>
@@ -49,21 +51,30 @@ function TodayBox({ testId, label, figures }: { testId: string; label: string; f
 
 /**
  * Energy use of the floor's incomer meters over the picked time range. The
- * "Total" box (Total Consumption cluster, running month) and the two "Today's"
+ * "Total" box (Total Consumption cluster, today) and the two "Today's"
  * boxes (clusters, today against the previous day) do not follow the picked range.
  */
-export function EnergyCard({ energy, onSourceClick }: { energy: DashboardData["energy"]; onSourceClick?: (devID: string) => void }) {
+export function EnergyCard({
+  energy,
+  onSourceClick,
+  onBoxClick,
+}: {
+  energy: DashboardData["energy"];
+  onSourceClick?: (devID: string) => void;
+  /** A press on the Total box or a Today's box opens something (another floor's trend pop-up); left out, they open nothing. */
+  onBoxClick?: (box: "total" | "eb" | "dg") => void;
+}) {
   return (
     <Panel title="Total Energy Consumption" testId="energy-card" className="lg:flex-[513]">
-      <div className="mb-3 flex shrink-0 items-center justify-center gap-2 rounded border border-[#E5E5E5] px-2 py-2.5">
+      <div data-testid="energy-total-box" {...pressable(onBoxClick && (() => onBoxClick("total")), "Total: view trend")} className="mb-3 flex shrink-0 items-center justify-center gap-2 rounded border border-[#E5E5E5] px-2 py-2.5">
         <span className="text-[14px] leading-none text-[#646465]">Total</span>
         <span data-testid="energy-total" className="text-[14px] font-semibold leading-none text-[#2B2B2B]">
           {formatWithUnit(energy.totalKwh, "kWh")}
         </span>
       </div>
       <div className="mb-3 grid shrink-0 grid-cols-2 gap-3">
-        <TodayBox testId="energy-eb-today" label="Today’s EB (Grid)" figures={energy.today.ebKwh} />
-        <TodayBox testId="energy-dg-today" label="Today’s DG (Generator)" figures={energy.today.dgKwh} />
+        <TodayBox testId="energy-eb-today" label="Today’s EB (Grid)" figures={energy.today.ebKwh} onOpen={onBoxClick && (() => onBoxClick("eb"))} />
+        <TodayBox testId="energy-dg-today" label="Today’s DG (Generator)" figures={energy.today.dgKwh} onOpen={onBoxClick && (() => onBoxClick("dg"))} />
       </div>
       <div
         role="table"

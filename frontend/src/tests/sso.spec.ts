@@ -197,10 +197,11 @@ test("signed in, the same layout shows live IOsense data", async ({ page, contex
   const directPoints = Object.values((await direct.json()).data.data.month as Record<string, { data: number }[]>);
   expect(Math.abs(directPoints[0][0].data - body.data.energy.today.ebKwh.previous)).toBeLessThan(0.01);
 
-  // Energy card "Total": the cluster's consumption for the running month, on any range.
-  const monthTotalText = (await page.getByTestId("energy-total").textContent())!;
-  expect(monthTotalText).toMatch(/^[\d,]+\.\d kWh$/);
-  expect(Math.abs(body.data.energy.totalKwh - comparison.currentKwh)).toBeLessThan(50);
+  // Energy card "Total": the cluster's consumption today, on any range (the same read as Today's EB).
+  const totalText = (await page.getByTestId("energy-total").textContent())!;
+  expect(totalText).toMatch(/^[\d,]+\.\d kWh$/);
+  expect(body.data.energy.totalKwh).toBe(body.data.energy.today.ebKwh.current);
+  expect(body.data.energy.totalKwh).toBeLessThan(comparison.currentKwh);
 
   await page.getByTestId("time-preset").click();
   await page.getByTestId("time-option-today").click();
@@ -208,7 +209,7 @@ test("signed in, the same layout shows live IOsense data", async ({ page, contex
   await expect(dashboard).not.toHaveAttribute("data-period", monthPeriod, { timeout: 60_000 });
   const todayBody = await (await page.request.get(`/api/dashboard?start=${presetPeriod("today", Date.now()).startTime}&end=${Date.now()}`)).json();
   expect(Math.abs(todayBody.data.energy.totalKwh - body.data.energy.totalKwh)).toBeLessThan(50);
-  expect(todayBody.data.energy.totalKwh).toBeGreaterThan(todayBody.data.comparison.currentKwh);
+  expect(Math.abs(todayBody.data.energy.totalKwh - todayBody.data.comparison.currentKwh)).toBeLessThan(50);
   await expect(page.getByTestId("energy-total")).toHaveText(/^[\d,]+\.\d kWh$/);
   await expect(page.getByTestId("consumption-previous")).toContainText(/^Last Month \([\d,]+\.\d\d kWh\)$/);
   await expect(page.getByTestId("energy-card")).toContainText("Today’s EB (Grid)");

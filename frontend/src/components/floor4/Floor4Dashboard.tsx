@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatNumber } from "@/components/dashboard/format";
 import { ComparisonCard } from "@/components/dashboard/ConsumptionCard";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { EnergyCard } from "@/components/dashboard/EnergyCard";
@@ -9,14 +10,15 @@ import { HvacCard } from "@/components/dashboard/HvacCard";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { TimePicker } from "@/components/dashboard/TimePicker";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
-import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, vrvWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
-import { DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
+import { comparisonPeriod, DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData } from "@/services/dashboard/types";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
 import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
 import { Floor4PlanEdit } from "./Floor4PlanEdit";
+import { Floor4TrendDetail, type TrendLine } from "./Floor4TrendDetail";
 import { floor4Areas, floor4Boxes, FLOOR4_PLAN } from "./plan";
 
 const REFRESH_MS = 60_000;
@@ -117,7 +119,48 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
 
   // Only elements that are mapped now have a value on the page.
   const data = useMemo(() => floor4Data(base, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id])), layout), [base, values, mapping, layout]);
-  const comparison = data.comparison;
+  // The earlier period the cards are compared with: the equivalent of the range picked on this page, as on the 5th floor.
+  const earlier = useMemo(() => comparisonPeriod(selection.period), [selection.period]);
+
+  // The pop-up of a data card or element: its mapped readings and their trend chart, as the 5th floor's pop-ups.
+  const [trendOpen, setTrendOpen] = useState<{ title: string; parts: [id: string, label: string, unit: string][] } | null>(null);
+  const closeTrend = useCallback(() => setTrendOpen(null), []);
+  const trendLines = useMemo<TrendLine[]>(
+    () =>
+      (trendOpen?.parts ?? [])
+        .filter(([id]) => mapping[id])
+        .map(([id, label, unit]) => {
+          const reading = values[id];
+          const shown = reading?.unit || unit;
+          return { id, label, unit: shown, now: reading && reading.value !== null ? `${formatNumber(reading.value, 2)}${shown ? ` ${shown}` : ""}` : "" };
+        }),
+    [trendOpen, mapping, values],
+  );
+  const { energy, hvac } = layout;
+  const openBox = (box: "total" | "eb" | "dg") => {
+    const part = box === "total" ? energy.total : box === "eb" ? energy.ebToday : energy.dgToday;
+    setTrendOpen({ title: box === "total" ? `${energy.title} · ${part.label}` : part.label, parts: [[part.id, part.label, "kWh"]] });
+  };
+  const openRow = (rowId: string) => {
+    const row = energy.rows.find((r) => r.id === rowId);
+    if (row) setTrendOpen({ title: row.label, parts: [[rowWidget(row.id, "eb"), "EB", "kWh"], [rowWidget(row.id, "dg"), "DG", "kWh"]] });
+  };
+  const openMeter = (label: string | null) => {
+    const meter = label === null ? hvac.total : hvac.meters.find((m) => m.label === label);
+    if (meter) setTrendOpen({ title: label === null ? `${hvac.title} · ${meter.label}` : meter.label, parts: [[meter.id, label === null ? "Total" : meter.label, "kWh"]] });
+  };
+  const openAhu = (id: string) => {
+    const unit = layout.ahuCsu.find((u) => u.id === id);
+    if (unit) setTrendOpen({ title: unit.label, parts: [[unit.id, "Run status (1 ON, 0 OFF)", ""]] });
+  };
+  const openVrv = (id: string) => {
+    const unit = layout.vrv.find((u) => u.id === id);
+    if (unit) setTrendOpen({ title: unit.label, parts: [[vrvWidget(unit.id, "temperature"), "Room temperature", "°C"], [vrvWidget(unit.id, "error"), "Error", ""]] });
+  };
+  const openYoga = (id: string) => {
+    const location = layout.yoga.find((l) => l.id === id);
+    if (location) setTrendOpen({ title: `YOGA · ${location.label}`, parts: [[yogaWidget(location.id), "Total", ""]] });
+  };
 
   return (
     <div data-testid="dashboard-floor4" data-floor="4" data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
@@ -157,15 +200,17 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
                 title={kpi.title}
                 unit={values[kpi.id]?.unit || kpi.unit}
                 current={mapping[kpi.id] ? (values[kpi.id]?.value ?? null) : null}
-                previous={null}
-                previousLabel={comparison.previousLabel}
-                previousPeriod={comparison.previousPeriod}
+                previous={mapping[kpi.id] ? (values[kpi.id]?.previous ?? null) : null}
+                previousLabel={earlier.label}
+                previousPeriod={earlier.period}
                 period={selection.period}
                 state={!mapping[kpi.id] ? "signedOut" : loading || !(kpi.id in values) ? "loading" : "ready"}
                 icon={kpi.icon}
                 iconColor={kpi.iconColor}
                 glow={kpi.glow}
-                hidePrevious
+                // Only a card mapped to a cluster has a figure for the earlier period; a sensor gives its latest reading.
+                hidePrevious={mapping[kpi.id]?.mode !== "cluster" || values[kpi.id]?.previous === undefined}
+                onOpen={() => setTrendOpen({ title: kpi.title, parts: [[kpi.id, kpi.title, kpi.unit]] })}
               />
             ))}
           </div>
@@ -181,15 +226,16 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
           />
         </div>
         <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
-          <EnergyCard energy={data.energy} />
-          <HvacCard hvac={data.hvac} />
-          <Floor4AhuCard layout={layout} values={values} />
-          <Floor4VrvCard layout={layout} values={values} />
-          <Floor4YogaCard layout={layout} values={values} />
+          <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} />
+          <HvacCard hvac={data.hvac} onMeterClick={openMeter} />
+          <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} />
+          <Floor4VrvCard layout={layout} values={values} onOpen={openVrv} />
+          <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />
         </div>
       </div>
       {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
+      {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} onClose={closeTrend} /> : null}
       {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={setImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>

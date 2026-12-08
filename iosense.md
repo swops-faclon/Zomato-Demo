@@ -124,7 +124,7 @@ Same card and same comparison rules as Total Consumption; both follow the global
 ### "Total" box of the Total Energy Consumption card (changed 2026-12-04)
 
 - Source: cluster `Gurgoan 5th  floor Total Consumption` (id `69cf8c8568be9480195bb430`), `operator: "consumption"`, `clusterOperator: "sum"`, `timeFrame: "month"`.
-- Always the running calendar month (1st, 00:00 to now). It does not follow the global time picker and has no comparison.
+- Today, 00:00 to now (changed from the running calendar month on 2026-12-08). It does not follow the global time picker and has no comparison.
 - The EB/DG boxes and the source table below it still follow the time picker and come from the six incomer meters.
 
 ### "Today's EB (Grid)" and "Today's DG (Generator)" boxes (changed 2026-12-04)
@@ -848,7 +848,7 @@ Main dashboard only (`/?floor=4`). The 5th floor and the 3D Model Dashboard are 
 
 - **What a mapped element shows:**
   - Device and sensor: the sensor's latest reading, with the sensor's own unit where the element shows a unit.
-  - Cluster (data cards, toggle ON): Total Consumption = energy of the cluster over the picked range; Peak Demand and Average Temperature = average of the cluster over the picked range (the same reading as the 5th floor's cards); Energy Total = energy of the running month; Today's EB / DG, HVAC Total and BTU 1 to 3 = energy of today.
+  - Cluster (data cards, toggle ON): Total Consumption = energy of the cluster over the picked range; Peak Demand and Average Temperature = average of the cluster over the picked range (the same reading as the 5th floor's cards); Energy Total, Today’s EB / DG, HVAC Total and BTU 1 to 3 = energy of today.
   - AHU / CSU: ON image for 1, OFF for 0, N/A for anything else.
 - With nothing mapped the page asks IOsense for nothing. Mapped values refresh every minute and when the floor's time picker changes.
 - No LAYOUT button was built: the page had none, and background upload was not part of this request.
@@ -879,3 +879,13 @@ Main dashboard only (`/?floor=4`). The 3D page and the 5th floor are not changed
 - **Zone boundary** (EDIT FLOOR LAYOUT): each zone has a boundary of 3 to 80 corners, or none. "Draw boundary" / "Draw again" sets it corner by corner; then a corner can be dragged, added on a side, or taken away. Saved with the zone (`area`) in `frontend/data/floor4-layout.json`. A boundary that is not the first-drawn one is drawn over the picture.
 - **Zone pop-up** (main dashboard, `/?floor=4`): a press on a zone's box or inside its boundary opens the same pop-up as the 5th floor (status, latest readings, Temperature & Humidity trend, own time picker). Its sensors are the ones mapped to the zone's Temperature and Humidity in EDIT. API: `GET /api/floor4/zone-trend?zone=&start=&end=`; IOsense functions: `getLastDPsofDevicesAndSensorCalibrated` and `getWidgetData` (the same read as `/api/zone-trend`). An unmapped zone reads nothing.
 - **3D page, Floor 4**: reads `GET /api/floor4/layout`, `/api/floor4/mapping` and `/api/floor4/values` when the floor is opened and every 60 s. Zones (names, colours, boundaries), the picture, and the energy rows, BTU meters, headline values, AHU / CSU, VRV and YOGA elements are the main dashboard's; mapped elements show their values, and a mapped zone opens its pop-up. With nothing mapped it asks IOsense for nothing and says "Floor 4: no data mapped yet".
+
+## 4th floor: earlier-period comparison and a trend chart for every data card and element (2026-12-08)
+
+Main dashboard only (`/?floor=4`). The 5th floor and the 3D page are not changed.
+
+- **Comparison**: a card mapped to a **cluster** also shows the figure of the earlier period and the change, as on the 5th floor. Headline cards and BTU meters: the equivalent earlier range of the page's time picker. Today's EB / Today's DG: the whole of yesterday. Read by `GET /api/floor4/values` (`previous` beside `value`); IOsense function: `getWidgetData` (the same cluster read, on the earlier range). A card mapped to a **device and sensor** shows the latest reading and has no earlier-period figure.
+- **Trend pop-up**: a press on a headline card, a Today's box, the info button of an energy row (EB and DG lines), a BTU meter, or an AHU / CSU, VRV or YOGA element opens a pop-up with the value now and a line chart of the mapped source, with its own time picker (starts at Today), full screen and download. API: `GET /api/floor4/trend?ids=<element>[,<element>]&start=&end=` (signed-in session; at most 2 elements; an element that is not on the layout or is not mapped is refused). IOsense function: `getWidgetData` (sensor: mean of each hour, day or month; cluster: consumption or average of each hour, day or month).
+- An element with nothing mapped opens the pop-up with "Nothing is mapped" and asks IOsense for nothing. Nothing is sent to a device.
+- **Energy card "Total"** (both floors, by the user's instruction of 2026-12-08): the Total Consumption cluster's energy **today** (00:00 to now), not the running month. 5th floor: the same `getWidgetData` read as Today's EB (`/api/dashboard`, `energy.totalKwh`). 4th floor: the cluster mapped to "Total Energy Consumption · Total", read for today.
+- **Energy table rows, EB and DG** (both floors, by the user's instruction of 2026-12-08): the energy each meter used **today** (00:00 to now). 5th floor: as before (`periodConsumption`, `getWidgetData`, type `device`, operator `consumption`). 4th floor: a row mapped to a device and sensor is now read the same way, not as the meter's running reading; its trend pop-up gives the energy used in each hour, day or month.

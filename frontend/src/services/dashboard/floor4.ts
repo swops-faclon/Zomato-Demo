@@ -15,8 +15,8 @@ import type { IconName } from "@/components/dashboard/icons";
 /** How a cluster is read for a data card: energy used, or the average of its members; and over which time. */
 export interface ClusterRead {
   read: "consumption" | "average";
-  /** period: the page's time picker. today: 00:00 to now. month: the running calendar month. */
-  range: "period" | "today" | "month";
+  /** period: the page's time picker. today: 00:00 to now. */
+  range: "period" | "today";
 }
 
 export type WidgetType = "Card" | "Widget" | "Table row" | "Status";
@@ -83,7 +83,7 @@ export const FLOOR4_LAYOUT = {
   ],
   energy: {
     title: "Total Energy Consumption",
-    total: { id: "energy-total", label: "Total", cluster: { read: "consumption", range: "month" } as ClusterRead },
+    total: { id: "energy-total", label: "Total", cluster: TODAY },
     ebToday: { id: "energy-eb-today", label: "Today’s EB (Grid)", cluster: TODAY },
     dgToday: { id: "energy-dg-today", label: "Today’s DG (Generator)", cluster: TODAY },
     rows: [
@@ -233,6 +233,11 @@ export interface Floor4Value {
   unit: string;
   /** ISO time of a sensor's reading; null for a cluster or when there is no reading. */
   time: string | null;
+  /**
+   * A data card mapped to a cluster: the same figure for the earlier period it is compared with
+   * (the picked range: the equivalent earlier range; today: the whole of yesterday). Absent when there is none.
+   */
+  previous?: number | null;
 }
 export type Floor4Values = Record<string, Floor4Value>;
 
@@ -259,23 +264,24 @@ const NO_READING = { value: null, unit: "", time: null };
  */
 export function floor4Data(base: DashboardData, values: Floor4Values = {}, layout: Floor4Layout = FLOOR4_LAYOUT): DashboardData {
   const v = (id: string) => values[id]?.value ?? null;
+  const before = (id: string) => values[id]?.previous ?? null;
   const reading = (id: string, unit: string) => (values[id] ? { value: values[id].value, unit: values[id].unit || unit, time: values[id].time } : { ...NO_READING, unit });
   const { energy, hvac } = layout;
-  const none = { current: null, previous: null };
   return {
     generatedAt: base.generatedAt,
     period: base.period,
-    comparison: { ...base.comparison, currentKwh: v("kpi-consumption"), previousKwh: null, peakKw: { current: v("kpi-demand"), previous: null }, temperatureC: { current: v("kpi-temperature"), previous: null } },
+    comparison: { ...base.comparison, currentKwh: v("kpi-consumption"), previousKwh: before("kpi-consumption"), peakKw: { current: v("kpi-demand"), previous: before("kpi-demand") }, temperatureC: { current: v("kpi-temperature"), previous: before("kpi-temperature") } },
     kpis: { totalConsumptionKwh: v("kpi-consumption"), demandKw: v("kpi-demand"), averageTemperature: v("kpi-temperature") },
     callouts: Object.fromEntries(
       layout.zones.map((z): [string, CalloutData] => [z.id, { temperature: reading(zoneWidget(z.id, "temperature"), "°C"), humidity: reading(zoneWidget(z.id, "humidity"), "%") }]),
     ) as Record<CalloutId, CalloutData>,
     energy: {
       totalKwh: v(energy.total.id),
-      today: { ebKwh: { ...none, current: v(energy.ebToday.id) }, dgKwh: { ...none, current: v(energy.dgToday.id) } },
+      today: { ebKwh: { current: v(energy.ebToday.id), previous: before(energy.ebToday.id) }, dgKwh: { current: v(energy.dgToday.id), previous: before(energy.dgToday.id) } },
       ebKwh: null,
       dgKwh: null,
-      rows: energy.rows.map((r) => ({ label: r.label, devID: "", ebKwh: v(rowWidget(r.id, "eb")), dgKwh: v(rowWidget(r.id, "dg")) })),
+      // A row is known by its own id (no device id is written in the layout).
+      rows: energy.rows.map((r) => ({ label: r.label, devID: r.id, ebKwh: v(rowWidget(r.id, "eb")), dgKwh: v(rowWidget(r.id, "dg")) })),
     },
     hvac: { totalKwh: v(hvac.total.id), meters: hvac.meters.map((m) => ({ label: m.label, value: v(m.id), unit: "kWh" })) },
     vrv: [],

@@ -1,3 +1,4 @@
+import { pressable } from "./pressable";
 import { describePeriod, type Period } from "@/services/dashboard/period";
 import { ICONS, type IconName } from "./icons";
 
@@ -61,6 +62,8 @@ interface ComparisonCardProps {
   glow: string;
   /** The line of the earlier period is left empty (a floor whose card has no earlier figure to show). */
   hidePrevious?: boolean;
+  /** A press on the card opens something (another floor's trend pop-up); left out, the card opens nothing. */
+  onOpen?: () => void;
 }
 
 /**
@@ -83,6 +86,7 @@ export function ComparisonCard({
   iconColor,
   glow,
   hidePrevious = false,
+  onOpen,
 }: ComparisonCardProps) {
   const { origin, size, d } = ICONS[icon];
   const change = consumptionChange(current, previous);
@@ -96,8 +100,9 @@ export function ComparisonCard({
       data-previous={previous ?? ""}
       data-change={change?.direction ?? ""}
       data-state={state}
+      {...pressable(onOpen, `${title}: view trend`)}
       className="flex min-w-0 items-stretch justify-between gap-3 rounded border border-[#D2D2D2] px-5 py-3"
-      style={{ background: `linear-gradient(120deg, #ffffff 66%, ${glow} 100%)` }}
+      style={{ cursor: onOpen ? "pointer" : undefined, background: `linear-gradient(120deg, #ffffff 66%, ${glow} 100%)` }}
     >
       <div className="flex min-w-0 flex-col justify-between">
         <p className="truncate text-[14px] leading-none text-[#646465]">{title}</p>

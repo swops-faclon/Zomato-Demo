@@ -138,7 +138,7 @@ export interface DashboardData {
   };
   callouts: Record<CalloutId, CalloutData>;
   energy: {
-    /** Total Consumption cluster, running calendar month; does not follow the time picker. */
+    /** Total Consumption cluster, today (00:00 to now); does not follow the time picker. */
     totalKwh: number | null;
     /**
      * The "Today's EB" and "Today's DG" boxes: each cluster's consumption today

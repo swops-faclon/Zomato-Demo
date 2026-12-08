@@ -743,3 +743,121 @@ test("3D page, signed in: Floor 4 follows the main dashboard's 4th-floor layout 
   expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
 });
+
+test("main dashboard, signed in: cluster cards are compared with the earlier period, and every data card and element opens its trend chart", async ({ page, baseURL, request }) => {
+  expect((await request.get("/api/floor4/trend?ids=kpi-consumption&start=1&end=2")).status()).toBe(401);
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
+  // Real sources of the account: a cluster for two data cards, a device and sensor for a table row and a VRV unit.
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[]; clusters: { id: string; name: string }[] };
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const sensor = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  const cluster = { mode: "cluster", clusterID: options.clusters[0].id };
+  const mapped = { "kpi-consumption": cluster, "energy-eb-today": cluster, "kpi-demand": sensor, "energy-row-sdb-s1-eb": sensor, "vrv-board-room-1-temperature": sensor };
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: mapped } })).ok()).toBe(true);
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toHaveAttribute("data-mapped-count", "5");
+  await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-state", "ready", { timeout: 90_000 });
+
+  // The comparison: the cluster card has the figure of the earlier period, the same one IOsense gives; the sensor card has none.
+  const period = (await root.getAttribute("data-period"))!.split("/");
+  const values = (await (await page.request.get(`/api/floor4/values?start=${period[0]}&end=${period[1]}`)).json()).data as Record<string, { value: number | null; previous?: number | null; unit: string; time: string | null }>;
+  expect("previous" in values["kpi-consumption"]).toBe(true);
+  expect("previous" in values["energy-eb-today"]).toBe(true);
+  expect("previous" in values["kpi-demand"]).toBe(false);
+  // A row of the energy table is the energy the meter used today, as on the 5th floor, not the meter's running reading.
+  expect(values["energy-row-sdb-s1-eb"]).toMatchObject({ unit: "kWh", time: null });
+  const rowTrend = (await (await page.request.get(`/api/floor4/trend?ids=energy-row-sdb-s1-eb&start=${period[0]}&end=${period[1]}`)).json()).data as { series: { kind: string }[] };
+  expect(rowTrend.series[0].kind).toBe("consumption");
+  const before = values["kpi-consumption"].previous ?? null;
+  await expect(page.getByTestId("kpi-consumption-previous")).toContainText(before === null ? "Last Month (no data)" : "Last Month (");
+  if (before !== null) expect(Math.abs(Number(await page.getByTestId("kpi-consumption").getAttribute("data-previous")) - before)).toBeLessThan(Math.max(1, Math.abs(before) * 0.01));
+  if (before !== null && values["kpi-consumption"].value !== null && before !== values["kpi-consumption"].value) await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-change", /up|down/);
+  await expect(page.getByTestId("kpi-demand-previous")).toHaveText("");
+  // Today's EB against the whole of yesterday, as on the 5th floor.
+  const ebBefore = values["energy-eb-today"].previous ?? null;
+  await expect(page.getByTestId("energy-eb-today")).toHaveAttribute("data-previous", ebBefore === null ? "" : String(ebBefore));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-comparison.png` });
+
+  // A data card: its pop-up with the trend chart, on its own time picker (Today).
+  const dialog = page.getByTestId("f4-trend-dialog");
+  await page.getByTestId("kpi-consumption").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("Total Consumption");
+  await expect(dialog).toHaveAttribute("data-preset", "today");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("f4-trend-error")).toHaveCount(0);
+  await expect(page.getByTestId("f4-trend-periodicity")).toContainText("Hourly");
+  const asked = (await dialog.getAttribute("data-period"))!.split("/");
+  const trend = (await (await page.request.get(`/api/floor4/trend?ids=kpi-consumption&start=${asked[0]}&end=${asked[1]}`)).json()).data as { series: { id: string; kind: string }[]; points: { time: number; values: Record<string, number | null> }[]; periodicity: string };
+  expect(trend.series).toMatchObject([{ id: "kpi-consumption", kind: "consumption" }]);
+  expect(trend.periodicity).toBe("hour");
+  await expect(page.getByTestId("zone-chart")).toHaveAttribute("data-points", String(trend.points.length));
+  // Another range of the pop-up does not move the page's range.
+  await page.getByTestId("f4-trend-time-preset").click();
+  await page.getByTestId("f4-trend-time-option-previous7Days").click();
+  await page.getByTestId("f4-trend-time-apply").click();
+  await expect(dialog).toHaveAttribute("data-preset", "previous7Days");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("f4-trend-periodicity")).toContainText("Daily");
+  await expect(root).toHaveAttribute("data-preset", "currentMonth");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-trend-card.png` });
+  await page.getByTestId("f4-trend-close").click();
+  await expect(dialog).toHaveCount(0);
+
+  // A table row: its info button opens EB and DG; only the mapped one has a card and a line.
+  await page.getByTestId("energy-info-energy-row-sdb-s1").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("SDB S-1 (Incomer No.1)");
+  await expect(dialog).toHaveAttribute("data-elements", "energy-row-sdb-s1-eb");
+  await expect(page.getByTestId("f4-trend-now-energy-row-sdb-s1-eb")).toContainText("EB");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("f4-trend-error")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  // A unit of the floor's own cards, and a today's box.
+  await page.getByTestId("f4-vrv-board-room-1").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("Board Room Unit 1");
+  await expect(dialog).toHaveAttribute("data-elements", "vrv-board-room-1-temperature");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-trend-vrv.png` });
+  await page.getByTestId("f4-trend-close").click();
+  await page.getByTestId("energy-eb-today").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("Today’s EB (Grid)");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await page.getByTestId("f4-trend-close").click();
+  // An element with nothing mapped says so and reads nothing.
+  const reads: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/api/floor4/trend")) reads.push(r.url()); });
+  await page.getByTestId("f4-ahu-st1").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("AHU(ST1)");
+  await expect(page.getByTestId("f4-trend-unmapped")).toBeVisible();
+  await expect(dialog).toHaveAttribute("data-loading", "false");
+  await page.getByTestId("hvac-total-box").focus();
+  await page.getByTestId("f4-trend-close").click();
+  await page.getByTestId("hvac-total-box").press("Enter");
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("Total HVAC Consumption · Total");
+  await expect(page.getByTestId("f4-trend-unmapped")).toBeVisible();
+  await page.getByTestId("f4-trend-close").click();
+  expect(reads).toEqual([]);
+  expect(errors).toEqual([]);
+
+  // The API: an id that is not on the layout, more than two ids, and an unmapped element are refused.
+  const q = `start=${asked[0]}&end=${asked[1]}`;
+  expect((await page.request.get(`/api/floor4/trend?ids=not-on-the-layout&${q}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/trend?ids=kpi-consumption,kpi-demand,energy-total&${q}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/trend?ids=ahu-st1&${q}`)).status()).toBe(400);
+  expect((await page.request.get("/api/floor4/trend?ids=kpi-consumption")).status()).toBe(400);
+  // The 5th floor's cards open nothing new.
+  await page.getByTestId("floor-tab-5").click();
+  await expect(page.getByTestId("dashboard")).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('[data-opens="true"]')).toHaveCount(0);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+});

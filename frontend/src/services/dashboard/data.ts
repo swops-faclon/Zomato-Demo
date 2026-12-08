@@ -265,9 +265,6 @@ export async function getDashboardData(
   // The comparison cards: each cluster's figure for the picked period and for the earlier one.
   const earlier = comparisonPeriod(period);
   // Signed out (token null): no requests, so every box is empty.
-  // The "Total" box of the energy card: the cluster's consumption for the running
-  // calendar month, whatever range is picked.
-  const thisMonth = presetPeriod("currentMonth", now);
   const today = presetPeriod("today", now);
   const btuSensors = BTU_METERS.filter((m) => m.devID).map((m) => ({ devID: m.devID!, sensor: BTU_ENERGY_SENSOR }));
   const tableSensors = ENERGY_METERS.flatMap((m) => [
@@ -279,7 +276,7 @@ export async function getDashboardData(
   const clusters = token ? await clusterIdsFor(token) : null;
   const clusterFigure = (id: string | null | undefined, ...rest: [Period, ClusterReading, ("noData" | "value")?]) =>
     token && id ? clusterValue(token, rest[0], id, rest[1], rest[2]) : Promise.resolve(null);
-  const [latestResult, consumptionResult, tableResult, currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, monthTotal, ebToday, ebYesterday, dgToday, dgYesterday] = await Promise.allSettled([
+  const [latestResult, consumptionResult, tableResult, currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, ebToday, ebYesterday, dgToday, dgYesterday] = await Promise.allSettled([
     token ? getLastDataPoints(token, latestValuePairs()) : Promise.resolve<LastDataPoint[]>([]),
     // The BTU boxes: cooling energy today (00:00 to now), whatever range is picked.
     token ? periodConsumption(token, today, btuSensors) : Promise.resolve(new Map<string, number>()),
@@ -290,13 +287,13 @@ export async function getDashboardData(
       clusterFigure(clusters?.peak, times, "average"),
       clusterFigure(clusters?.temperature, times, "average"),
     ]),
-    clusterFigure(clusters?.total, thisMonth, "consumption"),
     // The "Today's EB / DG" boxes: today so far and the whole previous day, whatever range is picked.
+    // The "Total" box of the energy card is the Total Consumption cluster today, the same read as Today's EB.
     ...[clusters?.total, clusters?.dg].flatMap((clusterID) =>
       [today, yesterday].map((times) => clusterFigure(clusterID, times, "consumption", "value")),
     ),
   ]);
-  const clusterResults = [currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, monthTotal, ebToday, ebYesterday, dgToday, dgYesterday];
+  const clusterResults = [currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, ebToday, ebYesterday, dgToday, dgYesterday];
   const settled = (result: PromiseSettledResult<number | null>) => (result.status === "fulfilled" ? result.value : null);
   for (const result of [latestResult, consumptionResult, tableResult, ...clusterResults]) {
     if (result.status === "rejected") {
@@ -485,7 +482,7 @@ export async function getDashboardData(
     },
     callouts,
     energy: {
-      totalKwh: settled(monthTotal),
+      totalKwh: settled(ebToday),
       today: {
         ebKwh: { current: settled(ebToday), previous: settled(ebYesterday) },
         dgKwh: { current: settled(dgToday), previous: settled(dgYesterday) },
