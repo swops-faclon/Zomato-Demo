@@ -167,7 +167,7 @@ function HistoryButton({ testId, label, onClick }: { testId: string; label: stri
 }
 
 /** The yoga air purifiers at each location: how many there are, and how many are on and off. */
-export function YogaCard({ locations, live }: { locations: YogaLocation[]; live: boolean }) {
+export function YogaCard({ locations, live, historyApi, className = "lg:flex-[491]" }: { locations: YogaLocation[]; live: boolean; /** Another floor: where its OFF history is read from, and the room the card takes there. The 5th floor's when not given. */ historyApi?: string; className?: string }) {
   // The location whose OFF history pop-up is open. Each location keeps its own view and periods,
   // apart from the other's and from the dashboard's time picker.
   const [history, setHistory] = useState<string | null>(null);
@@ -185,7 +185,7 @@ export function YogaCard({ locations, live }: { locations: YogaLocation[]; live:
     <Panel
       title="YOGA (Air Purifier) Devices"
       testId="yoga-card"
-      className="lg:flex-[491]"
+      className={className}
       aside={summary ? <StatusSummary testId="yoga-summary" states={summary} /> : undefined}
     >
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
@@ -255,6 +255,7 @@ export function YogaCard({ locations, live }: { locations: YogaLocation[]; live:
           prefs={periods[history]}
           onPrefs={(next) => setPeriods((all) => ({ ...all, [history]: next }))}
           onClose={closeHistory}
+          api={historyApi}
         />
       ) : null}
     </Panel>

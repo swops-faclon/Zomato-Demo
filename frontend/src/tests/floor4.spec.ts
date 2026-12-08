@@ -6,6 +6,8 @@ import { applyFloor4Custom, floor4Custom, FLOOR4_LAYOUT, floor4Widgets } from ".
 
 const sessionCookie = process.env.E2E_SESSION_COOKIE;
 const SHOTS = process.env.E2E_SHOTS;
+/** Every unit of the first-drawn layout that can have pop-up settings. */
+const POPUP_UNITS = [...FLOOR4_LAYOUT.ahuCsu, ...FLOOR4_LAYOUT.vrv, ...FLOOR4_LAYOUT.yoga].map((u) => u.id);
 
 test("main dashboard: the 4th-floor page shows its layout with no values and asks IOsense for nothing", async ({ page }) => {
   const errors: string[] = [];
@@ -909,4 +911,313 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await expect(page.getByTestId("dashboard")).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('[data-opens="true"]')).toHaveCount(0);
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+});
+
+test("main dashboard, signed in: an AHU's pop-up is set in EDIT (one device, its own sensors) and opens the 5th floor's AHU pop-up", async ({ page, baseURL, request }) => {
+  expect((await request.get("/api/floor4/equipment")).status()).toBe(401);
+  expect((await request.put("/api/floor4/equipment", { data: { unit: "ahu-st1", config: null } })).status()).toBe(401);
+  expect((await request.get("/api/floor4/ahu-trend?unit=ahu-st1&start=1&end=2")).status()).toBe(401);
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+  for (const unit of POPUP_UNITS) expect((await page.request.put("/api/floor4/equipment", { data: { unit, config: null } })).ok()).toBe(true);
+  // A real device of the account that carries two blocks of sensors, as an AHU device does.
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[] };
+  const device = options.devices.find((d) => ["D32", "D44", "D48", "D60"].every((id) => d.sensors.some((s) => s.sensorId === id)))!;
+  expect(device).toBeTruthy();
+
+  // What the API refuses: a unit that is not on the layout, readings of another kind of unit, a device or sensor that is not the account's.
+  const good = { devID: device.devID, sensors: { returnAir: "D32" } };
+  expect((await page.request.put("/api/floor4/equipment", { data: { unit: "csu-cafeteria", config: good } })).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/equipment", { data: { unit: "ahu-none", config: good } })).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/equipment", { data: { unit: "ahu-st1", config: { devID: "NOT_A_DEVICE", sensors: { returnAir: "D32" } } } })).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/equipment", { data: { unit: "ahu-st1", config: { devID: device.devID, sensors: { returnAir: "NOT_A_SENSOR" } } } })).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/equipment", { data: { unit: "vrv-board-room-1", config: { kind: "ahu", devID: device.devID, sensors: { returnAir: "D32" } } } })).status()).toBe(400);
+  expect((await (await page.request.get("/api/floor4/equipment")).json()).data).toEqual({ equipment: {}, runs: {}, vrv: {}, yoga: {} });
+
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toBeVisible();
+  // With no pop-up settings, the tile opens the plain pop-up as before.
+  await page.getByTestId("f4-ahu-st1").click();
+  await expect(page.getByTestId("f4-trend-dialog")).toBeVisible();
+  await page.getByTestId("f4-trend-close").click();
+
+  // EDIT: only the AHUs have "Configure pop-up"; the form takes one device and fills the unit's block from its first sensor.
+  await page.getByTestId("f4-edit").click();
+  const panel = page.getByTestId("f4-edit-panel");
+  await expect(panel).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  // Every unit that can have a pop-up has the button, once: 3 of the AHU / CSU card, 4 VRV units, 2 Yoga locations.
+  await expect(page.locator('[data-testid^="f4-popup-"]')).toHaveCount(9);
+  const form = page.getByTestId("f4-popup-form");
+  const pick = async (testId: string, value: string) => {
+    await page.getByTestId(testId).click();
+    await page.getByTestId(`${testId}-search`).fill(value);
+    await page.getByTestId(`${testId}-list`).locator(`[data-value="${value}"]`).click();
+  };
+  await page.getByTestId("f4-popup-ahu-st1").scrollIntoViewIfNeeded();
+  await page.getByTestId("f4-popup-ahu-st1").click();
+  await expect(form).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+  await expect(form).toHaveAttribute("data-mapped", "0");
+  await page.getByTestId("f4-popup-form-save").click();
+  await expect(page.getByTestId("f4-popup-form-error")).toContainText("Select the unit");
+  await pick("f4-popup-form-device", device.devID);
+  await pick("f4-popup-form-first", "D32");
+  await page.getByTestId("f4-popup-form-fill").click();
+  await expect(form).toHaveAttribute("data-mapped", "12");
+  const block = { returnAir: "D32", supplyAir: "D33", co2: "D34", chilledWater: "D35", freshAirDamper: "D36", returnSetpoint: "D37", co2Setpoint: "D38", mode: "D40", filter1: "D41", filter2: "D42", damper1: "D43", damper2: "D44" };
+  for (const [key, sensor] of Object.entries(block)) await expect(page.getByTestId(`f4-popup-form-row-${key}`)).toHaveAttribute("data-sensor", sensor);
+  // A row can be corrected by hand, and the value now of a picked sensor is shown (read only).
+  await pick("f4-popup-form-sen-damper2", "D45");
+  await expect(page.getByTestId("f4-popup-form-row-damper2")).toHaveAttribute("data-sensor", "D45");
+  await pick("f4-popup-form-sen-damper2", "D44");
+  await expect(page.getByTestId("f4-popup-form-now-returnAir")).not.toHaveText("", { timeout: 30_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-ahu-form.png` });
+  await page.getByTestId("f4-popup-form-save").click();
+  await expect(form).toHaveCount(0, { timeout: 30_000 });
+
+  // The second AHU: the same device, its own sensors, copied from the first and moved by 16 places.
+  await page.getByTestId("f4-popup-ahu-st3").click();
+  await expect(form).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+  await page.getByTestId("f4-popup-form-from").selectOption("ahu-st1");
+  await expect(page.getByTestId("f4-popup-form-by")).toHaveValue("16");
+  await page.getByTestId("f4-popup-form-copy").click();
+  await expect(form).toHaveAttribute("data-mapped", "12");
+  await expect(page.getByTestId("f4-popup-form-device")).toHaveAttribute("data-value", device.devID);
+  await expect(page.getByTestId("f4-popup-form-row-returnAir")).toHaveAttribute("data-sensor", "D48");
+  await expect(page.getByTestId("f4-popup-form-row-damper2")).toHaveAttribute("data-sensor", "D60");
+  await page.getByTestId("f4-popup-form-save").click();
+  await expect(form).toHaveCount(0, { timeout: 30_000 });
+  // The EDIT table itself is as it was: no row was mapped by the form.
+  await expect(page.getByTestId("f4-edit-count")).toContainText("0 mapped");
+  await page.getByTestId("f4-edit-cancel").click();
+  await expect(panel).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-mapped-count", "0");
+
+  // Saved: one device, two units, different sensors; and the readings come in the 5th floor's shape.
+  const saved = (await (await page.request.get("/api/floor4/equipment")).json()).data as { equipment: Record<string, { devID: string; sensors: Record<string, string> }>; runs: Record<string, { card: { sensors: Record<string, string>; returnAirC: number | null; supplyAirC: number | null; deltaT: number | null }; parameters: Record<string, { sensor: string }> }> };
+  expect(saved.equipment["ahu-st1"]).toEqual({ kind: "ahu", devID: device.devID, sensors: block });
+  expect(saved.equipment["ahu-st3"].devID).toBe(device.devID);
+  expect(saved.equipment["ahu-st3"].sensors).toMatchObject({ returnAir: "D48", supplyAir: "D49", mode: "D56", damper2: "D60" });
+  const run = saved.runs["ahu-st1"];
+  expect(run.card.sensors).toEqual({ mode: "D40", returnAir: "D32", supplyAir: "D33" });
+  expect(run.parameters.co2.sensor).toBe("D34");
+  if (run.card.returnAirC !== null && run.card.supplyAirC !== null) expect(run.card.deltaT).toBeCloseTo(run.card.returnAirC - run.card.supplyAirC, 6);
+
+  // The tile now opens the same pop-up dashboard as the 5th floor's AHUs, with its own chart.
+  await page.getByTestId("f4-ahu-st1").click();
+  const dialog = page.getByTestId("ahu-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId("ahu-title")).toHaveText("AHU(ST1)");
+  await expect(page.getByTestId("ahu-place")).toHaveText("4th Floor");
+  await expect(page.getByTestId("f4-trend-dialog")).toHaveCount(0);
+  const trend = page.getByTestId("ahu-trend");
+  await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("ahu-trend-error")).toHaveCount(0);
+  await expect(trend).toHaveAttribute("data-sensors", `${device.devID}/D33,${device.devID}/D32`);
+  const shown = (await trend.getAttribute("data-period"))!.split("/");
+  const api = (await (await page.request.get(`/api/floor4/ahu-trend?unit=ahu-st1&start=${shown[0]}&end=${shown[1]}`)).json()).data as { devID: string; sensors: Record<string, string>; points: unknown[] };
+  expect(api).toMatchObject({ devID: device.devID, sensors: { supply: "D33", return: "D32" } });
+  await expect(trend).toHaveAttribute("data-points", String(api.points.length));
+  await page.getByTestId("ahu-tab-co2").click();
+  await expect(trend).toHaveAttribute("data-metric", "co2");
+  await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(trend).toHaveAttribute("data-sensors", `${device.devID}/D34`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-ahu-popup.png` });
+  await page.getByTestId("ahu-close").click();
+  await expect(dialog).toHaveCount(0);
+  // The other AHU has its own sensors on the same device.
+  await page.getByTestId("f4-ahu-st3").click();
+  await expect(page.getByTestId("ahu-title")).toHaveText("AHU(ST3)");
+  await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(trend).toHaveAttribute("data-sensors", `${device.devID}/D49,${device.devID}/D48`);
+  await page.getByTestId("ahu-close").click();
+  // The CSU tile is as before.
+  await page.getByTestId("f4-csu-cafeteria").click();
+  await expect(page.getByTestId("f4-trend-dialog")).toBeVisible();
+  await page.getByTestId("f4-trend-close").click();
+  expect(errors).toEqual([]);
+
+  // A unit with no settings, or a chart with no mapped sensor, is refused; settings can be taken away.
+  expect((await page.request.get(`/api/floor4/ahu-trend?unit=csu-cafeteria&start=${shown[0]}&end=${shown[1]}`)).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/equipment", { data: { unit: "ahu-st3", config: { devID: device.devID, sensors: { mode: "D56" } } } })).ok()).toBe(true);
+  expect((await page.request.get(`/api/floor4/ahu-trend?unit=ahu-st3&start=${shown[0]}&end=${shown[1]}`)).status()).toBe(400);
+  for (const unit of POPUP_UNITS) expect((await page.request.put("/api/floor4/equipment", { data: { unit, config: null } })).ok()).toBe(true);
+  expect((await (await page.request.get("/api/floor4/equipment")).json()).data.equipment).toEqual({});
+});
+
+test("main dashboard, signed in: the CSU, a VRV unit and a Yoga location get their pop-ups in EDIT and work as on the 5th floor", async ({ page, baseURL, request }) => {
+  expect((await request.get("/api/floor4/yoga-off-history?location=st1-location&start=1&end=2")).status()).toBe(401);
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+  for (const unit of POPUP_UNITS) expect((await page.request.put("/api/floor4/equipment", { data: { unit, config: null } })).ok()).toBe(true);
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[] };
+  const device = options.devices.find((d) => ["D0", "D10", "D32", "D60"].every((id) => d.sensors.some((s) => s.sensorId === id)))!;
+  expect(device).toBeTruthy();
+
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toBeVisible();
+  await expect(page.getByTestId("f4-yoga-card")).toBeVisible();
+  await page.getByTestId("f4-edit").click();
+  const panel = page.getByTestId("f4-edit-panel");
+  await expect(panel).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  const form = page.getByTestId("f4-popup-form");
+  const pick = async (testId: string, value: string) => {
+    await page.getByTestId(testId).click();
+    await page.getByTestId(`${testId}-search`).fill(value);
+    await page.getByTestId(`${testId}-list`).locator(`[data-value="${value}"]`).click();
+  };
+  const open = async (unit: string) => {
+    await page.getByTestId(`f4-popup-${unit}`).scrollIntoViewIfNeeded();
+    await page.getByTestId(`f4-popup-${unit}`).click();
+    await expect(form).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+  };
+  const save = async () => {
+    await page.getByTestId("f4-popup-form-save").click();
+    await expect(form).toHaveCount(0, { timeout: 30_000 });
+  };
+
+  // The CSU: its panel's sensors and its BTU meter's (a device of its own; here the same real device).
+  await open("csu-cafeteria");
+  await expect(form).toHaveAttribute("data-kind", "csu");
+  await expect(page.getByTestId("f4-popup-form-kind").locator("option")).toHaveText(["CSU", "AHU"]);
+  await pick("f4-popup-form-device", device.devID);
+  await pick("f4-popup-form-sen-trip", "D4");
+  await pick("f4-popup-form-sen-auto", "D7");
+  await pick("f4-popup-form-sen-manual", "D8");
+  await pick("f4-popup-form-btu-device", device.devID);
+  await pick("f4-popup-form-sen-flow", "D1");
+  await pick("f4-popup-form-sen-temp1", "D2");
+  await pick("f4-popup-form-sen-temp2", "D3");
+  await expect(form).toHaveAttribute("data-mapped", "6");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-csu-form.png` });
+  await save();
+
+  // A VRV unit: its on / off sensor and how its error reading is taken.
+  await open("vrv-board-room-1");
+  await expect(form).toHaveAttribute("data-kind", "vrv");
+  await expect(page.getByTestId("f4-popup-form-kind")).toHaveCount(0);
+  await pick("f4-popup-form-device", device.devID);
+  await pick("f4-popup-form-sen-power", "D0");
+  await page.getByTestId("f4-popup-form-rule").selectOption("nonZero");
+  await save();
+
+  // A Yoga location: six purifiers from the first sensor, two places apart, as on the 5th floor; a row can be renamed, removed and added.
+  await open("yoga-st1");
+  await expect(form).toHaveAttribute("data-kind", "yoga");
+  await page.getByTestId("f4-popup-form-save").click();
+  await expect(page.getByTestId("f4-popup-form-error")).toContainText("Select the unit");
+  await pick("f4-popup-form-device", device.devID);
+  await pick("f4-popup-form-first", "D0");
+  await page.getByTestId("f4-popup-form-fill").click();
+  await expect(form).toHaveAttribute("data-mapped", "6");
+  for (const [i, sensor] of ["D0", "D2", "D4", "D6", "D8", "D10"].entries()) await expect(page.getByTestId(`f4-popup-form-purifier-${i}`)).toHaveAttribute("data-sensor", sensor);
+  await expect(page.getByTestId("f4-popup-form-name-0")).toHaveValue("ST1 Location Air Purifier-1");
+  await page.getByTestId("f4-popup-form-name-0").fill("Purifier A");
+  await page.getByTestId("f4-popup-form-drop-5").click();
+  await page.getByTestId("f4-popup-form-add").click();
+  await page.getByTestId("f4-popup-form-save").click();
+  await expect(page.getByTestId("f4-popup-form-error")).toContainText("name and a sensor");
+  await pick("f4-popup-form-psen-5", "D2");
+  await page.getByTestId("f4-popup-form-save").click();
+  await expect(page.getByTestId("f4-popup-form-error")).toContainText("same sensor");
+  await pick("f4-popup-form-psen-5", "D12");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-yoga-form.png` });
+  await save();
+  await expect(page.getByTestId("f4-edit-count")).toContainText("0 mapped");
+  await page.getByTestId("f4-edit-cancel").click();
+  await expect(panel).toHaveCount(0);
+
+  // Saved, and read in the 5th floor's shapes.
+  type Read = { equipment: Record<string, unknown>; runs: Record<string, { csu: { devID: string; trip: { sensor: string }; auto: { sensor: string }; btu: { devID: string; flow: { sensor: string }; temp1: { sensor: string; value: number | null }; temp2: { sensor: string; value: number | null }; deltaT: number | null } } }>; vrv: Record<string, { power: number | null; devID: string; faultRule: string }>; yoga: Record<string, { total: number; on: number | null; off: number | null; missing: number; purifiers: { name: string; sensor: string; status: string | null }[] }> };
+  const read = (await (await page.request.get("/api/floor4/equipment")).json()).data as Read;
+  expect(read.equipment["csu-cafeteria"]).toEqual({ kind: "csu", devID: device.devID, sensors: { trip: "D4", auto: "D7", manual: "D8" }, btu: { devID: device.devID, sensors: { flow: "D1", temp1: "D2", temp2: "D3" } } });
+  expect(read.equipment["vrv-board-room-1"]).toEqual({ kind: "vrv", devID: device.devID, sensors: { power: "D0" }, faultRule: "nonZero" });
+  const csu = read.runs["csu-cafeteria"].csu;
+  expect(csu.trip.sensor).toBe("D4");
+  expect(csu.btu.flow.sensor).toBe("D1");
+  if (csu.btu.temp1.value !== null && csu.btu.temp2.value !== null) expect(csu.btu.deltaT).toBeCloseTo(csu.btu.temp2.value - csu.btu.temp1.value, 6);
+  expect(read.vrv["vrv-board-room-1"]).toMatchObject({ devID: device.devID, faultRule: "nonZero" });
+  const yoga = read.yoga["yoga-st1"];
+  expect(yoga.purifiers.map((p) => [p.name, p.sensor])).toEqual([["Purifier A", "D0"], ["ST1 Location Air Purifier-2", "D2"], ["ST1 Location Air Purifier-3", "D4"], ["ST1 Location Air Purifier-4", "D6"], ["ST1 Location Air Purifier-5", "D8"], ["ST1 Location Air Purifier-6", "D12"]]);
+  expect(yoga.total).toBe(6);
+  // The counts follow the 5th floor's rule: given only when every purifier has a reading of the last 5 minutes.
+  expect(yoga.missing).toBe(yoga.purifiers.filter((p) => p.status === null).length);
+  if (yoga.missing === 0) expect((yoga.on ?? 0) + (yoga.off ?? 0)).toBe(6);
+  else expect(yoga.on).toBeNull();
+
+  // The CSU tile opens the 5th floor's CSU pop-up, with the chart of its two BTU temperatures and its flow.
+  await page.getByTestId("f4-csu-cafeteria").click();
+  await expect(page.getByTestId("ahu-dialog")).toBeVisible();
+  await expect(page.getByTestId("ahu-title")).toHaveText("Cafeteria Csu");
+  await expect(page.getByTestId("csu-diagram")).toBeVisible();
+  const trend = page.getByTestId("ahu-trend");
+  await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("ahu-trend-error")).toHaveCount(0);
+  await expect(trend).toHaveAttribute("data-sensors", new RegExp(`${device.devID}/D2`));
+  await page.getByTestId("ahu-tab-flow").click();
+  await expect(trend).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(trend).toHaveAttribute("data-sensors", `${device.devID}/D1`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-csu-popup.png` });
+  await page.getByTestId("ahu-close").click();
+
+  // The VRV unit opens the 5th floor's VRV pop-up, read only (no automation widget).
+  await page.getByTestId("f4-vrv-board-room-1").click();
+  await expect(page.getByTestId("unit-dialog")).toHaveAttribute("data-device", device.devID);
+  await expect(page.getByTestId("unit-title")).toHaveText("Board Room Unit 1");
+  const power = read.vrv["vrv-board-room-1"].power;
+  await expect(page.getByTestId("unit-power")).toHaveAttribute("data-status", /^(on|off|unknown)$/);
+  if (power === 1 || power === 0) await expect(page.getByTestId("unit-power")).toHaveAttribute("data-status", power === 1 ? "on" : "off");
+  await expect(page.getByTestId("unit-automation")).toHaveCount(0);
+  await expect(page.getByTestId("unit-dialog").getByRole("button")).toHaveCount(1);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-vrv-popup.png` });
+  await page.getByTestId("unit-close").click();
+  // A VRV unit without settings is as before.
+  await page.getByTestId("f4-vrv-board-room-2").click();
+  await expect(page.getByTestId("f4-trend-dialog")).toBeVisible();
+  await page.getByTestId("f4-trend-close").click();
+
+  // The Yoga card is now the 5th floor's: ST1 with its six purifiers; ST3, without settings, has no counts.
+  await expect(page.getByTestId("f4-yoga-card")).toHaveCount(0);
+  await expect(page.getByTestId("yoga-card")).toBeVisible();
+  await expect(page.getByTestId("yoga-st1-location-total")).toHaveAttribute("data-value", "6");
+  await expect(page.getByTestId("yoga-st3-location-total")).toHaveAttribute("data-value", "");
+  await expect(page.getByTestId("yoga-st3-location-on")).toHaveAttribute("data-value", "");
+  await page.getByTestId("yoga-st1-location-off-info").click();
+  const history = page.getByTestId("yoga-off-dialog");
+  await expect(history).toBeVisible();
+  await expect(history).toHaveAttribute("data-device", device.devID);
+  await expect(history).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
+  await expect(page.getByTestId("yoga-off-error")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-yoga-history.png` });
+  await page.getByTestId("yoga-off-close").click();
+  expect(errors).toEqual([]);
+
+  // The history API: a location with no settings, and a sensor that is not one of the location's purifiers, are refused.
+  const day = `start=${Date.now() - 3_600_000}&end=${Date.now()}`;
+  const one = (await (await page.request.get(`/api/floor4/yoga-off-history?location=st1-location&${day}`)).json()).data as { devID: string; purifiers: { sensor: string }[] };
+  expect(one.devID).toBe(device.devID);
+  expect(one.purifiers.map((p) => p.sensor)).toEqual(["D0", "D2", "D4", "D6", "D8", "D12"]);
+  expect((await page.request.get(`/api/floor4/yoga-off-history?location=st3-location&${day}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/yoga-off-history?location=st1-location&sensor=D10&${day}`)).status()).toBe(400);
+  // The 5th floor is as it was.
+  await page.getByTestId("floor-tab-5").click();
+  await expect(page.getByTestId("dashboard")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId("yoga-card")).toBeVisible();
+  for (const unit of POPUP_UNITS) expect((await page.request.put("/api/floor4/equipment", { data: { unit, config: null } })).ok()).toBe(true);
+  expect((await (await page.request.get("/api/floor4/equipment")).json()).data.equipment).toEqual({});
 });

@@ -86,8 +86,8 @@ function sharedTicks(points: AhuTrend["points"], setpoint: number | null): numbe
   return [0, 1, 2, 3, 4].map((i) => low + i * step);
 }
 
-async function fetchTrend(unit: string, metric: string, period: Period, signal: AbortSignal): Promise<AhuTrend> {
-  const res = await fetch(`/api/ahu-trend?${new URLSearchParams({ unit, metric, start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
+async function fetchTrend(api: string, unit: string, metric: string, period: Period, signal: AbortSignal): Promise<AhuTrend> {
+  const res = await fetch(`${api}?${new URLSearchParams({ unit, metric, start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the temperature trend");
   return json.data as AhuTrend;
@@ -144,6 +144,9 @@ interface AhuDetailProps {
   run: RunStatusItem | undefined;
   live: boolean;
   onClose: () => void;
+  /** Another floor: where its chart is read from (same answer shape) and the unit's name there. The 5th floor's when not given. */
+  trendApi?: string;
+  unitId?: string;
 }
 
 /**
@@ -158,7 +161,7 @@ interface AhuDetailProps {
  * A unit with nothing mapped falls
  * back to the first layout, drawn without values.
  */
-export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailProps) {
+export function AhuDetail({ title, place, item, run, live, onClose, trendApi = "/api/ahu-trend", unitId }: AhuDetailProps) {
   // The pop-up's own period, apart from the dashboard's; it is ready for the chart once its sensors are mapped.
   const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
   const dialog = useRef<HTMLDivElement>(null);
@@ -179,7 +182,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
   const running = status === "on";
 
   // The chart: read for a unit that has two temperatures to chart (an AHU's supply and return air, the CSU's BTU temperatures), over the pop-up's own period.
-  const unit = run && (run.card || run.csu) ? runSlug(run.label) : null;
+  const unit = run && (run.card || run.csu) ? (unitId ?? runSlug(run.label)) : null;
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
   const [picked, setPicked] = useState("temperature");
@@ -196,7 +199,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
     const load = () => {
       // A ready-made range follows the clock ("Today" ends now, not when it was picked).
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
-      fetchTrend(unit, metric.key, period, controller.signal)
+      fetchTrend(trendApi, unit, metric.key, period, controller.signal)
         .then((data) => {
           setLoaded({ key, data });
           setTrendError(null);
@@ -214,7 +217,7 @@ export function AhuDetail({ title, place, item, run, live, onClose }: AhuDetailP
       clearInterval(timer);
       off();
     };
-  }, [live, unit, metric.key, preset, startTime, endTime, key]);
+  }, [live, trendApi, unit, metric.key, preset, startTime, endTime, key]);
   // Data read for another period is not shown under this one's name.
   const trend = loaded?.key === key ? loaded.data : null;
   const trendFailed = trendError?.key === key ? trendError.message : "";

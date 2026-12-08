@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Source } from "@/services/dashboard/floor4";
+import { popupUnits } from "@/services/dashboard/floor4Equipment";
+import { Floor4PopupForm } from "./Floor4PopupForm";
 import { Floor4ImageEdit } from "./Floor4ImageEdit";
 import { SearchSelect, type Choice } from "./SearchSelect";
 
@@ -35,10 +37,14 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
  * clusters are read from the signed-in user's IOsense account. Saving writes this app's own
  * mapping only; nothing is sent to a device.
  */
-export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onClose }: { layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; onClose: () => void }) {
+export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipment, onClose }: { layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; onClose: () => void }) {
   // The rows: the layout as it is now.
   const widgets = useMemo(() => floor4Widgets(layout), [layout]);
   const [picture, setPicture] = useState(false);
+  // The unit (AHU, CSU, VRV unit, Yoga location) whose pop-up settings are open.
+  const [popup, setPopup] = useState<string | null>(null);
+  const popups = useMemo(() => popupUnits(layout), [layout]);
+  const popupUnit = popups.find((u) => u.id === popup);
   const [options, setOptions] = useState<Options | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(widgets.map((w) => [w.id, draftOf(mapping[w.id])])));
   const [error, setError] = useState("");
@@ -137,6 +143,9 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onClose }
                     <td className="px-5 py-2">
                       <b className="block font-semibold">{w.name}</b>
                       <small className="text-[11px] text-[#98A2B3]">ID: {w.id}</small>
+                      {popups.some((u) => u.row === w.id) ? (
+                        <button type="button" data-testid={`f4-popup-${popups.find((u) => u.row === w.id)!.id}`} aria-haspopup="dialog" disabled={!options} title="The device and sensors of this unit's pop-up dashboard" onClick={() => setPopup(popups.find((u) => u.row === w.id)!.id)} className="mt-1 block cursor-pointer rounded border border-[#CFD3D8] bg-white px-2 py-0.5 text-[11.5px] font-semibold text-[#2F55D4] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50">Configure pop-up</button>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2"><span className="whitespace-nowrap rounded bg-[#EEF2FF] px-2 py-0.5 text-[12px] font-semibold text-[#2F55D4]">{w.type}</span></td>
                     <td className="whitespace-nowrap px-3 py-2">
@@ -189,6 +198,7 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onClose }
           </button>
         </footer>
       </section>
+      {popupUnit && options ? <Floor4PopupForm key={popupUnit.id} unit={popupUnit} units={popups} devices={options.devices} onSaved={() => { onEquipment(); setPopup(null); }} onClose={() => setPopup(null)} /> : null}
       {picture ? <Floor4ImageEdit image={image} onSaved={(next) => { onImage(next); setPicture(false); }} onClose={() => setPicture(false)} /> : null}
     </div>
   );

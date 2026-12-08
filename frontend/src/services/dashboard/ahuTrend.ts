@@ -60,6 +60,11 @@ export function trendUnit(slug: string): { devID: string; metrics: Record<string
 export async function getAhuTrend(token: string, slug: string, asked: Period, metric = "temperature"): Promise<AhuTrend> {
   const unit = trendUnit(slug);
   if (!unit) throw new PeriodError("Unknown unit.");
+  return getUnitTrend(token, slug, unit, asked, metric);
+}
+
+/** The same chart for a unit whose device and sensors are given by the caller (another floor's own settings). */
+export async function getUnitTrend(token: string, slug: string, unit: { devID: string; metrics: Record<string, Record<string, string>> }, asked: Period, metric = "temperature"): Promise<AhuTrend> {
   const sensors = unit.metrics[metric];
   if (!sensors) throw new PeriodError("Unknown metric.");
   const now = Date.now();

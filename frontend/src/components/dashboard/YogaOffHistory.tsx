@@ -27,10 +27,10 @@ export const defaultYogaOffPrefs = (now: number): YogaOffPrefs => ({
   selections: { [ALL_PURIFIERS]: defaultSelection(ALL_PURIFIERS, now) },
 });
 
-async function fetchHistory(slug: string, view: string, period: Period, signal: AbortSignal): Promise<History> {
+async function fetchHistory(api: string, slug: string, view: string, period: Period, signal: AbortSignal): Promise<History> {
   const query = new URLSearchParams({ location: slug, start: String(period.startTime), end: String(period.endTime) });
   if (view !== ALL_PURIFIERS) query.set("sensor", view);
-  const res = await fetch(`/api/yoga-off-history?${query}`, { cache: "no-store", signal });
+  const res = await fetch(`${api}?${query}`, { cache: "no-store", signal });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the OFF history");
   return json.data as History;
@@ -154,6 +154,8 @@ interface YogaOffHistoryProps {
   prefs: YogaOffPrefs;
   onPrefs: (next: YogaOffPrefs) => void;
   onClose: () => void;
+  /** Where the history is read from; another floor gives its own (same answer shape). The 5th floor's when not given. */
+  api?: string;
 }
 
 /**
@@ -162,7 +164,7 @@ interface YogaOffHistoryProps {
  * purifiers side by side, or one purifier alone month by month; each choice
  * keeps its own period.
  */
-export function YogaOffHistory({ label, slug, devID, purifiers, live, prefs, onPrefs, onClose }: YogaOffHistoryProps) {
+export function YogaOffHistory({ label, slug, devID, purifiers, live, prefs, onPrefs, onClose, api = "/api/yoga-off-history" }: YogaOffHistoryProps) {
   const view = prefs.view;
   // A view always has its period by the time it is shown: setView gives it one.
   const selection = prefs.selections[view] ?? prefs.selections[ALL_PURIFIERS];
@@ -181,7 +183,7 @@ export function YogaOffHistory({ label, slug, devID, purifiers, live, prefs, onP
     const load = () => {
       // A ready-made range follows the clock ("Current Month" ends now, not when it was picked).
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
-      fetchHistory(slug, view, period, controller.signal)
+      fetchHistory(api, slug, view, period, controller.signal)
         .then((data) => {
           setLoaded({ key, data });
           setError(null);
@@ -197,7 +199,7 @@ export function YogaOffHistory({ label, slug, devID, purifiers, live, prefs, onP
       controller.abort();
       off();
     };
-  }, [live, slug, view, preset, startTime, endTime, key]);
+  }, [live, api, slug, view, preset, startTime, endTime, key]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

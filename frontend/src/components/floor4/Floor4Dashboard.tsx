@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatNumber } from "@/components/dashboard/format";
+import { AhuDetail } from "@/components/dashboard/AhuDetail";
 import { ComparisonCard } from "@/components/dashboard/ConsumptionCard";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { EnergyCard } from "@/components/dashboard/EnergyCard";
@@ -10,11 +11,14 @@ import { FloorPlan } from "@/components/dashboard/FloorPlan";
 import { HvacCard } from "@/components/dashboard/HvacCard";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { TimePicker } from "@/components/dashboard/TimePicker";
+import { UnitDetail } from "@/components/dashboard/UnitDetail";
+import { YogaCard } from "@/components/dashboard/YogaCard";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, vrvWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import type { Floor4Equipment } from "@/services/dashboard/floor4Equipment";
 import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
 import { comparisonPeriod, DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
-import type { CalloutId, DashboardData } from "@/services/dashboard/types";
+import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
 import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
@@ -124,6 +128,29 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   const earlier = useMemo(() => comparisonPeriod(selection.period), [selection.period]);
 
   // The pop-up of a data card or element: its mapped readings and their trend chart, as the 5th floor's pop-ups.
+  // The AHUs' pop-up settings and their latest readings; read again every minute and after the settings are saved.
+  const [ahus, setAhus] = useState<{ equipment: Floor4Equipment; runs: Record<string, RunStatusItem>; vrv: Record<string, { power: number | null; devID: string; faultRule: "nonZero" | "zeroOne" }>; yoga: Record<string, YogaLocation> }>({ equipment: {}, runs: {}, vrv: {}, yoga: {} });
+  const [openVrvUnit, setOpenVrvUnit] = useState<string | null>(null);
+  const closeVrv = useCallback(() => setOpenVrvUnit(null), []);
+  const [ahuRead, setAhuRead] = useState(0);
+  const [openAhuUnit, setOpenAhuUnit] = useState<string | null>(null);
+  const closeAhu = useCallback(() => setOpenAhuUnit(null), []);
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    const load = () =>
+      fetch("/api/floor4/equipment", { cache: "no-store", signal: controller.signal })
+        .then((res) => res.json())
+        .then((json) => { if (json?.success) setAhus(json.data); })
+        .catch(() => undefined);
+    void load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [live, ahuRead, mapping]);
+  const ahuShown = layout.ahuCsu.find((u) => u.id === openAhuUnit && ahus.equipment[u.id]);
   const [openSource, setOpenSource] = useState<string | null>(null);
   const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
   const closeSource = useCallback(() => setOpenSource(null), []);
@@ -161,16 +188,32 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   };
   const openAhu = (id: string) => {
     const unit = layout.ahuCsu.find((u) => u.id === id);
+    // An AHU with pop-up settings opens the same pop-up dashboard as the 5th floor's AHUs.
+    if (unit && ahus.equipment[unit.id]) return setOpenAhuUnit(unit.id);
     if (unit) setTrendOpen({ title: unit.label, parts: [[unit.id, "Run status (1 ON, 0 OFF)", ""]] });
   };
   const openVrv = (id: string) => {
     const unit = layout.vrv.find((u) => u.id === id);
+    // A unit with pop-up settings opens the same pop-up as the 5th floor's VRV units.
+    if (unit && ahus.vrv[unit.id]) return setOpenVrvUnit(unit.id);
     if (unit) setTrendOpen({ title: unit.label, parts: [[vrvWidget(unit.id, "temperature"), "Room temperature", "°C"], [vrvWidget(unit.id, "error"), "Error", ""]] });
   };
   const openYoga = (id: string) => {
     const location = layout.yoga.find((l) => l.id === id);
     if (location) setTrendOpen({ title: `YOGA · ${location.label}`, parts: [[yogaWidget(location.id), "Total", ""]] });
   };
+
+  // The VRV unit whose pop-up is open, in the 5th floor's shape: on / off from its pop-up settings, room
+  // temperature and error from its own rows of the EDIT table. Read only: no automation widget, no set point.
+  const vrvOpen = layout.vrv.find((u) => u.id === openVrvUnit && ahus.vrv[u.id]);
+  const vrvShown: VrvUnit | null = vrvOpen
+    ? { label: vrvOpen.label, title: vrvOpen.label, roomTemperature: values[vrvWidget(vrvOpen.id, "temperature")]?.value ?? null, setPoint: null, errorCode: values[vrvWidget(vrvOpen.id, "error")]?.value ?? null, power: ahus.vrv[vrvOpen.id].power, devID: ahus.vrv[vrvOpen.id].devID, faultRule: ahus.vrv[vrvOpen.id].faultRule, temperatureLabel: "Room Temperature", automation: false }
+    : null;
+  // With pop-up settings on a Yoga location, the card is the 5th floor's (ON and OFF counts, purifier list, OFF
+  // history). A location without settings keeps its mapped Total and has no counts.
+  const yogaShown: YogaLocation[] | null = layout.yoga.some((l) => ahus.yoga[l.id])
+    ? layout.yoga.map((l) => ahus.yoga[l.id] ?? { label: l.label, devID: "", total: values[yogaWidget(l.id)]?.value ?? null, on: null, off: null, missing: 0, purifiers: [], lastReading: null, stale: false })
+    : null;
 
   return (
     <div data-testid="dashboard-floor4" data-floor="4" data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
@@ -240,11 +283,15 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
           <HvacCard hvac={data.hvac} onMeterClick={openMeter} />
           <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} />
           <Floor4VrvCard layout={layout} values={values} onOpen={openVrv} />
-          <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />
+          {yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi="/api/floor4/yoga-off-history" className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>
       </div>
-      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
+      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onEquipment={() => setAhuRead((n) => n + 1)} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
+      {vrvShown ? <UnitDetail key={vrvShown.label} unit={vrvShown} live={live} onClose={closeVrv} /> : null}
+      {ahuShown ? (
+        <AhuDetail key={ahuShown.id} title={ahuShown.label} place="4th Floor" item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi="/api/floor4/ahu-trend" unitId={ahuShown.id} onClose={closeAhu} />
+      ) : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (
         <EnergyDetail
           key={openSource}

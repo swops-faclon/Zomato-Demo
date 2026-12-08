@@ -86,7 +86,11 @@ async function offEvents(token: string, devID: string, sensor: string, period: P
  * sensor; nothing is filled in when there are no readings.
  */
 export async function getYogaOffHistory(token: string, slug: string, asked: Period, sensor?: string): Promise<YogaOffHistory> {
-  const location = yogaLocation(slug);
+  return getLocationOffHistory(token, yogaLocation(slug), asked, sensor);
+}
+
+/** The same history for a location whose device and purifiers are given by the caller (another floor's own settings). */
+export async function getLocationOffHistory(token: string, location: { label: string; devID: string; purifiers?: { name: string; sensor: string }[] } | undefined, asked: Period, sensor?: string): Promise<YogaOffHistory> {
   if (!location?.purifiers) throw new PeriodError("Unknown location.");
   const one = sensor ? location.purifiers.find((p) => p.sensor === sensor) : undefined;
   if (sensor && !one) throw new PeriodError("Unknown air purifier.");

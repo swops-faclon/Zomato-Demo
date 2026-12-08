@@ -900,3 +900,24 @@ Main dashboard, 4th floor only. The 5th floor is not changed.
 - **Pop-ups**: the Total Energy box draws Today's EB and Today's DG; the Total HVAC box draws every BTU meter. `GET /api/floor4/trend` takes 1 to 8 element ids.
 - **Not done yet, waiting for the owner's Device IDs and Sensor IDs**: the 5th floor's full AHU, CSU, UPS and Yoga Air Purifier functions on the 4th floor (item 6 to 8 of the owner's specification of 2026-12-08). No ID was guessed.
 - **Energy table row pop-up (info icon), 4th floor** (2026-12-08): the same pop-up as the 5th floor's source table (Source EB / DG, Parameter, own time picker, settings, full screen, download). API: `GET /api/floor4/energy-trend?meter=<row id>&source=eb|dg&start=&end=` (signed-in session; reads only the device and sensor the organisation mapped to that row and feed; an unmapped feed is refused and the page does not ask for it). IOsense function: `getWidgetData`, type `device`, operator `consumption` (the same read as `/api/energy-trend`).
+
+## 4th floor: equipment pop-up dashboards, set by hand in EDIT (2026-12-08)
+
+Main dashboard, 4th floor only. The 5th floor, the 3D page and every other element are not changed.
+
+- **EDIT → "Configure pop-up"** on each AHU, the CSU, each VRV unit and each Yoga location: a form for that one unit with its device, picked once, and the sensor of each reading. Two units can use one device with different sensors. "Value now" beside a picked sensor is read only (`getLastDPsofDevicesAndSensorCalibrated`).
+  - **AHU** (12 readings): return air, supply air, CO2, chilled water valve, fresh air damper, return set point, CO2 set point, control mode, filter 1 and 2, fire damper 1 and 2. "Fill the rest" fills them from the first sensor of the unit's block in the 5th floor's order (the 5th floor's AHU 1 is D32 to D44). The run status stays the unit's own row of the EDIT table.
+  - **CSU**: the panel's device with trip, auto and manual; the BTU meter's device with flow rate and two temperatures. The run status stays the unit's own row. A unit of the AHU / CSU card can be set as either type.
+  - **VRV unit**: the device and sensor of on / off, and how the error reading is taken (0 Normal, 1 Malfunction; or 0 Normal, any other number Malfunction). Room temperature and error stay the unit's own rows.
+  - **Yoga location**: the device and, for each air purifier (at most 24), a name and its current sensor. "Fill" makes a number of purifiers from the first sensor, a number of places apart (the 5th floor: D0, D2, D4 …).
+  - "Copy from": another unit of the same type, each sensor moved by a number of places (16 between the 5th floor's two AHUs).
+- **Saved** per organisation in `frontend/data/floor4-equipment.json` (out of git; env `FLOOR4_EQUIPMENT_FILE`). No device or sensor ID is written in the code. Only devices and sensors of the user's own IOsense account are accepted.
+- **API** (all need a signed-in session; nothing is sent to a device):
+  - `GET /api/floor4/equipment`: the settings and the latest readings of every unit that has them, in one request (`getLastDPsofDevicesAndSensorCalibrated`). `PUT /api/floor4/equipment { unit, config | null }` saves one unit.
+  - `GET /api/floor4/ahu-trend?unit=&metric=temperature|co2|valve|flow&start=&end=`: the chart of an AHU's or the CSU's pop-up (`getWidgetData`, type `device`, operator `mean`; the same read as `/api/ahu-trend`).
+  - `GET /api/floor4/yoga-off-history?location=&start=&end=[&sensor=]`: the OFF history of a Yoga location (`getDataByTimeRange`; the same count as `/api/yoga-off-history`).
+- **Page**, with the 5th floor's own components and rules:
+  - An AHU or CSU with settings opens the 5th floor's AHU / CSU pop-up (1 ON / 0 OFF; AHU: 1 AUTO / 0 MANUAL, Delta T = return air minus supply air; CSU: 1 trip, mode from the auto and manual sensors, Delta T = BTU temperature 2 minus 1).
+  - A VRV unit with settings opens the 5th floor's VRV pop-up (on / off, room temperature, Normal / Malfunction). Read only: it has no Automation widget and no set point.
+  - With settings on a Yoga location, the card is the 5th floor's: ON and OFF counts (ON above 60 mA; a reading older than 5 minutes counts as none), the list of purifiers, and the OFF history pop-up.
+  - A unit without settings is as before (the plain trend pop-up; a Yoga location's mapped Total).
