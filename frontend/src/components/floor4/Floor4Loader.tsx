@@ -2,7 +2,8 @@ import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
 import { getSession } from "@/auth/session";
 import { getDashboardData } from "@/services/dashboard/data";
-import type { Floor4Mapping, Floor4Values } from "@/services/dashboard/floor4";
+import { FLOOR4_LAYOUT, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { floor4ImageUrl, readFloor4Layout } from "@/services/dashboard/floor4Layout";
 import { readFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 import { getFloor4Values } from "@/services/dashboard/floor4Values";
 import { IOsenseError } from "@/services/iosense";
@@ -20,7 +21,11 @@ export async function Floor4Loader() {
   const base = await getDashboardData(null);
   let mapping: Floor4Mapping = {};
   let values: Floor4Values = {};
+  let layout = FLOOR4_LAYOUT;
+  let image: string | null = null;
   if (session) {
+    layout = readFloor4Layout(session.organisation);
+    image = floor4ImageUrl(session.organisation);
     mapping = readFloor4Mapping(session.organisation);
     if (Object.keys(mapping).length) {
       try {
@@ -31,5 +36,5 @@ export async function Floor4Loader() {
       }
     }
   }
-  return <Floor4Dashboard base={base} live={!!session} initialMapping={mapping} initialValues={values} />;
+  return <Floor4Dashboard base={base} live={!!session} initialLayout={layout} initialImage={image} initialMapping={mapping} initialValues={values} />;
 }

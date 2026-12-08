@@ -8,11 +8,12 @@ import { FloorPlan } from "@/components/dashboard/FloorPlan";
 import { HvacCard } from "@/components/dashboard/HvacCard";
 import { TimePicker } from "@/components/dashboard/TimePicker";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
-import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
 import type { DashboardData } from "@/services/dashboard/types";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
+import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
 import { FLOOR4_PLAN } from "./plan";
 
 const REFRESH_MS = 60_000;
@@ -25,11 +26,15 @@ async function fetchValues(period: { startTime: number; endTime: number }, signa
 }
 
 /**
- * The 4th-floor page of the main dashboard, drawn from FLOOR4_LAYOUT. An element that is mapped
+ * The 4th-floor page of the main dashboard, drawn from its layout (the organisation's own when
+ * EDIT LAYOUT saved one) over the floor-plan picture (the organisation's own when LAYOUT saved one). An element that is mapped
  * (EDIT) shows the live value of its device and sensor, or of its cluster; one that is not stays
  * empty. With nothing mapped the page asks IOsense for nothing.
  */
-export function Floor4Dashboard({ base, live, initialMapping, initialValues }: { base: DashboardData; live: boolean; initialMapping: Floor4Mapping; initialValues: Floor4Values }) {
+const KPI_COLUMNS = ["sm:grid-cols-1", "sm:grid-cols-1", "sm:grid-cols-2", "sm:grid-cols-3", "sm:grid-cols-4"];
+const button = "shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]";
+
+export function Floor4Dashboard({ base, live, initialLayout, initialImage, initialMapping, initialValues }: { base: DashboardData; live: boolean; initialLayout: Floor4Layout; initialImage: string | null; initialMapping: Floor4Mapping; initialValues: Floor4Values }) {
   // The 4th floor's own range: apart from every other floor's page.
   const [selection, setSelection] = useFloorSelection(4, { preset: DEFAULT_PRESET, period: base.period });
   const [mapping, setMapping] = useState(initialMapping);
@@ -37,6 +42,10 @@ export function Floor4Dashboard({ base, live, initialMapping, initialValues }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [layout, setLayout] = useState(initialLayout);
+  const [image, setImage] = useState(initialImage);
+  const [arranging, setArranging] = useState(false);
+  const plan = useMemo(() => (image ? { ...FLOOR4_PLAN, image } : FLOOR4_PLAN), [image]);
   const mapped = Object.keys(mapping).length;
   // The range the values on screen were read for; a change of range, or of the mapping, reads at once.
   const shown = useRef<{ startTime: number; endTime: number; mapping: Floor4Mapping }>({ ...base.period, mapping: initialMapping });
@@ -77,18 +86,38 @@ export function Floor4Dashboard({ base, live, initialMapping, initialValues }: {
     setEditing(false);
   }, []);
 
+  const onLayoutSaved = useCallback((nextLayout: Floor4Layout, nextMapping: Floor4Mapping) => {
+    setLayout(nextLayout);
+    setMapping(nextMapping);
+    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
+    setArranging(false);
+  }, []);
+
+  // With more elements than first drawn, the cards of the right side keep their full height and the side scrolls.
+  const grown =
+    layout.energy.rows.length > FLOOR4_LAYOUT.energy.rows.length ||
+    layout.hvac.meters.length > FLOOR4_LAYOUT.hvac.meters.length ||
+    layout.ahuCsu.length > FLOOR4_LAYOUT.ahuCsu.length ||
+    layout.vrv.length > FLOOR4_LAYOUT.vrv.length ||
+    layout.yoga.length > FLOOR4_LAYOUT.yoga.length;
+
   // Only elements that are mapped now have a value on the page.
-  const data = useMemo(() => floor4Data(base, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id]))), [base, values, mapping]);
+  const data = useMemo(() => floor4Data(base, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id])), layout), [base, values, mapping, layout]);
   const comparison = data.comparison;
 
   return (
-    <div data-testid="dashboard-floor4" data-floor="4" data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
+    <div data-testid="dashboard-floor4" data-floor="4" data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
       <DashboardHeader
         floor={4}
         actions={
-          <button type="button" data-testid="f4-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">
-            EDIT
-          </button>
+          <>
+            <button type="button" data-testid="f4-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className={button}>
+              EDIT LAYOUT
+            </button>
+            <button type="button" data-testid="f4-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className={button}>
+              EDIT
+            </button>
+          </>
         }
       >
         <TimePicker selection={selection} loading={loading} onChange={setSelection} />
@@ -105,8 +134,8 @@ export function Floor4Dashboard({ base, live, initialMapping, initialValues }: {
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[1247fr_521fr]">
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
-          <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:h-[9.375rem]">
-            {FLOOR4_LAYOUT.kpis.map((kpi) => (
+          <div className={`grid shrink-0 grid-cols-1 gap-3 ${KPI_COLUMNS[layout.kpis.length] ?? "sm:grid-cols-3"} lg:h-[9.375rem]`}>
+            {layout.kpis.map((kpi) => (
               <ComparisonCard
                 key={kpi.id}
                 testId={kpi.id}
@@ -126,17 +155,18 @@ export function Floor4Dashboard({ base, live, initialMapping, initialValues }: {
               />
             ))}
           </div>
-          <FloorPlan callouts={data.callouts} plan={FLOOR4_PLAN} />
+          <FloorPlan callouts={data.callouts} plan={plan} />
         </div>
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+        <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
           <EnergyCard energy={data.energy} />
           <HvacCard hvac={data.hvac} />
-          <Floor4AhuCard values={values} />
-          <Floor4VrvCard values={values} />
-          <Floor4YogaCard values={values} />
+          <Floor4AhuCard layout={layout} values={values} />
+          <Floor4VrvCard layout={layout} values={values} />
+          <Floor4YogaCard layout={layout} values={values} />
         </div>
       </div>
-      {editing ? <Floor4Edit mapping={mapping} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
+      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
+      {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
   );
 }

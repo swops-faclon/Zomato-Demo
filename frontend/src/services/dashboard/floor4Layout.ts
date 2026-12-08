@@ -1,0 +1,184 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { applyFloor4Custom, floor4Custom, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, type Floor4Custom, type Floor4Item, type Floor4Layout } from "./floor4";
+
+/**
+ * What an organisation changed on the 4th floor's page: its own lists of elements (EDIT LAYOUT)
+ * and its own picture of the floor plan (LAYOUT, in the EDIT table). Kept on the server (data/,
+ * out of git), apart for every organisation: an organisation reads and writes only its own, and
+ * a user whose organisation is not known has the first-drawn layout and cannot save.
+ */
+const file = () => process.env.FLOOR4_LAYOUT_FILE || path.join(process.cwd(), "data", "floor4-layout.json");
+const imageDir = () => path.join(path.dirname(file()), "floor4-images");
+
+interface SavedImage {
+  file: string;
+  type: string;
+  at: number;
+}
+interface SavedOrg {
+  custom?: Floor4Custom;
+  image?: SavedImage;
+}
+
+function readAll(): Record<string, SavedOrg> {
+  const target = file();
+  try {
+    if (!existsSync(/* turbopackIgnore: true */ target)) return {};
+    const parsed = JSON.parse(readFileSync(/* turbopackIgnore: true */ target, "utf8")) as { organisations?: Record<string, SavedOrg> } | null;
+    return parsed?.organisations && typeof parsed.organisations === "object" ? parsed.organisations : {};
+  } catch (e) {
+    console.error("[floor4] could not read the saved layout:", (e as Error)?.message);
+    return {};
+  }
+}
+
+function writeOrg(organisation: string, change: (old: SavedOrg) => SavedOrg) {
+  const target = file();
+  const all = readAll();
+  mkdirSync(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: { ...all, [organisation]: change(all[organisation] ?? {}) } }, null, 1), { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, target);
+}
+
+export class LayoutError extends Error {}
+
+const FIRST = floor4Custom();
+const ITEM_ID = /^[a-z0-9-]{1,80}$/;
+
+/** A name as typed: one line of plain text. */
+const label = (raw: unknown) => (typeof raw === "string" ? raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim() : "");
+
+/**
+ * The lists as they may be saved. `known` is the layout in use: an element sent with an id of
+ * its own list (or of the first-drawn list) keeps that id, and so its mapping; any other element
+ * is new and gets a new id.
+ * With `strict`, a list that cannot be used is refused; without, a saved file that was damaged gives null.
+ */
+function clean(raw: unknown, known: Floor4Custom, strict: boolean): Floor4Custom | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    if (strict) throw new LayoutError("Send the layout as an object with a list for each card.");
+    return null;
+  }
+  const out = {} as Floor4Custom;
+  const used = new Set<string>();
+  for (const group of FLOOR4_GROUPS) {
+    const list = (raw as Record<string, unknown>)[group.key];
+    const fail = (message: string) => {
+      if (strict) throw new LayoutError(`${group.title}: ${message}`);
+      return null;
+    };
+    if (!Array.isArray(list)) return fail("the list is missing.");
+    if (list.length < 1) return fail(`keep at least one ${group.one}.`);
+    if (list.length > group.max) return fail(`at most ${group.max} ${group.many} fit on the page.`);
+    const names = new Set<string>();
+    const items: Floor4Item[] = [];
+    for (const entry of list) {
+      const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
+      const name = label(e.label);
+      if (!name) return fail("give every element a name.");
+      if (name.length > FLOOR4_LABEL_MAX) return fail(`a name can have at most ${FLOOR4_LABEL_MAX} characters.`);
+      if (names.has(name.toLowerCase())) return fail(`“${name}” is there two times. Give each element its own name.`);
+      names.add(name.toLowerCase());
+      const old = typeof e.id === "string" && ITEM_ID.test(e.id) && !used.has(e.id) ? (known[group.key].find((k) => k.id === e.id) ?? FIRST[group.key].find((k) => k.id === e.id)) : undefined;
+      // A saved file is read with its own ids; a list that is sent can only keep ids of the layout in use.
+      const id = old?.id ?? (!strict && typeof e.id === "string" && ITEM_ID.test(e.id) && e.id.startsWith(group.prefix) && !used.has(e.id) ? e.id : `${group.prefix}x${randomBytes(5).toString("hex")}`);
+      used.add(id);
+      const item: Floor4Item = { id, label: name };
+      if (group.key === "kpis") item.kind = old?.kind ?? (e.kind === "energy" ? "energy" : "average");
+      items.push(item);
+    }
+    out[group.key] = items;
+  }
+  return out;
+}
+
+function customOf(organisation: string | undefined): Floor4Custom | null {
+  if (!organisation) return null;
+  const saved = readAll()[organisation]?.custom;
+  return saved ? clean(saved, floor4Custom(), false) : null;
+}
+
+/** The layout of an organisation's 4th-floor page: its own lists when it saved any, else the first-drawn layout. */
+export function readFloor4Layout(organisation: string | undefined): Floor4Layout {
+  return applyFloor4Custom(customOf(organisation));
+}
+
+/** Saves the lists an organisation's user sent, and gives the layout made from them. */
+export function saveFloor4Layout(session: { organisation?: string }, sent: unknown): Floor4Layout {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the layout cannot be saved. Sign in again with a new SSO token.");
+  const custom = clean(sent, floor4Custom(readFloor4Layout(session.organisation)), true) as Floor4Custom;
+  writeOrg(session.organisation, (old) => ({ ...old, custom }));
+  return applyFloor4Custom(custom);
+}
+
+/* The picture of the floor plan. */
+
+export const FLOOR4_IMAGE_MAX = 5 * 1024 * 1024;
+
+const KINDS = [
+  { ext: "png", type: "image/png" },
+  { ext: "jpg", type: "image/jpeg" },
+  { ext: "svg", type: "image/svg+xml" },
+];
+
+/** What the bytes are, whatever the file was called: PNG, JPG or SVG; else nothing. */
+function kindOf(bytes: Buffer) {
+  if (bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return KINDS[0];
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return KINDS[1];
+  const head = bytes.subarray(0, 4096).toString("utf8").replace(/^﻿/, "").trimStart();
+  if (/^(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(head)) return KINDS[2];
+  return null;
+}
+
+/** The address of an organisation's own picture (with the time it was saved, so a new one is not read from a cache), or null. */
+export function floor4ImageUrl(organisation: string | undefined): string | null {
+  if (!organisation) return null;
+  const image = readAll()[organisation]?.image;
+  return image ? `/api/floor4/image?v=${image.at}` : null;
+}
+
+/** The bytes of an organisation's own picture, or null. */
+export function readFloor4Image(organisation: string | undefined): { bytes: Buffer; type: string } | null {
+  if (!organisation) return null;
+  const image = readAll()[organisation]?.image;
+  if (!image || !/^[a-f0-9]{32}\.(png|jpg|svg)$/.test(image.file)) return null;
+  try {
+    return { bytes: readFileSync(/* turbopackIgnore: true */ path.join(imageDir(), image.file)), type: image.type };
+  } catch (e) {
+    console.error("[floor4] could not read the layout image:", (e as Error)?.message);
+    return null;
+  }
+}
+
+/** Saves a new picture for the organisation. The first-drawn picture is part of the app and is never changed. */
+export function saveFloor4Image(session: { organisation?: string }, bytes: Buffer): string {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the image cannot be saved. Sign in again with a new SSO token.");
+  if (bytes.length === 0) throw new LayoutError("The file is empty.");
+  if (bytes.length > FLOOR4_IMAGE_MAX) throw new LayoutError("The image is larger than 5 MB.");
+  const kind = kindOf(bytes);
+  if (!kind) throw new LayoutError("Use a PNG, JPG or SVG image.");
+  const stem = createHash("sha256").update(session.organisation).digest("hex").slice(0, 32);
+  const dir = imageDir();
+  mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+  const name = `${stem}.${kind.ext}`;
+  const draft = path.join(dir, `${name}.${process.pid}.tmp`);
+  writeFileSync(/* turbopackIgnore: true */ draft, bytes, { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, path.join(dir, name));
+  // An earlier picture of another kind is not kept.
+  for (const other of KINDS) if (other.ext !== kind.ext) rmSync(/* turbopackIgnore: true */ path.join(dir, `${stem}.${other.ext}`), { force: true });
+  writeOrg(session.organisation, (old) => ({ ...old, image: { file: name, type: kind.type, at: Date.now() } }));
+  return floor4ImageUrl(session.organisation) as string;
+}
+
+/** Back to the first-drawn picture: the organisation's own is taken away. */
+export function resetFloor4Image(session: { organisation?: string }) {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the image cannot be changed. Sign in again with a new SSO token.");
+  const image = readAll()[session.organisation]?.image;
+  if (!image) return;
+  writeOrg(session.organisation, (old) => ({ custom: old.custom }));
+  if (/^[a-f0-9]{32}\.(png|jpg|svg)$/.test(image.file)) rmSync(/* turbopackIgnore: true */ path.join(imageDir(), image.file), { force: true });
+}

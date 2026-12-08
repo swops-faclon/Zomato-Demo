@@ -1,9 +1,11 @@
 /**
  * The 4th floor of the main dashboard.
  *
- * FLOOR4_LAYOUT is the one description of what is on the floor's page: the page is drawn from
- * it, and the EDIT table lists its elements from it (floor4Widgets). An element added to, taken
- * from or renamed in this layout is added to, taken from or renamed in both, with no other change.
+ * A layout is the one description of what is on the floor's page: the page is drawn from it, and
+ * the EDIT table lists its elements from it (floor4Widgets). An element added to, taken from or
+ * renamed in the layout is added to, taken from or renamed in both, with no other change.
+ * FLOOR4_LAYOUT is the layout as first drawn; EDIT LAYOUT saves an organisation's own lists of
+ * elements (Floor4Custom, floor4Layout.ts), and applyFloor4Custom makes its layout from them.
  * Every element has a stable id; its device/sensor or cluster mapping is saved under that id
  * (floor4Mapping.ts), never under its name. No device, sensor or cluster ID is written here.
  */
@@ -85,6 +87,65 @@ export const FLOOR4_LAYOUT = {
   ],
 };
 
+export type Floor4Layout = typeof FLOOR4_LAYOUT;
+
+/** The lists of the layout that EDIT LAYOUT can add to, rename, put in another order, or take from. */
+export type Floor4Group = "energyRows" | "btuMeters" | "kpis" | "ahuCsu" | "vrv" | "yoga";
+/** What a headline card shows: energy used (kWh), or the average of a reading. */
+export type KpiKind = "energy" | "average";
+export interface Floor4Item {
+  id: string;
+  label: string;
+  /** Headline cards only. */
+  kind?: KpiKind;
+}
+export type Floor4Custom = Record<Floor4Group, Floor4Item[]>;
+
+export const FLOOR4_GROUPS: { key: Floor4Group; title: string; one: string; many: string; prefix: string; max: number }[] = [
+  { key: "energyRows", title: "Total Energy Consumption · Energy meters", one: "row", many: "rows", prefix: "energy-row-", max: 6 },
+  { key: "btuMeters", title: "Total HVAC Consumption · BTU meters", one: "BTU meter", many: "BTU meters", prefix: "hvac-btu-", max: 6 },
+  { key: "kpis", title: "Headline cards", one: "card", many: "cards", prefix: "kpi-", max: 4 },
+  { key: "ahuCsu", title: "AHU / CSU Status", one: "unit", many: "units", prefix: "ahu-", max: 8 },
+  { key: "vrv", title: "VRV System Status", one: "unit", many: "units", prefix: "vrv-", max: 8 },
+  { key: "yoga", title: "YOGA (Air Purifier) Devices", one: "location", many: "locations", prefix: "yoga-", max: 4 },
+];
+export const FLOOR4_LABEL_MAX = 60;
+
+/** The editable lists of a layout. */
+export function floor4Custom(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Custom {
+  return {
+    energyRows: layout.energy.rows.map((r) => ({ id: r.id, label: r.label })),
+    btuMeters: layout.hvac.meters.map((m) => ({ id: m.id, label: m.label })),
+    kpis: layout.kpis.map((k) => ({ id: k.id, label: k.title, kind: k.cluster.read === "consumption" ? "energy" : "average" })),
+    ahuCsu: layout.ahuCsu.map((u) => ({ id: u.id, label: u.label })),
+    vrv: layout.vrv.map((u) => ({ id: u.id, label: u.label })),
+    yoga: layout.yoga.map((l) => ({ id: l.id, label: l.label })),
+  };
+}
+
+/** The layout with an organisation's own lists. A first-drawn headline card keeps its own unit, icon and colours. */
+export function applyFloor4Custom(custom: Floor4Custom | null | undefined): Floor4Layout {
+  if (!custom) return FLOOR4_LAYOUT;
+  const [energyCard, , averageCard] = FLOOR4_LAYOUT.kpis;
+  const plain = (items: Floor4Item[]) => items.map((i) => ({ id: i.id, label: i.label }));
+  return {
+    ...FLOOR4_LAYOUT,
+    kpis: custom.kpis.map((item) => {
+      const first = FLOOR4_LAYOUT.kpis.find((k) => k.id === item.id);
+      if (first) return { ...first, title: item.label };
+      // An added card: energy in kWh, or an average that takes the unit of its sensor.
+      return item.kind === "energy"
+        ? { ...energyCard, id: item.id, title: item.label }
+        : { ...averageCard, id: item.id, title: item.label, unit: "", icon: "kpiPulse" as IconName, iconColor: "#513F66", glow: "rgba(198, 81, 251, 0.42)" };
+    }),
+    energy: { ...FLOOR4_LAYOUT.energy, rows: plain(custom.energyRows) },
+    hvac: { ...FLOOR4_LAYOUT.hvac, meters: custom.btuMeters.map((i) => ({ id: i.id, label: i.label, cluster: TODAY })) },
+    ahuCsu: plain(custom.ahuCsu),
+    vrv: plain(custom.vrv),
+    yoga: plain(custom.yoga),
+  };
+}
+
 /** Ids of the readings of an element that has more than one. */
 export const zoneWidget = (zone: string, reading: "temperature" | "humidity") => `zone-${zone}-${reading}`;
 export const rowWidget = (row: string, feed: "eb" | "dg") => `${row}-${feed}`;
@@ -92,7 +153,7 @@ export const vrvWidget = (unit: string, reading: "temperature" | "error") => `${
 export const yogaWidget = (location: string) => `${location}-total`;
 
 /** Every data-driven element of the 4th-floor page, read from its layout, in the order of the page. */
-export function floor4Widgets(layout = FLOOR4_LAYOUT): Floor4Widget[] {
+export function floor4Widgets(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Widget[] {
   const { energy, hvac } = layout;
   return [
     ...layout.kpis.map((k): Floor4Widget => ({ id: k.id, name: k.title, type: "Card", cluster: k.cluster })),
@@ -152,10 +213,10 @@ const NO_READING = { value: null, unit: "", time: null };
  * The 4th floor's data in the shape of the 5th floor's, with the values of its mapped elements
  * (none given: every value empty). `base` gives only the time range and the name of the earlier range.
  */
-export function floor4Data(base: DashboardData, values: Floor4Values = {}): DashboardData {
+export function floor4Data(base: DashboardData, values: Floor4Values = {}, layout: Floor4Layout = FLOOR4_LAYOUT): DashboardData {
   const v = (id: string) => values[id]?.value ?? null;
   const reading = (id: string, unit: string) => (values[id] ? { value: values[id].value, unit: values[id].unit || unit, time: values[id].time } : { ...NO_READING, unit });
-  const { energy, hvac } = FLOOR4_LAYOUT;
+  const { energy, hvac } = layout;
   const none = { current: null, previous: null };
   return {
     generatedAt: base.generatedAt,
@@ -163,7 +224,7 @@ export function floor4Data(base: DashboardData, values: Floor4Values = {}): Dash
     comparison: { ...base.comparison, currentKwh: v("kpi-consumption"), previousKwh: null, peakKw: { current: v("kpi-demand"), previous: null }, temperatureC: { current: v("kpi-temperature"), previous: null } },
     kpis: { totalConsumptionKwh: v("kpi-consumption"), demandKw: v("kpi-demand"), averageTemperature: v("kpi-temperature") },
     callouts: Object.fromEntries(
-      FLOOR4_LAYOUT.zones.map((z): [string, CalloutData] => [z.id, { temperature: reading(zoneWidget(z.id, "temperature"), "°C"), humidity: reading(zoneWidget(z.id, "humidity"), "%") }]),
+      layout.zones.map((z): [string, CalloutData] => [z.id, { temperature: reading(zoneWidget(z.id, "temperature"), "°C"), humidity: reading(zoneWidget(z.id, "humidity"), "%") }]),
     ) as Record<CalloutId, CalloutData>,
     energy: {
       totalKwh: v(energy.total.id),

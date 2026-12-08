@@ -852,3 +852,15 @@ Main dashboard only (`/?floor=4`). The 5th floor and the 3D Model Dashboard are 
   - AHU / CSU: ON image for 1, OFF for 0, N/A for anything else.
 - With nothing mapped the page asks IOsense for nothing. Mapped values refresh every minute and when the floor's time picker changes.
 - No LAYOUT button was built: the page had none, and background upload was not part of this request.
+
+## 4th floor: EDIT LAYOUT and LAYOUT image (2026-12-08)
+
+Main dashboard only (`/?floor=4`). The 3D page and the 5th floor are not changed.
+
+- **EDIT LAYOUT** (button beside EDIT): the elements of each card can be added, renamed, moved up or down, or removed. Lists: energy meter rows (at most 6), BTU meters (6), headline cards (4), AHU / CSU units (8), VRV units (8), YOGA locations (4); at least one in each. An added headline card is "Reading / average" or "Energy (kWh)".
+- An element that stays keeps its ID, and so its mapping. A new element gets a new ID from the server (for example `energy-row-x…`). The mapping of a removed element is removed with it.
+- The page and the EDIT table are drawn from the saved layout, so a new row is at once a new row to map.
+- **LAYOUT** (button in the head of the EDIT table): a PNG, JPG or SVG of at most 5 MB as the picture behind the zones. The kind is read from the bytes of the file. "Reset to the first image" brings back `floorplan-4.svg`. The zone boxes are not moved.
+- Saved per organisation on the server, out of git: `frontend/data/floor4-layout.json` (env `FLOOR4_LAYOUT_FILE`) and the pictures in `floor4-images/` beside it. A user whose organisation is not known cannot save.
+- API (all need a signed-in session; no new IOsense function is called): `GET/PUT /api/floor4/layout`, `GET/POST/DELETE /api/floor4/image`. The picture is served to its own organisation only, with `nosniff` and a sandbox policy.
+- Nothing is sent to a device.

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { floor4Widgets } from "../services/dashboard/floor4";
+import { applyFloor4Custom, floor4Custom, floor4Widgets } from "../services/dashboard/floor4";
 
 // The 4th floor: a second page of the main dashboard and a floor of the 3D page.
 // It is a layout only: no cluster or device is mapped to it, so it shows no value and reads nothing.
@@ -117,7 +117,8 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.setViewportSize({ width: 1780, height: 1000 });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  // Start from nothing mapped.
+  // Start from the first-drawn layout with nothing mapped.
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
   await page.goto("/?floor=4");
   const root = page.getByTestId("dashboard-floor4");
@@ -221,4 +222,187 @@ test("the 4th floor's mapping API refuses signed-out callers and anything that i
   // An id that is not on the layout is not saved.
   const stray = await request.put("/api/floor4/mapping", { headers, data: { mapping: { "not-on-the-layout": { mode: "sensor", devID: "A", sensor: "B" } } } });
   expect((await stray.json()).data).toEqual({});
+});
+
+test("main dashboard, signed in: EDIT LAYOUT adds, renames and removes elements, and the page and the EDIT table follow", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  // One element is mapped (to a real device and sensor of the account), to see that it keeps its mapping.
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[] };
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: { "energy-row-sdb-s1-eb": source, "ahu-st3": source } } })).ok()).toBe(true);
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toHaveAttribute("data-mapped-count", "2");
+
+  await page.getByTestId("f4-layout").click();
+  const panel = page.getByTestId("f4-layout-panel");
+  // The lists are the layout as it is now.
+  await expect(page.getByTestId("f4-layout-group-energyRows")).toHaveAttribute("data-count", "2");
+  await expect(page.getByTestId("f4-layout-name-energyRows-1")).toHaveValue("SDB S-2 (Incomer No.2)");
+  await expect(page.getByTestId("f4-layout-group-vrv")).toHaveAttribute("data-count", "4");
+  // A third energy meter, a renamed one, a fourth BTU meter, a removed AHU, and the YOGA locations in the other order.
+  await page.getByTestId("f4-layout-add-energyRows").click();
+  await expect(page.getByTestId("f4-layout-name-energyRows-2")).toBeFocused();
+  // An element with no name is not saved.
+  await page.getByTestId("f4-layout-save").click();
+  await expect(page.getByTestId("f4-layout-error")).toContainText("give every element a name");
+  await page.getByTestId("f4-layout-name-energyRows-2").fill("SDB S-3 (Test meter)");
+  await expect(page.getByTestId("f4-layout-error")).toHaveCount(0);
+  await page.getByTestId("f4-layout-name-energyRows-0").fill("Incomer One");
+  await page.getByTestId("f4-layout-add-btuMeters").click();
+  await page.getByTestId("f4-layout-name-btuMeters-3").fill("BTU 4");
+  await page.getByTestId("f4-layout-remove-ahuCsu-1").click();
+  await page.getByTestId("f4-layout-down-yoga-0").click();
+  await page.getByTestId("f4-layout-add-kpis").click();
+  await page.getByTestId("f4-layout-name-kpis-3").fill("Extra Reading");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-layout-edit.png` });
+  await page.getByTestId("f4-layout-save").click();
+  await expect(panel).toHaveCount(0, { timeout: 30_000 });
+
+  // The page follows at once.
+  await expect(page.getByTestId("energy-card")).toContainText("Incomer One");
+  await expect(page.getByTestId("energy-card")).toContainText("SDB S-3 (Test meter)");
+  await expect(page.getByTestId("energy-card")).not.toContainText("SDB S-1 (Incomer No.1)");
+  await expect(page.getByTestId("hvac-card")).toContainText("BTU 4");
+  await expect(page.getByTestId("f4-ahu-card")).not.toContainText("AHU(ST3)");
+  await expect(page.getByTestId("f4-yoga-card").locator("p")).toHaveText(["ST3 Location", "ST1 Location"]);
+  await expect(page.locator('[data-testid^="kpi-"][data-state]')).toHaveCount(4);
+  // The renamed row kept its mapping; the removed unit's mapping went with it.
+  await expect(root).toHaveAttribute("data-mapped-count", "1");
+  expect(Object.keys((await (await page.request.get("/api/floor4/mapping")).json()).data)).toEqual(["energy-row-sdb-s1-eb"]);
+  // Nothing of the page is pushed out of the window.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-layout-page.png` });
+
+  // The EDIT table lists the new layout: the new rows are there to map, the removed one is not.
+  const saved = (await (await page.request.get("/api/floor4/layout")).json()).data.layout;
+  const widgets = floor4Widgets(saved);
+  expect(widgets.length).toBe(floor4Widgets().length + 2 + 1 - 1 + 1);
+  await page.getByTestId("f4-edit").click();
+  const table = page.getByTestId("f4-edit-panel");
+  await expect(table).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  await expect(table.locator("tbody tr")).toHaveCount(widgets.length);
+  await expect(page.getByTestId("f4-row-energy-row-sdb-s1-eb").locator("b")).toHaveText("Incomer One · EB (kWh)");
+  await expect(page.getByTestId("f4-row-energy-row-sdb-s1-eb")).toHaveAttribute("data-mapped", "true");
+  const added = saved.energy.rows[2];
+  expect(added.id).toMatch(/^energy-row-x[a-f0-9]{10}$/);
+  await expect(page.getByTestId(`f4-row-${added.id}-dg`).locator("b")).toHaveText("SDB S-3 (Test meter) · DG (kWh)");
+  await expect(page.getByTestId("f4-row-ahu-st3")).toHaveCount(0);
+  // The new row can be mapped like any other, and shows the sensor's live value.
+  await page.getByTestId(`f4-row-${added.id}-eb`).scrollIntoViewIfNeeded();
+  await page.getByTestId(`f4-dev-${added.id}-eb`).click();
+  await page.getByTestId(`f4-dev-${added.id}-eb-search`).fill(device.devID);
+  await page.getByTestId(`f4-dev-${added.id}-eb-list`).locator(`[data-value="${device.devID}"]`).click();
+  await page.getByTestId(`f4-sen-${added.id}-eb`).click();
+  await page.getByTestId(`f4-sen-${added.id}-eb-list`).locator(`[data-value="${device.sensors[0].sensorId}"]`).click();
+  await page.getByTestId("f4-save").click();
+  await expect(table).toHaveCount(0, { timeout: 60_000 });
+  await expect(root).toHaveAttribute("data-mapped-count", "2");
+  await expect(root).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  // After a reload the layout is the saved one.
+  await page.reload();
+  await expect(page.getByTestId("energy-card")).toContainText("SDB S-3 (Test meter)");
+  await expect(page.getByTestId("hvac-card")).toContainText("BTU 4");
+  // The 5th floor and the first-drawn layout of the app are as they were.
+  expect(applyFloor4Custom(floor4Custom()).energy.rows.length).toBe(2);
+  expect(errors).toEqual([]);
+  // Back to the first-drawn layout, with nothing mapped.
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+});
+
+test("main dashboard, signed in: LAYOUT in the EDIT table saves a new picture of the plan, and Reset brings the first one back", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.delete("/api/floor4/image")).ok()).toBe(true);
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  const plan = page.getByTestId("floor-plan").locator("image").first();
+  await expect(plan).toHaveAttribute("href", "/dashboard/floorplan-4.svg");
+  await page.getByTestId("f4-edit").click();
+  await expect(page.getByTestId("f4-edit-panel")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  await page.getByTestId("f4-image-open").click();
+  const window_ = page.getByTestId("f4-image-panel");
+  await expect(window_).toHaveAttribute("data-own", "false");
+  await expect(page.getByTestId("f4-image-shown")).toHaveAttribute("src", "/dashboard/floorplan-4.svg");
+  await expect(page.getByTestId("f4-image-save")).toBeDisabled();
+  await expect(page.getByTestId("f4-image-reset")).toBeDisabled();
+  // A file that is not an image is refused before anything is sent.
+  await page.getByTestId("f4-image-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
+  await expect(page.getByTestId("f4-image-error")).toHaveText("Use a PNG, JPG or SVG image.");
+  // An SVG drawn for this test: shown as a preview first.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1226 502"><rect width="1226" height="502" fill="#EAF2FF"/><rect x="40" y="40" width="1146" height="422" fill="none" stroke="#2F55D4" stroke-width="6"/><script>window.__ran = 1</script></svg>';
+  await page.getByTestId("f4-image-file").setInputFiles({ name: "plan.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
+  await expect(page.getByTestId("f4-image-shown")).toHaveAttribute("data-new", "true");
+  await expect(page.getByTestId("f4-image-shown")).toHaveAttribute("src", /^blob:/);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-image-preview.png` });
+  await page.getByTestId("f4-image-save").click();
+  await expect(window_).toHaveCount(0, { timeout: 30_000 });
+  // The EDIT table is still open under it; the plan now draws the organisation's own picture.
+  await expect(page.getByTestId("f4-edit-panel")).toBeVisible();
+  await page.getByTestId("f4-edit-cancel").click();
+  await expect(root).toHaveAttribute("data-own-image", "true");
+  await expect(plan).toHaveAttribute("href", /^\/api\/floor4\/image\?v=\d+$/);
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(6);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-image-saved.png` });
+  // It is served as an image only, to its own organisation, with nothing in it able to run.
+  const served = await page.request.get("/api/floor4/image");
+  expect(served.headers()["content-type"]).toBe("image/svg+xml");
+  expect(served.headers()["content-security-policy"]).toContain("sandbox");
+  expect(served.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(await page.evaluate(() => (window as unknown as { __ran?: number }).__ran)).toBeUndefined();
+  // Kept after a reload.
+  await page.reload();
+  await expect(plan).toHaveAttribute("href", /^\/api\/floor4\/image\?v=\d+$/);
+  // Bytes that are not a PNG, JPG or SVG are refused by the server whatever the file is called.
+  const fake = await page.request.post("/api/floor4/image", { multipart: { file: { name: "plan.png", mimeType: "image/png", buffer: Buffer.from("<html><script>1</script></html>") } } });
+  expect(fake.status()).toBe(400);
+  const big = await page.request.post("/api/floor4/image", { multipart: { file: { name: "big.png", mimeType: "image/png", buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(5 * 1024 * 1024)]) } } });
+  expect(big.status()).toBe(400);
+  // Reset: the first picture is back.
+  await page.getByTestId("f4-edit").click();
+  await page.getByTestId("f4-image-open").click();
+  await expect(window_).toHaveAttribute("data-own", "true");
+  await page.getByTestId("f4-image-reset").click();
+  await expect(window_).toHaveCount(0, { timeout: 30_000 });
+  await page.getByTestId("f4-edit-cancel").click();
+  await expect(plan).toHaveAttribute("href", "/dashboard/floorplan-4.svg");
+  expect((await page.request.get("/api/floor4/image")).status()).toBe(404);
+  expect(errors.filter((e) => !/404/.test(e))).toEqual([]);
+});
+
+test("the 4th floor's layout and image API refuse signed-out callers and lists that cannot be used", async ({ request }) => {
+  expect((await request.get("/api/floor4/layout")).status()).toBe(401);
+  expect((await request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).status()).toBe(401);
+  expect((await request.get("/api/floor4/image")).status()).toBe(401);
+  expect((await request.delete("/api/floor4/image")).status()).toBe(401);
+  expect((await request.post("/api/floor4/image", { multipart: { file: { name: "a.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") } } })).status()).toBe(401);
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  const headers = { Cookie: `iosense_session=${sessionCookie}` };
+  const first = floor4Custom();
+  const put = (layout: unknown) => request.put("/api/floor4/layout", { headers, data: { layout } });
+  expect((await put({ ...first, yoga: [] })).status()).toBe(400);
+  expect((await put({ ...first, energyRows: Array.from({ length: 7 }, (_, i) => ({ label: `Meter ${i}` })) })).status()).toBe(400);
+  expect((await put({ ...first, vrv: [{ label: "Same" }, { label: "same" }] })).status()).toBe(400);
+  expect((await put({ ...first, ahuCsu: [{ label: "x".repeat(61) }] })).status()).toBe(400);
+  expect((await put("nothing")).status()).toBe(400);
+  // An id of another list, or one that was made up, is not kept: the element gets a new id of its own list.
+  const stray = await put({ ...first, yoga: [{ id: "kpi-consumption", label: "A" }, { id: "../../etc", label: "B" }] });
+  expect(stray.status()).toBe(200);
+  for (const l of (await stray.json()).data.layout.yoga) expect(l.id).toMatch(/^yoga-x[a-f0-9]{10}$/);
+  expect((await put(first)).status()).toBe(200);
+  expect((await (await request.get("/api/floor4/layout", { headers })).json()).data.layout.yoga.map((l: { id: string }) => l.id)).toEqual(["yoga-st1", "yoga-st3"]);
 });

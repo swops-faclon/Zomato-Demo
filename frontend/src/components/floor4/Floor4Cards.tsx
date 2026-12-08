@@ -1,17 +1,17 @@
 import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
 import { formatNumber, formatWithUnit } from "@/components/dashboard/format";
 import { Panel } from "@/components/dashboard/Panel";
-import { FLOOR4_LAYOUT, vrvWidget, yogaWidget, type Floor4Values } from "@/services/dashboard/floor4";
+import { vrvWidget, yogaWidget, type Floor4Layout, type Floor4Values } from "@/services/dashboard/floor4";
 
 /**
  * AHU / CSU Status of the 4th floor: each unit of the layout. A mapped unit shows the ON or OFF
  * image of its sensor's latest reading (1 ON, 0 OFF, anything else N/A); an unmapped one, its name only.
  */
-export function Floor4AhuCard({ values }: { values: Floor4Values }) {
+export function Floor4AhuCard({ layout, values }: { layout: Floor4Layout; values: Floor4Values }) {
   return (
     <Panel title="AHU / CSU Status" testId="f4-ahu-card" className="lg:flex-[144]">
-      <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-3 lg:flex-nowrap">
-        {FLOOR4_LAYOUT.ahuCsu.map((unit) => {
+      <div className={layout.ahuCsu.length > 4 ? "grid min-h-0 flex-1 grid-cols-2 gap-3 lg:grid-cols-4" : "flex min-h-0 flex-1 flex-wrap items-stretch gap-3 lg:flex-nowrap"}>
+        {layout.ahuCsu.map((unit) => {
           const reading = values[unit.id];
           return (
             <div key={unit.id} data-testid={`f4-${unit.id}`} data-value={reading?.value ?? ""} className="flex min-h-[2.1875rem] min-w-0 flex-1 items-center justify-center gap-2 rounded bg-[#F3F4F5] px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)]">
@@ -26,11 +26,11 @@ export function Floor4AhuCard({ values }: { values: Floor4Values }) {
 }
 
 /** VRV System Status of the 4th floor: each unit's name with its room temperature and its error reading. */
-export function Floor4VrvCard({ values }: { values: Floor4Values }) {
+export function Floor4VrvCard({ layout, values }: { layout: Floor4Layout; values: Floor4Values }) {
   return (
     <Panel title="VRV System Status" testId="f4-vrv-card" className="lg:flex-[434]">
       <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-3">
-        {FLOOR4_LAYOUT.vrv.map((unit) => {
+        {layout.vrv.map((unit) => {
           const temperature = values[vrvWidget(unit.id, "temperature")];
           const error = values[vrvWidget(unit.id, "error")];
           return (
@@ -52,11 +52,11 @@ export function Floor4VrvCard({ values }: { values: Floor4Values }) {
 }
 
 /** YOGA (Air Purifier) Devices of the 4th floor: the locations of the layout, each with its Total. */
-export function Floor4YogaCard({ values }: { values: Floor4Values }) {
+export function Floor4YogaCard({ layout, values }: { layout: Floor4Layout; values: Floor4Values }) {
   return (
     <Panel title="YOGA (Air Purifier) Devices" testId="f4-yoga-card" className="lg:flex-[248]">
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
-        {FLOOR4_LAYOUT.yoga.map((location) => {
+        {layout.yoga.map((location) => {
           const total = values[yogaWidget(location.id)];
           return (
             <div key={location.id} data-testid={`f4-${location.id}`} className="flex min-h-0 min-w-0 flex-col">

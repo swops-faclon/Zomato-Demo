@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { floor4Widgets, type Floor4Mapping, type Floor4Source } from "@/services/dashboard/floor4";
+import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Source } from "@/services/dashboard/floor4";
+import { Floor4ImageEdit } from "./Floor4ImageEdit";
 import { SearchSelect, type Choice } from "./SearchSelect";
 
 interface Options {
@@ -34,9 +35,10 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
  * clusters are read from the signed-in user's IOsense account. Saving writes this app's own
  * mapping only; nothing is sent to a device.
  */
-export function Floor4Edit({ mapping, onSaved, onClose }: { mapping: Floor4Mapping; onSaved: (mapping: Floor4Mapping) => void; onClose: () => void }) {
+export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onClose }: { layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; onClose: () => void }) {
   // The rows: the layout as it is now.
-  const widgets = useMemo(() => floor4Widgets(), []);
+  const widgets = useMemo(() => floor4Widgets(layout), [layout]);
+  const [picture, setPicture] = useState(false);
   const [options, setOptions] = useState<Options | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(widgets.map((w) => [w.id, draftOf(mapping[w.id])])));
   const [error, setError] = useState("");
@@ -49,13 +51,13 @@ export function Floor4Edit({ mapping, onSaved, onClose }: { mapping: Floor4Mappi
     Promise.all([readJson<Options>("/api/floor4/options", { signal: controller.signal }), readJson<Floor4Mapping>("/api/floor4/mapping", { signal: controller.signal })])
       .then(([nextOptions, saved]) => {
         setOptions(nextOptions);
-        setDrafts(Object.fromEntries(floor4Widgets().map((w) => [w.id, draftOf(saved[w.id])])));
+        setDrafts(Object.fromEntries(widgets.map((w) => [w.id, draftOf(saved[w.id])])));
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError((e as Error)?.message || "The lists could not be read.");
       });
     return () => controller.abort();
-  }, []);
+  }, [widgets]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -110,6 +112,7 @@ export function Floor4Edit({ mapping, onSaved, onClose }: { mapping: Floor4Mappi
             <p className="text-[12.5px] text-[#646465]">The rows are the elements of the 4th-floor layout as it is now.</p>
           </div>
           <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search elements…" aria-label="Search elements" data-testid="f4-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
+          <button type="button" data-testid="f4-image-open" aria-haspopup="dialog" title="The picture behind the zones of the floor plan" onClick={() => setPicture(true)} className="shrink-0 cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#111827]">LAYOUT</button>
           <span data-testid="f4-edit-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{widgets.length} elements · {mappedCount} mapped</span>
           <button type="button" aria-label="Close" data-testid="f4-edit-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
         </header>
@@ -186,6 +189,7 @@ export function Floor4Edit({ mapping, onSaved, onClose }: { mapping: Floor4Mappi
           </button>
         </footer>
       </section>
+      {picture ? <Floor4ImageEdit image={image} onSaved={(next) => { onImage(next); setPicture(false); }} onClose={() => setPicture(false)} /> : null}
     </div>
   );
 }

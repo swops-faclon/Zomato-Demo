@@ -13,6 +13,8 @@ process.env.VISITORS_FILE ||= path.join(os.tmpdir(), `e2e-visitors-${PORT}.json`
 process.env.IOSENSE_SESSION_FILE ||= "off";
 // The 4th floor's mapping: a file of the tests' own, never data/floor4-mapping.json.
 process.env.FLOOR4_MAPPING_FILE ||= path.join(os.tmpdir(), `e2e-floor4-mapping-${PORT}.json`);
+// The 4th floor's own layout and picture: files of the tests' own, never data/floor4-layout.json.
+process.env.FLOOR4_LAYOUT_FILE ||= path.join(os.tmpdir(), `e2e-floor4-layout-${PORT}`, "layout.json");
 process.env.ACCESS_SECRET ||= `e2e-${PORT}-${Date.now()}-${Math.random()}`;
 
 export default defineConfig({

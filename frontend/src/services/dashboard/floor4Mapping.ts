@@ -4,6 +4,7 @@ import path from "node:path";
 import { findUserDevices, type Device } from "@/services/iosense";
 import { listClusters, type ClusterEntry } from "@/services/iosense/clusters";
 import { floor4Widgets, type Floor4Mapping, type Floor4Source } from "./floor4";
+import { readFloor4Layout } from "./floor4Layout";
 
 /**
  * The saved mapping of the 4th floor: which device and sensor, or which cluster, each element of
@@ -42,7 +43,7 @@ export function readFloor4Mapping(organisation: string | undefined): Floor4Mappi
   if (!organisation) return {};
   const saved = readAll()[organisation] ?? {};
   const mapping: Floor4Mapping = {};
-  for (const widget of floor4Widgets()) {
+  for (const widget of floor4Widgets(readFloor4Layout(organisation))) {
     const source = clean(saved[widget.id], !!widget.cluster);
     if (source) mapping[widget.id] = source;
   }
@@ -108,7 +109,7 @@ export async function saveFloor4Mapping(session: { token: string; organisation?:
   const sensorsOf = new Map(options.devices.map((d) => [d.devID, new Set(d.sensors.map((s) => s.sensorId))]));
   const clusters = new Set(options.clusters.map((c) => c.id));
   const mapping: Floor4Mapping = {};
-  for (const widget of floor4Widgets()) {
+  for (const widget of floor4Widgets(readFloor4Layout(session.organisation))) {
     const raw = (sent as Record<string, unknown>)[widget.id];
     if (raw === undefined || raw === null) continue;
     const source = clean(raw, !!widget.cluster);
@@ -117,10 +118,21 @@ export async function saveFloor4Mapping(session: { token: string; organisation?:
     if (source.mode === "cluster" && !clusters.has(source.clusterID)) throw new MappingError(`${widget.name}: that cluster is not in your IOsense account.`);
     mapping[widget.id] = source;
   }
+  write(session.organisation, mapping);
+  return mapping;
+}
+
+function write(organisation: string, mapping: Floor4Mapping) {
   const target = file();
   mkdirSync(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
   const draft = `${target}.${process.pid}.tmp`;
-  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: { ...readAll(), [session.organisation]: mapping } }, null, 1), { mode: 0o600 });
+  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: { ...readAll(), [organisation]: mapping } }, null, 1), { mode: 0o600 });
   renameSync(/* turbopackIgnore: true */ draft, target);
+}
+
+/** After the layout changed: the saved mapping of elements that are no longer on it is taken away. The others keep theirs. */
+export function pruneFloor4Mapping(organisation: string): Floor4Mapping {
+  const mapping = readFloor4Mapping(organisation);
+  if (Object.keys(readAll()[organisation] ?? {}).length !== Object.keys(mapping).length) write(organisation, mapping);
   return mapping;
 }

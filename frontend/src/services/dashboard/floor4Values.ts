@@ -2,6 +2,7 @@ import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { clusterValue, PeriodError } from "./data";
 import { floor4Widgets, type Floor4Mapping, type Floor4Values } from "./floor4";
+import { readFloor4Layout } from "./floor4Layout";
 import { readFloor4Mapping } from "./floor4Mapping";
 import { periodProblem, presetPeriod, type Period } from "./period";
 
@@ -15,7 +16,7 @@ export async function getFloor4Values(session: { token: string; organisation?: s
   const now = Date.now();
   const problem = periodProblem(period, now);
   if (problem) throw new PeriodError(problem);
-  const widgets = floor4Widgets().filter((w) => mapping[w.id]);
+  const widgets = floor4Widgets(readFloor4Layout(session.organisation)).filter((w) => mapping[w.id]);
   const values: Floor4Values = {};
   const pairs = widgets.flatMap((w) => {
     const source = mapping[w.id];
