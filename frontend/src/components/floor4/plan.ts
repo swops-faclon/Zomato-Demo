@@ -3,18 +3,15 @@
  * drawing area as the 5th floor's): the picture, the outline of each zone and each zone's box.
  */
 import type { CalloutBox } from "@/components/dashboard/FloorPlan";
+import { FLOOR4_LAYOUT, FLOOR4_ZONE_BOX, type Floor4Layout } from "@/services/dashboard/floor4";
 import type { CalloutId } from "@/services/dashboard/types";
 
 export const FLOOR4_PLAN_IMAGE = "/dashboard/floorplan-4.svg";
 
-export const FLOOR4_CALLOUTS: CalloutBox[] = [
-  { id: "zoneF", title: "Zone F", color: "#FF7C30", x: 102, y: 359, width: 120, height: 93.5 },
-  { id: "zoneE", title: "Zone E", color: "#B07703", x: 476, y: 362, width: 120, height: 93.5 },
-  { id: "zoneD", title: "Zone D", color: "#1A76F9", x: 923, y: 359, width: 120, height: 93.5 },
-  { id: "zoneA", title: "Zone A", color: "#D91200", x: 132, y: 671, width: 120, height: 93.5 },
-  { id: "zoneB", title: "Zone B", color: "#8501EB", x: 502, y: 671, width: 120, height: 93.5 },
-  { id: "zoneC", title: "Zone C", color: "#0A8A26", x: 976, y: 680, width: 120, height: 93.5 },
-];
+/** The box of each zone of a layout. */
+export const floor4Boxes = (zones: Floor4Layout["zones"]): CalloutBox[] => zones.map((z) => ({ id: z.id, title: z.title, color: z.color, x: z.x, y: z.y, ...FLOOR4_ZONE_BOX }));
+
+export const FLOOR4_CALLOUTS: CalloutBox[] = floor4Boxes(FLOOR4_LAYOUT.zones);
 
 export const FLOOR4_ZONE_AREAS: { id: CalloutId; label: string; color: string; d: string }[] = [
   { id: "zoneF", label: "Zone F", color: "#FF7C30", d: "M299.5 340.5H52.5V477H163.5V508.5H191.5V470H299.5V340.5Z" },

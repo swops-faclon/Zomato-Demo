@@ -14,7 +14,8 @@ import type { DashboardData } from "@/services/dashboard/types";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
 import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
-import { FLOOR4_PLAN } from "./plan";
+import { Floor4PlanEdit } from "./Floor4PlanEdit";
+import { floor4Boxes, FLOOR4_PLAN } from "./plan";
 
 const REFRESH_MS = 60_000;
 
@@ -45,7 +46,12 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   const [layout, setLayout] = useState(initialLayout);
   const [image, setImage] = useState(initialImage);
   const [arranging, setArranging] = useState(false);
-  const plan = useMemo(() => (image ? { ...FLOOR4_PLAN, image } : FLOOR4_PLAN), [image]);
+  const [planning, setPlanning] = useState(false);
+  // The first-drawn zones keep the first-drawn plan as it is; an organisation's own zones give their own boxes and names.
+  const plan = useMemo(() => {
+    const own = layout.zones !== FLOOR4_LAYOUT.zones && JSON.stringify(layout.zones) !== JSON.stringify(FLOOR4_LAYOUT.zones);
+    return { ...FLOOR4_PLAN, image: image ?? FLOOR4_PLAN.image, ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
+  }, [image, layout.zones]);
   const mapped = Object.keys(mapping).length;
   // The range the values on screen were read for; a change of range, or of the mapping, reads at once.
   const shown = useRef<{ startTime: number; endTime: number; mapping: Floor4Mapping }>({ ...base.period, mapping: initialMapping });
@@ -91,6 +97,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     setMapping(nextMapping);
     setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
     setArranging(false);
+    setPlanning(false);
   }, []);
 
   // With more elements than first drawn, the cards of the right side keep their full height and the side scrolls.
@@ -155,7 +162,15 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
               />
             ))}
           </div>
-          <FloorPlan callouts={data.callouts} plan={plan} />
+          <FloorPlan
+            callouts={data.callouts}
+            plan={plan}
+            action={
+              <button type="button" data-testid="f4-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className={button}>
+                EDIT FLOOR LAYOUT
+              </button>
+            }
+          />
         </div>
         <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
           <EnergyCard energy={data.energy} />
@@ -166,6 +181,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
         </div>
       </div>
       {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
+      {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={setImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
   );

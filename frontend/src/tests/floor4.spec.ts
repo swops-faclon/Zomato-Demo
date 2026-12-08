@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { applyFloor4Custom, floor4Custom, floor4Widgets } from "../services/dashboard/floor4";
+import { applyFloor4Custom, floor4Custom, FLOOR4_LAYOUT, floor4Widgets } from "../services/dashboard/floor4";
 
 // The 4th floor: a second page of the main dashboard and a floor of the 3D page.
 // It is a layout only: no cluster or device is mapped to it, so it shows no value and reads nothing.
@@ -119,6 +119,7 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   // Start from the first-drawn layout with nothing mapped.
   expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
   await page.goto("/?floor=4");
   const root = page.getByTestId("dashboard-floor4");
@@ -405,4 +406,126 @@ test("the 4th floor's layout and image API refuse signed-out callers and lists t
   for (const l of (await stray.json()).data.layout.yoga) expect(l.id).toMatch(/^yoga-x[a-f0-9]{10}$/);
   expect((await put(first)).status()).toBe(200);
   expect((await (await request.get("/api/floor4/layout", { headers })).json()).data.layout.yoga.map((l: { id: string }) => l.id)).toEqual(["yoga-st1", "yoga-st3"]);
+});
+
+test("main dashboard, signed in: EDIT FLOOR LAYOUT moves, renames, adds and removes zones of the plan, and the page and the EDIT table follow", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  const first = FLOOR4_LAYOUT.zones;
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: first } })).ok()).toBe(true);
+  // Zone A's temperature and Zone F's humidity are mapped (a real device and sensor of the account).
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[] };
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: { "zone-zoneA-temperature": source, "zone-zoneF-humidity": source } } })).ok()).toBe(true);
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toHaveAttribute("data-mapped-count", "2");
+  // With the first zones the plan is as first drawn.
+  await expect(page.getByTestId("callout-zoneA").locator("rect")).toHaveAttribute("x", "132.5");
+  await expect(page.getByTestId("floor-plan").locator("ul li")).toHaveText(["Zones:", "Zone F", "Zone E", "Zone D", "Zone C", "Zone B", "Zone A"]);
+
+  await page.getByTestId("f4-plan-edit").click();
+  const panel = page.getByTestId("f4-plan-panel");
+  await expect(panel).toHaveAttribute("data-zones", "6");
+  // Zone A's box is dragged up and to the right.
+  const box = page.getByTestId("f4-plan-box-zoneA");
+  await expect(box).toHaveAttribute("data-x", "132");
+  const at = (await box.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 150, at.y + at.height / 2 - 60, { steps: 8 });
+  await page.mouse.up();
+  const movedX = Number(await box.getAttribute("data-x"));
+  const movedY = Number(await box.getAttribute("data-y"));
+  expect(movedX).toBeGreaterThan(132 + 60);
+  expect(movedY).toBeLessThan(671 - 20);
+  // The arrow keys move a box too, and a box cannot leave the drawing.
+  await page.getByTestId("f4-plan-box-zoneF").focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await expect(page.getByTestId("f4-plan-box-zoneF")).toHaveAttribute("data-x", "10");
+  // Zone B is renamed, Zone C is removed, and a new zone is added with a name and a colour.
+  await page.getByTestId("f4-plan-name-1").fill("Zone B (North)");
+  await page.getByTestId("f4-plan-remove-2").click();
+  await page.getByTestId("f4-plan-add").click();
+  await page.getByTestId("f4-plan-save").click();
+  await expect(page.getByTestId("f4-plan-error")).toContainText("Give every zone a name");
+  await page.getByTestId("f4-plan-name-5").fill("Zone G");
+  await expect(page.getByTestId("f4-plan-error")).toHaveCount(0);
+  await page.getByTestId("f4-plan-color-5-0E8C9A").click();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-plan-edit.png` });
+  await page.getByTestId("f4-plan-save").click();
+  await expect(panel).toHaveCount(0, { timeout: 30_000 });
+
+  // The plan on the page follows at once: boxes, names and the zone names over the plan.
+  await expect(page.getByTestId("callout-zoneA").locator("rect")).toHaveAttribute("x", String(movedX + 0.5));
+  await expect(page.getByTestId("callout-zoneF").locator("rect")).toHaveAttribute("x", "10.5");
+  await expect(page.getByTestId("callout-zoneB").locator("text").first()).toHaveText("Zone B (North)");
+  await expect(page.getByTestId("callout-zoneC")).toHaveCount(0);
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(6);
+  await expect(page.getByTestId("floor-plan").locator("ul li")).toHaveText(["Zones:", "Zone A", "Zone B (North)", "Zone D", "Zone E", "Zone F", "Zone G"]);
+  const saved = (await (await page.request.get("/api/floor4/layout")).json()).data.layout.zones as { id: string; title: string; color: string }[];
+  const added = saved[5];
+  expect(added).toMatchObject({ title: "Zone G", color: "#0E8C9A" });
+  expect(added.id).toMatch(/^zx[a-f0-9]{10}$/);
+  // The zones that stay kept their mapping.
+  await expect(root).toHaveAttribute("data-mapped-count", "2");
+  await expect(root).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-plan-page.png` });
+  // The EDIT table: the new zone has its two rows, the removed zone has none, the renamed one has its new name.
+  await page.getByTestId("f4-edit").click();
+  await expect(page.getByTestId("f4-edit-panel")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  await expect(page.getByTestId(`f4-row-zone-${added.id}-temperature`).locator("b")).toHaveText("Zone G · Temperature");
+  await expect(page.getByTestId(`f4-row-zone-${added.id}-humidity`)).toHaveCount(1);
+  await expect(page.getByTestId("f4-row-zone-zoneC-temperature")).toHaveCount(0);
+  await expect(page.getByTestId("f4-row-zone-zoneB-humidity").locator("b")).toHaveText("Zone B (North) · Humidity");
+  await expect(page.getByTestId("f4-row-zone-zoneA-temperature")).toHaveAttribute("data-mapped", "true");
+  await page.getByTestId("f4-edit-cancel").click();
+  // Kept after a reload. The 5th floor's plan is as it was.
+  await page.reload();
+  await expect(page.getByTestId("callout-zoneA").locator("rect")).toHaveAttribute("x", String(movedX + 0.5));
+  await page.getByTestId("floor-tab-5").click();
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(11);
+  await expect(page.getByTestId("f4-plan-edit")).toHaveCount(0);
+  // "Back to the first zones", saved: the plan is as first drawn again.
+  await page.getByTestId("floor-tab-4").click();
+  await page.getByTestId("f4-plan-edit").click();
+  await page.getByTestId("f4-plan-reset").click();
+  await expect(panel).toHaveAttribute("data-zones", "6");
+  await page.getByTestId("f4-plan-save").click();
+  await expect(panel).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("callout-zoneA").locator("rect")).toHaveAttribute("x", "132.5");
+  await expect(page.getByTestId("callout-zoneC")).toHaveCount(1);
+  await expect(page.getByTestId("floor-plan").locator("ul li")).toHaveText(["Zones:", "Zone F", "Zone E", "Zone D", "Zone C", "Zone B", "Zone A"]);
+  expect(errors).toEqual([]);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+});
+
+test("the 4th floor's plan API refuses signed-out callers and zones that cannot be used", async ({ request }) => {
+  expect((await request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).status()).toBe(401);
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  const headers = { Cookie: `iosense_session=${sessionCookie}` };
+  const put = (zones: unknown) => request.put("/api/floor4/plan", { headers, data: { zones } });
+  const zone = { title: "Z", color: "#D91200", x: 100, y: 400 };
+  expect((await put([])).status()).toBe(400);
+  expect((await put("zones")).status()).toBe(400);
+  expect((await put(Array.from({ length: 13 }, (_, i) => ({ ...zone, title: `Z${i}` })))).status()).toBe(400);
+  expect((await put([{ ...zone, title: "" }])).status()).toBe(400);
+  expect((await put([zone, { ...zone, title: "z" }])).status()).toBe(400);
+  expect((await put([{ ...zone, color: "red;background:url(x)" }])).status()).toBe(400);
+  expect((await put([{ ...zone, x: "12" }])).status()).toBe(400);
+  // A box sent outside the drawing is put inside it; a made-up id is not kept.
+  const far = await put([{ ...zone, id: "../x", x: 99999, y: -5 }]);
+  expect(far.status()).toBe(200);
+  const [kept] = (await far.json()).data.layout.zones;
+  expect(kept).toMatchObject({ x: 1116, y: 318 });
+  expect(kept.id).toMatch(/^zx[a-f0-9]{10}$/);
+  expect((await put(FLOOR4_LAYOUT.zones)).status()).toBe(200);
+  expect((await (await request.get("/api/floor4/layout", { headers })).json()).data.layout.zones).toEqual(FLOOR4_LAYOUT.zones);
 });

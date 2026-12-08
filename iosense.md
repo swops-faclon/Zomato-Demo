@@ -864,3 +864,12 @@ Main dashboard only (`/?floor=4`). The 3D page and the 5th floor are not changed
 - Saved per organisation on the server, out of git: `frontend/data/floor4-layout.json` (env `FLOOR4_LAYOUT_FILE`) and the pictures in `floor4-images/` beside it. A user whose organisation is not known cannot save.
 - API (all need a signed-in session; no new IOsense function is called): `GET/PUT /api/floor4/layout`, `GET/POST/DELETE /api/floor4/image`. The picture is served to its own organisation only, with `nosniff` and a sandbox policy.
 - Nothing is sent to a device.
+
+## 4th floor: EDIT FLOOR LAYOUT on the floor plan (2026-12-08)
+
+Main dashboard only (`/?floor=4`). The 3D page and the 5th floor are not changed.
+
+- **EDIT FLOOR LAYOUT** (button on the floor plan card): change the picture, drag each zone's box to its place (or use the arrow keys), and rename, recolour, add or remove zones. At most 12 zones, at least one.
+- A zone that stays keeps its ID, and so the mapping of its Temperature and Humidity. A new zone gets a new ID from the server (`zx…`) and two new rows in the EDIT table. The mapping of a removed zone is removed with it.
+- The coloured areas and the zone names drawn on the plan are part of the picture; a changed floor needs a new picture ("Change image").
+- Saved per organisation in `frontend/data/floor4-layout.json` (`zones`). API: `PUT /api/floor4/plan { zones }` (signed-in session; no IOsense function is called; nothing is sent to a device).

@@ -42,14 +42,14 @@ export const FLOOR4_LAYOUT = {
     { id: "kpi-demand", title: "Peak Demand", unit: "kW", cluster: { read: "average", range: "period" } as ClusterRead, icon: "kpiPulse" as IconName, iconColor: "#513F66", glow: "rgba(198, 81, 251, 0.42)" },
     { id: "kpi-temperature", title: "Average Temperature", unit: "°C", cluster: { read: "average", range: "period" } as ClusterRead, icon: "kpiTemp" as IconName, iconColor: "#3F6657", glow: "rgba(81, 251, 175, 0.42)" },
   ],
-  /** The zones of the plan; each has a temperature and a humidity reading. */
+  /** The zones of the plan; each has a temperature and a humidity reading, shown in a box at x, y of the drawing. */
   zones: [
-    { id: "zoneA" as CalloutId, title: "Zone A" },
-    { id: "zoneB" as CalloutId, title: "Zone B" },
-    { id: "zoneC" as CalloutId, title: "Zone C" },
-    { id: "zoneD" as CalloutId, title: "Zone D" },
-    { id: "zoneE" as CalloutId, title: "Zone E" },
-    { id: "zoneF" as CalloutId, title: "Zone F" },
+    { id: "zoneA" as CalloutId, title: "Zone A", color: "#D91200", x: 132, y: 671 },
+    { id: "zoneB" as CalloutId, title: "Zone B", color: "#8501EB", x: 502, y: 671 },
+    { id: "zoneC" as CalloutId, title: "Zone C", color: "#0A8A26", x: 976, y: 680 },
+    { id: "zoneD" as CalloutId, title: "Zone D", color: "#1A76F9", x: 923, y: 359 },
+    { id: "zoneE" as CalloutId, title: "Zone E", color: "#B07703", x: 476, y: 362 },
+    { id: "zoneF" as CalloutId, title: "Zone F", color: "#FF7C30", x: 102, y: 359 },
   ],
   energy: {
     title: "Total Energy Consumption",
@@ -111,6 +111,21 @@ export const FLOOR4_GROUPS: { key: Floor4Group; title: string; one: string; many
 ];
 export const FLOOR4_LABEL_MAX = 60;
 
+/** A zone of the floor plan as the plan's EDIT saves it. */
+export interface Floor4Zone {
+  id: string;
+  title: string;
+  color: string;
+  x: number;
+  y: number;
+}
+/** The drawing area of the plan and the size of a zone's box, in the drawing's own units. */
+export const FLOOR4_PLAN_VIEW = { x: 10, y: 318, width: 1226, height: 502 };
+export const FLOOR4_ZONE_BOX = { width: 120, height: 93.5 };
+export const FLOOR4_ZONE_COLORS = ["#D91200", "#8501EB", "#0A8A26", "#1A76F9", "#B07703", "#FF7C30", "#0E8C9A", "#C2185B"];
+export const FLOOR4_ZONE_MAX = 12;
+export const FLOOR4_ZONE_NAME_MAX = 30;
+
 /** The editable lists of a layout. */
 export function floor4Custom(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Custom {
   return {
@@ -124,7 +139,8 @@ export function floor4Custom(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Custom
 }
 
 /** The layout with an organisation's own lists. A first-drawn headline card keeps its own unit, icon and colours. */
-export function applyFloor4Custom(custom: Floor4Custom | null | undefined): Floor4Layout {
+export function applyFloor4Custom(custom: Floor4Custom | null | undefined, zones?: Floor4Zone[] | null): Floor4Layout {
+  if (zones) return { ...applyFloor4Custom(custom), zones: zones.map((z) => ({ ...z, id: z.id as CalloutId })) };
   if (!custom) return FLOOR4_LAYOUT;
   const [energyCard, , averageCard] = FLOOR4_LAYOUT.kpis;
   const plain = (items: Floor4Item[]) => items.map((i) => ({ id: i.id, label: i.label }));

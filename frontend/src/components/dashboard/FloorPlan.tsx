@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { CalloutData, CalloutId, DashboardData } from "@/services/dashboard/types";
 import { leakStatus } from "@/services/dashboard/zone";
 import { formatWithUnit } from "./format";
@@ -133,6 +134,8 @@ export interface FloorPlanDrawing {
   boxes: CalloutBox[];
   areas: typeof ZONE_AREAS;
   name: string;
+  /** The zones named over the plan; left out, the 5th floor's. */
+  legend?: { label: string; color: string }[];
 }
 const FLOOR5_PLAN: FloorPlanDrawing = { image: "/dashboard/floorplan-base.svg", boxes: CALLOUTS, areas: ZONE_AREAS, name: "5th floor" };
 
@@ -141,29 +144,42 @@ export function FloorPlan({
   callouts,
   onZoneClick,
   plan = FLOOR5_PLAN,
+  action,
 }: {
+  /** A button of the floor's own page, at the right of the zone names. */
+  action?: ReactNode;
   callouts: DashboardData["callouts"];
   /** The drawing of another floor; left out, the 5th floor's. */
   plan?: FloorPlanDrawing;
   /** Called with the zone or room that was clicked: anywhere inside a zone's boundary, or on any box. */
   onZoneClick?: (id: CalloutId) => void;
 }) {
+  const legend = (
+      <ul className="mb-3 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 self-start rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] text-[#323232]">
+          <li>Zones:</li>
+          {(plan.legend ?? LEGEND).map((zone) => (
+            <li key={zone.label} className="flex items-center gap-1.5">
+              <span
+                className="flex h-[0.9375rem] w-[0.9375rem] items-center justify-center rounded-full border-2"
+                style={{ borderColor: zone.color }}
+              >
+                <span className="h-[0.375rem] w-[0.375rem] rounded-full" style={{ background: zone.color }} />
+              </span>
+              {zone.label}
+            </li>
+          ))}
+        </ul>
+  );
   return (
     <Panel testId="floor-plan" className="flex-1 !p-5">
-      <ul className="mb-3 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 self-start rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] text-[#323232]">
-        <li>Zones:</li>
-        {LEGEND.map((zone) => (
-          <li key={zone.label} className="flex items-center gap-1.5">
-            <span
-              className="flex h-[0.9375rem] w-[0.9375rem] items-center justify-center rounded-full border-2"
-              style={{ borderColor: zone.color }}
-            >
-              <span className="h-[0.375rem] w-[0.375rem] rounded-full" style={{ background: zone.color }} />
-            </span>
-            {zone.label}
-          </li>
-        ))}
-      </ul>
+      {action ? (
+        <div className="mb-3 flex shrink-0 items-start justify-between gap-3 [&>ul]:mb-0">
+          {legend}
+          {action}
+        </div>
+      ) : (
+        legend
+      )}
       <div className="min-h-0 flex-1 max-lg:aspect-[1226/502] max-lg:flex-none">
         <svg
           viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`}
