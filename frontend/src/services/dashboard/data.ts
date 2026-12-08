@@ -204,7 +204,7 @@ type ClusterReading =
  * null when IOsense has nothing for the period: a cluster answers 0, not
  * "N/A", for a time before its devices existed, so 0 counts as "no value".
  */
-async function clusterValue(
+export async function clusterValue(
   token: string,
   times: Period,
   clusterID: string,

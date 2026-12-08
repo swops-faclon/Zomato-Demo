@@ -830,3 +830,25 @@ Checked with two real organisations signed in (the live copy and the deployed co
 - Plan picture: `public/dashboard/floorplan-4.svg`, cut from the supplied drawing (`Frame 1000004644 (13).svg`).
 - To map the floor later: give `floor4Data` real readings (or a data function of its own) and the items of `buildFloor4Items` their devices.
 - Floor tabs (2026-12-08): the main dashboard has a tab strip of its own over the top bar (4th Floor, 5th Floor; a later floor is one more line in `components/dashboard/FloorTabs.tsx`). Each floor's page has its own global time picker (`useFloorSelection`): the range is kept per floor for the browser tab, so one floor's range never changes another's. The 4th floor's picker reads nothing yet. The 3D Model Dashboard is not changed.
+
+## 4th floor: EDIT data mapping (2026-12-08)
+
+Main dashboard only (`/?floor=4`). The 5th floor and the 3D Model Dashboard are not changed.
+
+- **Source of the rows:** `FLOOR4_LAYOUT` in `frontend/src/services/dashboard/floor4.ts`. The page is drawn from it and the EDIT table lists its elements (`floor4Widgets`). An element added to, removed from or renamed in the layout changes the page and the table together. Each element has a stable id; the mapping is saved under the id, never under the name.
+- **Saved mapping:** `frontend/data/floor4-mapping.json` on the server (out of git), apart for every organisation. `FLOOR4_MAPPING_FILE` names another file (the tests use their own). No device, sensor or cluster ID is in the code.
+- **API routes** (all need a signed-in IOsense session; closed by Security Mode like the other data routes):
+
+| Route | IOsense functionID | Use |
+| --- | --- | --- |
+| `GET /api/floor4/options` | `findUserDevices` (all pages), `loadEntitiesGen` | Devices with their sensors, and clusters with their full names, of the user's own account |
+| `GET /api/floor4/mapping` | none | The saved mapping of the user's organisation |
+| `PUT /api/floor4/mapping` | `findUserDevices`, `loadEntitiesGen` (to check) | Saves the mapping. A device, sensor or cluster that is not in the user's own account is refused. Writes this app's file only; nothing is sent to a device |
+| `GET /api/floor4/values?start&end` | `getLastDPsofDevicesAndSensorCalibrated`, `getWidgetData` | Live values of the mapped elements |
+
+- **What a mapped element shows:**
+  - Device and sensor: the sensor's latest reading, with the sensor's own unit where the element shows a unit.
+  - Cluster (data cards, toggle ON): Total Consumption = energy of the cluster over the picked range; Peak Demand and Average Temperature = average of the cluster over the picked range (the same reading as the 5th floor's cards); Energy Total = energy of the running month; Today's EB / DG, HVAC Total and BTU 1 to 3 = energy of today.
+  - AHU / CSU: ON image for 1, OFF for 0, N/A for anything else.
+- With nothing mapped the page asks IOsense for nothing. Mapped values refresh every minute and when the floor's time picker changes.
+- No LAYOUT button was built: the page had none, and background upload was not part of this request.

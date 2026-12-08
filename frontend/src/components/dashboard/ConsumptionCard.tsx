@@ -59,6 +59,8 @@ interface ComparisonCardProps {
   icon: IconName;
   iconColor: string;
   glow: string;
+  /** The line of the earlier period is left empty (a floor whose card has no earlier figure to show). */
+  hidePrevious?: boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export function ComparisonCard({
   icon,
   iconColor,
   glow,
+  hidePrevious = false,
 }: ComparisonCardProps) {
   const { origin, size, d } = ICONS[icon];
   const change = consumptionChange(current, previous);
@@ -116,7 +119,7 @@ export function ComparisonCard({
           title={`${previousLabel}: ${describePeriod(previousPeriod)}`}
           className="truncate text-[14px] leading-none text-[#646465]"
         >
-          {state !== "ready"
+          {state !== "ready" || hidePrevious
             ? ""
             : `${previousLabel} (${previous === null ? "no data" : `${kwh(previous)} ${unit}`})`}
         </p>
