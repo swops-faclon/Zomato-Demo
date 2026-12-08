@@ -16,7 +16,7 @@ export function HvacCard({
     <Panel title="Total HVAC Consumption" testId="hvac-card" className="lg:flex-[192]">
       <div data-testid="hvac-total-box" {...pressable(onMeterClick && (() => onMeterClick(null)), "Total: view trend")} className="mb-3 flex min-h-[2.25rem] flex-1 items-center justify-center gap-2 rounded border border-[#E5E5E5] px-2">
         <span className="text-[14px] text-[#646465]">Total</span>
-        <span className="text-[14px] font-semibold text-[#2B2B2B]">
+        <span data-testid="hvac-total" className="text-[14px] font-semibold text-[#2B2B2B]">
           {formatWithUnit(hvac.totalKwh, "kWh")}
         </span>
       </div>

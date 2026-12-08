@@ -83,7 +83,8 @@ export const FLOOR4_LAYOUT = {
   ],
   energy: {
     title: "Total Energy Consumption",
-    total: { id: "energy-total", label: "Total", cluster: TODAY },
+    // The Total is not mapped: it is Today's EB plus Today's DG.
+    total: { id: "energy-total", label: "Total" },
     ebToday: { id: "energy-eb-today", label: "Today’s EB (Grid)", cluster: TODAY },
     dgToday: { id: "energy-dg-today", label: "Today’s DG (Generator)", cluster: TODAY },
     rows: [
@@ -93,7 +94,8 @@ export const FLOOR4_LAYOUT = {
   },
   hvac: {
     title: "Total HVAC Consumption",
-    total: { id: "hvac-total", label: "Total", cluster: TODAY },
+    // The Total is not mapped: it is the BTU meters of the card, added up.
+    total: { id: "hvac-total", label: "Total" },
     meters: [
       { id: "hvac-btu-1", label: "BTU 1", cluster: TODAY },
       { id: "hvac-btu-2", label: "BTU 2", cluster: TODAY },
@@ -196,6 +198,19 @@ export const rowWidget = (row: string, feed: "eb" | "dg") => `${row}-${feed}`;
 export const vrvWidget = (unit: string, reading: "temperature" | "error") => `${unit}-${reading}`;
 export const yogaWidget = (location: string) => `${location}-total`;
 
+/**
+ * Whether an element is energy used in a day: a row of the energy table, or a card that reads today's
+ * consumption. Mapped to a device and sensor, it shows what the meter used today (00:00 to now), never
+ * the meter's running reading.
+ */
+export const floor4Daily = (w: Floor4Widget) => w.type === "Table row" || (w.cluster?.read === "consumption" && w.cluster.range === "today");
+
+/** The known figures added up; null when none is known. */
+const added = (figures: (number | null)[]) => {
+  const known = figures.filter((f): f is number => f !== null);
+  return known.length ? known.reduce((a, b) => a + b, 0) : null;
+};
+
 /** Every data-driven element of the 4th-floor page, read from its layout, in the order of the page. */
 export function floor4Widgets(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Widget[] {
   const { energy, hvac } = layout;
@@ -205,14 +220,12 @@ export function floor4Widgets(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Widge
       { id: zoneWidget(z.id, "temperature"), name: `${z.title} · Temperature`, type: "Widget" },
       { id: zoneWidget(z.id, "humidity"), name: `${z.title} · Humidity`, type: "Widget" },
     ]),
-    { id: energy.total.id, name: `${energy.title} · ${energy.total.label}`, type: "Card", cluster: energy.total.cluster },
     { id: energy.ebToday.id, name: energy.ebToday.label, type: "Card", cluster: energy.ebToday.cluster },
     { id: energy.dgToday.id, name: energy.dgToday.label, type: "Card", cluster: energy.dgToday.cluster },
     ...energy.rows.flatMap((r): Floor4Widget[] => [
       { id: rowWidget(r.id, "eb"), name: `${r.label} · EB (kWh)`, type: "Table row" },
       { id: rowWidget(r.id, "dg"), name: `${r.label} · DG (kWh)`, type: "Table row" },
     ]),
-    { id: hvac.total.id, name: `${hvac.title} · ${hvac.total.label}`, type: "Card", cluster: hvac.total.cluster },
     ...hvac.meters.map((m): Floor4Widget => ({ id: m.id, name: m.label, type: "Card", cluster: m.cluster })),
     ...layout.ahuCsu.map((u): Floor4Widget => ({ id: u.id, name: u.label, type: "Status" })),
     ...layout.vrv.flatMap((u): Floor4Widget[] => [
@@ -276,14 +289,15 @@ export function floor4Data(base: DashboardData, values: Floor4Values = {}, layou
       layout.zones.map((z): [string, CalloutData] => [z.id, { temperature: reading(zoneWidget(z.id, "temperature"), "°C"), humidity: reading(zoneWidget(z.id, "humidity"), "%") }]),
     ) as Record<CalloutId, CalloutData>,
     energy: {
-      totalKwh: v(energy.total.id),
+      // Today's EB plus today's DG, each counted once; empty while neither is known.
+      totalKwh: added([v(energy.ebToday.id), v(energy.dgToday.id)]),
       today: { ebKwh: { current: v(energy.ebToday.id), previous: before(energy.ebToday.id) }, dgKwh: { current: v(energy.dgToday.id), previous: before(energy.dgToday.id) } },
       ebKwh: null,
       dgKwh: null,
       // A row is known by its own id (no device id is written in the layout).
       rows: energy.rows.map((r) => ({ label: r.label, devID: r.id, ebKwh: v(rowWidget(r.id, "eb")), dgKwh: v(rowWidget(r.id, "dg")) })),
     },
-    hvac: { totalKwh: v(hvac.total.id), meters: hvac.meters.map((m) => ({ label: m.label, value: v(m.id), unit: "kWh" })) },
+    hvac: { totalKwh: added(hvac.meters.map((m) => v(m.id))), meters: hvac.meters.map((m) => ({ label: m.label, value: v(m.id), unit: "kWh" })) },
     vrv: [],
     yoga: [],
     ahuCsu: [],

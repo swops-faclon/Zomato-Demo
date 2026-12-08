@@ -2,7 +2,7 @@ import "server-only";
 import { getLastDataPoints, getWidgetData } from "@/services/iosense";
 import { SITE_TIMEZONE } from "./config";
 import { PeriodError } from "./data";
-import { floor4Widgets, type Floor4Source, type Floor4Widget } from "./floor4";
+import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { MappingError, readFloor4Mapping } from "./floor4Mapping";
 import { periodProblem, type Period } from "./period";
@@ -40,18 +40,21 @@ const numberOf = (raw: unknown) => {
 };
 
 /**
- * The pop-up chart of one or two elements of the 4th floor (for example a row's EB and DG), for the
+ * The pop-up chart of one or more elements of the 4th floor (for example a row's EB and DG), for the
  * signed-in user's organisation: what each is mapped to, per hour, day or month over the period.
- * A sensor gives the mean of its readings in each stretch (a row of the energy table: the energy used in it); a cluster gives its energy or its average,
+ * A sensor gives the mean of its readings in each stretch (an energy element, read per day on the page: the energy used in it); a cluster gives its energy or its average,
  * as its card reads it. Every line is read apart, by its own device and sensor or cluster.
  */
+/** The most lines of one pop-up: every BTU meter of the Total HVAC box. */
+export const FLOOR4_TREND_MAX = 8;
+
 export async function getFloor4Trend(session: { token: string; organisation?: string }, ids: string[], asked: Period): Promise<Floor4Trend> {
   const now = Date.now();
   const problem = periodProblem(asked, now);
   if (problem) throw new PeriodError(problem);
   const period: Period = { startTime: asked.startTime, endTime: Math.min(asked.endTime, now) };
   const periodicity = periodicityFor(period);
-  if (ids.length < 1 || ids.length > 2 || new Set(ids).size !== ids.length) throw new MappingError("Send one or two element ids.");
+  if (ids.length < 1 || ids.length > FLOOR4_TREND_MAX || new Set(ids).size !== ids.length) throw new MappingError(`Send one to ${FLOOR4_TREND_MAX} element ids.`);
   const widgets = floor4Widgets(readFloor4Layout(session.organisation));
   const mapping = readFloor4Mapping(session.organisation);
   const lines: { widget: Floor4Widget; source: Floor4Source }[] = [];
@@ -64,7 +67,7 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
   if (lines.length === 0) throw new MappingError("Nothing of this element is mapped yet.");
 
   const base = { startTime: period.startTime, endTime: period.endTime, timezone: SITE_TIMEZONE, timeBucket: TIME_BUCKET[periodicity], timeFrame: periodicity, type: "combinedBarLineChartV2", cycleTime: "00:00" };
-  const sensors = lines.flatMap((l) => (l.source.mode === "sensor" ? [{ id: l.widget.id, devID: l.source.devID, sensor: l.source.sensor, used: l.widget.type === "Table row" }] : []));
+  const sensors = lines.flatMap((l) => (l.source.mode === "sensor" ? [{ id: l.widget.id, devID: l.source.devID, sensor: l.source.sensor, used: floor4Daily(l.widget) }] : []));
   const byTime = new Map<number, Record<string, number | null>>();
   const put = (key: string, id: string, value: number | null) => {
     const time = Number(key.split("-")[0]);
@@ -92,7 +95,7 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
     periodicity,
     series: lines.map(({ widget, source }): Floor4TrendSeries => {
       const point = source.mode === "sensor" ? latest.find((p) => p.devID === source.devID && p.sensor === source.sensor) : undefined;
-      return { id: widget.id, name: widget.name, kind: source.mode === "sensor" ? (widget.type === "Table row" ? "consumption" : "mean") : widget.cluster?.read === "average" ? "average" : "consumption", unit: point?.unit ?? "" };
+      return { id: widget.id, name: widget.name, kind: source.mode === "sensor" ? (floor4Daily(widget) ? "consumption" : "mean") : widget.cluster?.read === "average" ? "average" : "consumption", unit: point?.unit ?? "" };
     }),
     latest: Object.fromEntries(
       lines.flatMap(({ widget, source }): [string, ZoneReading][] => {

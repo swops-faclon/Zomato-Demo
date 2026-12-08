@@ -14,6 +14,12 @@ const REFRESH_MS = 60_000;
 const LINES = [
   { color: "#F04E23", marker: "circle" as const },
   { color: "#4B4FC6", marker: "diamond" as const },
+  { color: "#008542", marker: "circle" as const },
+  { color: "#008DD2", marker: "diamond" as const },
+  { color: "#B66363", marker: "circle" as const },
+  { color: "#7A5AF8", marker: "diamond" as const },
+  { color: "#40566D", marker: "circle" as const },
+  { color: "#D6A614", marker: "diamond" as const },
 ];
 
 /** One reading of the element: a card with its value now, and a line of the chart. */
@@ -94,7 +100,7 @@ export function Floor4TrendDetail({ title, lines, live, onClose }: { title: stri
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  const series: ChartSeries[] = lines.slice(0, 2).map((l, i) => ({ key: l.id, label: l.label, unit: l.unit, ...LINES[i] }));
+  const series: ChartSeries[] = lines.slice(0, LINES.length).map((l, i) => ({ key: l.id, label: l.label, unit: l.unit, ...LINES[i] }));
   const periodicity = loading || !data ? periodicityFor(selection.period) : data.periodicity;
   const named = (s: ChartSeries) => (s.unit ? `${s.label} (${s.unit})` : s.label);
 

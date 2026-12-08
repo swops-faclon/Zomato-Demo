@@ -138,16 +138,20 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   );
   const { energy, hvac } = layout;
   const openBox = (box: "total" | "eb" | "dg") => {
-    const part = box === "total" ? energy.total : box === "eb" ? energy.ebToday : energy.dgToday;
-    setTrendOpen({ title: box === "total" ? `${energy.title} · ${part.label}` : part.label, parts: [[part.id, part.label, "kWh"]] });
+    // The Total is Today's EB plus Today's DG: its pop-up draws the two.
+    if (box === "total") return setTrendOpen({ title: `${energy.title} · ${energy.total.label}`, parts: [[energy.ebToday.id, "EB", "kWh"], [energy.dgToday.id, "DG", "kWh"]] });
+    const part = box === "eb" ? energy.ebToday : energy.dgToday;
+    setTrendOpen({ title: part.label, parts: [[part.id, part.label, "kWh"]] });
   };
   const openRow = (rowId: string) => {
     const row = energy.rows.find((r) => r.id === rowId);
     if (row) setTrendOpen({ title: row.label, parts: [[rowWidget(row.id, "eb"), "EB", "kWh"], [rowWidget(row.id, "dg"), "DG", "kWh"]] });
   };
   const openMeter = (label: string | null) => {
-    const meter = label === null ? hvac.total : hvac.meters.find((m) => m.label === label);
-    if (meter) setTrendOpen({ title: label === null ? `${hvac.title} · ${meter.label}` : meter.label, parts: [[meter.id, label === null ? "Total" : meter.label, "kWh"]] });
+    // The Total is the BTU meters added up: its pop-up draws each meter.
+    if (label === null) return setTrendOpen({ title: `${hvac.title} · ${hvac.total.label}`, parts: hvac.meters.map((m): [string, string, string] => [m.id, m.label, "kWh"]) });
+    const meter = hvac.meters.find((m) => m.label === label);
+    if (meter) setTrendOpen({ title: meter.label, parts: [[meter.id, meter.label, "kWh"]] });
   };
   const openAhu = (id: string) => {
     const unit = layout.ahuCsu.find((u) => u.id === id);

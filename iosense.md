@@ -889,3 +889,13 @@ Main dashboard only (`/?floor=4`). The 5th floor and the 3D page are not changed
 - An element with nothing mapped opens the pop-up with "Nothing is mapped" and asks IOsense for nothing. Nothing is sent to a device.
 - **Energy card "Total"** (both floors, by the user's instruction of 2026-12-08): the Total Consumption cluster's energy **today** (00:00 to now), not the running month. 5th floor: the same `getWidgetData` read as Today's EB (`/api/dashboard`, `energy.totalKwh`). 4th floor: the cluster mapped to "Total Energy Consumption · Total", read for today.
 - **Energy table rows, EB and DG** (both floors, by the user's instruction of 2026-12-08): the energy each meter used **today** (00:00 to now). 5th floor: as before (`periodConsumption`, `getWidgetData`, type `device`, operator `consumption`). 4th floor: a row mapped to a device and sensor is now read the same way, not as the meter's running reading; its trend pop-up gives the energy used in each hour, day or month.
+
+## 4th floor: calculated Totals and daily consumption of energy elements (2026-12-08)
+
+Main dashboard, 4th floor only. The 5th floor is not changed.
+
+- **Total Energy Consumption · Total** = Today's EB + Today's DG (each counted once; empty while neither is known). It is not mapped and not read on its own; an older saved mapping of `energy-total` is ignored. It does not follow the global time picker.
+- **Total HVAC Consumption · Total** = the BTU meters of the card added up (BTU 1 + BTU 2 + BTU 3; empty while none is known). It is not mapped; an older saved mapping of `hvac-total` is ignored. VRV is not part of it.
+- **Energy elements mapped to a device and sensor** (Today's EB, Today's DG, BTU meters, rows of the energy table): the energy the meter used today, 00:00 to now (`periodConsumption`: `getWidgetData`, type `device`, operator `consumption`), not the meter's running reading. Today's EB / DG and the BTU meters also carry the whole of yesterday (`previous`). Mapped to a cluster, they are read as before (cluster consumption today and yesterday).
+- **Pop-ups**: the Total Energy box draws Today's EB and Today's DG; the Total HVAC box draws every BTU meter. `GET /api/floor4/trend` takes 1 to 8 element ids.
+- **Not done yet, waiting for the owner's Device IDs and Sensor IDs**: the 5th floor's full AHU, CSU, UPS and Yoga Air Purifier functions on the 4th floor (item 6 to 8 of the owner's specification of 2026-12-08). No ID was guessed.

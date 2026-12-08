@@ -1,15 +1,15 @@
 import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { clusterValue, periodConsumption, PeriodError } from "./data";
-import { floor4Widgets, type Floor4Mapping, type Floor4Values } from "./floor4";
+import { floor4Daily, floor4Widgets, type Floor4Mapping, type Floor4Values } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { readFloor4Mapping } from "./floor4Mapping";
 import { comparisonPeriod, periodProblem, presetPeriod, type Period } from "./period";
 
 /**
  * The live values of the 4th floor's mapped elements, for the signed-in user's organisation.
- * A device and sensor: the sensor's latest reading, with its own unit; a row of the energy table
- * (EB, DG): the energy the meter used today (00:00 to now), as the 5th floor's table. A cluster (data cards):
+ * A device and sensor: the sensor's latest reading, with its own unit; an energy element (a row of the
+ * energy table, Today's EB / DG, a BTU meter): the energy the meter used today (00:00 to now), as on the 5th floor. A cluster (data cards):
  * the cluster's energy or average over the card's own time (the picked range, or today).
  * A cluster card also carries the figure of the earlier period it is compared with, as the 5th
  * floor's cards do: the equivalent earlier range for the picked range, the whole of yesterday for today.
@@ -23,24 +23,27 @@ export async function getFloor4Values(session: { token: string; organisation?: s
   const values: Floor4Values = {};
   const pairs = widgets.flatMap((w) => {
     const source = mapping[w.id];
-    return source.mode === "sensor" && w.type !== "Table row" ? [{ devID: source.devID, sensor: source.sensor }] : [];
+    return source.mode === "sensor" && !floor4Daily(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
   });
   const meters = widgets.flatMap((w) => {
     const source = mapping[w.id];
-    return source.mode === "sensor" && w.type === "Table row" ? [{ devID: source.devID, sensor: source.sensor }] : [];
+    return source.mode === "sensor" && floor4Daily(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
   });
   const rangeOf = { period, today: presetPeriod("today", now) };
   const earlierOf = { period: comparisonPeriod(period).period, today: presetPeriod("yesterday", now) };
-  const [latest, used] = await Promise.all([
+  const consumed = (times: Period) =>
+    periodConsumption(session.token, times, meters).catch((e) => {
+      if ((e as { isAuthError?: boolean })?.isAuthError) throw e;
+      console.error("[floor4] daily consumption:", (e as Error)?.message);
+      return null;
+    });
+  // Yesterday is asked for only when a card (not a table row) is compared with it.
+  const compared = widgets.some((w) => mapping[w.id].mode === "sensor" && floor4Daily(w) && w.type !== "Table row");
+  const [latest, used, usedBefore] = await Promise.all([
     pairs.length ? getLastDataPoints(session.token, pairs) : Promise.resolve([]),
     // A read that fails leaves the rows with no value; the rest of the page is still shown.
-    meters.length
-      ? periodConsumption(session.token, rangeOf.today, meters).catch((e) => {
-          if ((e as { isAuthError?: boolean })?.isAuthError) throw e;
-          console.error("[floor4] energy table:", (e as Error)?.message);
-          return null;
-        })
-      : Promise.resolve(null),
+    meters.length ? consumed(rangeOf.today) : Promise.resolve(null),
+    compared ? consumed(earlierOf.today) : Promise.resolve(null),
     ...widgets.map(async (w) => {
       const source = mapping[w.id];
       if (source.mode !== "cluster" || !w.cluster) return;
@@ -65,8 +68,10 @@ export async function getFloor4Values(session: { token: string; organisation?: s
   for (const w of widgets) {
     const source = mapping[w.id];
     if (source.mode !== "sensor") continue;
-    if (w.type === "Table row") {
-      values[w.id] = { value: used?.get(`${source.devID}/${source.sensor}`) ?? null, unit: "kWh", time: null };
+    if (floor4Daily(w)) {
+      const key = `${source.devID}/${source.sensor}`;
+      // A card is compared with the whole of yesterday, as when it reads a cluster.
+      values[w.id] = { value: used?.get(key) ?? null, unit: "kWh", time: null, ...(w.type === "Table row" ? {} : { previous: usedBefore?.get(key) ?? null }) };
       continue;
     }
     const point = byPair.get(`${source.devID}/${source.sensor}`);

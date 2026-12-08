@@ -760,11 +760,13 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   const device = options.devices.find((d) => d.sensors.length > 0)!;
   const sensor = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
   const cluster = { mode: "cluster", clusterID: options.clusters[0].id };
-  const mapped = { "kpi-consumption": cluster, "energy-eb-today": cluster, "kpi-demand": sensor, "energy-row-sdb-s1-eb": sensor, "vrv-board-room-1-temperature": sensor };
+  const mapped = { "kpi-consumption": cluster, "energy-eb-today": cluster, "kpi-demand": sensor, "energy-row-sdb-s1-eb": sensor, "vrv-board-room-1-temperature": sensor, "energy-dg-today": sensor, "hvac-btu-1": sensor, "hvac-btu-2": sensor };
+  // The two Totals are calculated, so they cannot be mapped.
+  expect((await (await page.request.get("/api/floor4/mapping")).json()).data).not.toHaveProperty("energy-total");
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: mapped } })).ok()).toBe(true);
   await page.goto("/?floor=4");
   const root = page.getByTestId("dashboard-floor4");
-  await expect(root).toHaveAttribute("data-mapped-count", "5");
+  await expect(root).toHaveAttribute("data-mapped-count", "8");
   await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
   await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-state", "ready", { timeout: 90_000 });
 
@@ -778,6 +780,22 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   expect(values["energy-row-sdb-s1-eb"]).toMatchObject({ unit: "kWh", time: null });
   const rowTrend = (await (await page.request.get(`/api/floor4/trend?ids=energy-row-sdb-s1-eb&start=${period[0]}&end=${period[1]}`)).json()).data as { series: { kind: string }[] };
   expect(rowTrend.series[0].kind).toBe("consumption");
+  // So is an energy card mapped to a device and sensor: today's consumption, with yesterday's beside it.
+  for (const id of ["energy-dg-today", "hvac-btu-1", "hvac-btu-2"]) {
+    expect(values[id]).toMatchObject({ unit: "kWh", time: null });
+    expect("previous" in values[id]).toBe(true);
+  }
+  // Total Energy = Today's EB + Today's DG; Total HVAC = the BTU meters added up. Neither is read on its own.
+  expect(values).not.toHaveProperty("energy-total");
+  expect(values).not.toHaveProperty("hvac-total");
+  const sum = (ids: string[]) => { const known = ids.map((id) => values[id]?.value ?? null).filter((n): n is number => n !== null); return known.length ? known.reduce((a, b) => a + b, 0) : null; };
+  const shown = async (testId: string) => { const text = ((await page.getByTestId(testId).textContent()) ?? "").replace(/[^\d.-]/g, ""); return text === "" ? null : Number(text); };
+  for (const [testId, ids] of [["energy-total", ["energy-eb-today", "energy-dg-today"]], ["hvac-total", ["hvac-btu-1", "hvac-btu-2", "hvac-btu-3"]]] as const) {
+    const want = sum([...ids]);
+    const got = await shown(testId);
+    if (want === null) expect(got).toBeNull();
+    else expect(Math.abs((got ?? NaN) - want)).toBeLessThan(0.06);
+  }
   const before = values["kpi-consumption"].previous ?? null;
   await expect(page.getByTestId("kpi-consumption-previous")).toContainText(before === null ? "Last Month (no data)" : "Last Month (");
   if (before !== null) expect(Math.abs(Number(await page.getByTestId("kpi-consumption").getAttribute("data-previous")) - before)).toBeLessThan(Math.max(1, Math.abs(before) * 0.01));
@@ -840,19 +858,29 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await expect(page.getByTestId("f4-trend-title")).toHaveText("AHU(ST1)");
   await expect(page.getByTestId("f4-trend-unmapped")).toBeVisible();
   await expect(dialog).toHaveAttribute("data-loading", "false");
-  await page.getByTestId("hvac-total-box").focus();
-  await page.getByTestId("f4-trend-close").click();
-  await page.getByTestId("hvac-total-box").press("Enter");
-  await expect(page.getByTestId("f4-trend-title")).toHaveText("Total HVAC Consumption · Total");
-  await expect(page.getByTestId("f4-trend-unmapped")).toBeVisible();
   await page.getByTestId("f4-trend-close").click();
   expect(reads).toEqual([]);
+  await page.getByTestId("hvac-total-box").press("Enter");
+  // The Total HVAC box opens every BTU meter of the card; the mapped ones have a line.
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("Total HVAC Consumption · Total");
+  await expect(dialog).toHaveAttribute("data-elements", "hvac-btu-1,hvac-btu-2");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("f4-trend-error")).toHaveCount(0);
+  await page.getByTestId("f4-trend-close").click();
+  // The Total Energy box opens Today's EB and Today's DG.
+  await page.getByTestId("energy-total-box").click();
+  await expect(dialog).toHaveAttribute("data-elements", "energy-eb-today,energy-dg-today");
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("f4-trend-error")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-trend-total.png` });
+  await page.getByTestId("f4-trend-close").click();
   expect(errors).toEqual([]);
 
   // The API: an id that is not on the layout, more than two ids, and an unmapped element are refused.
   const q = `start=${asked[0]}&end=${asked[1]}`;
   expect((await page.request.get(`/api/floor4/trend?ids=not-on-the-layout&${q}`)).status()).toBe(400);
-  expect((await page.request.get(`/api/floor4/trend?ids=kpi-consumption,kpi-demand,energy-total&${q}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/trend?ids=kpi-consumption,energy-total&${q}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/trend?ids=${Array.from({ length: 9 }, (_, i) => `kpi-${i}`).join(",")}&${q}`)).status()).toBe(400);
   expect((await page.request.get(`/api/floor4/trend?ids=ahu-st1&${q}`)).status()).toBe(400);
   expect((await page.request.get("/api/floor4/trend?ids=kpi-consumption")).status()).toBe(400);
   // The 5th floor's cards open nothing new.
