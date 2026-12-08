@@ -820,3 +820,12 @@ Checked with two real organisations signed in (the live copy and the deployed co
 - Removed: the notes "Energy meters: their places are not on the floor plan yet" and "Drag to turn · scroll to zoom · …". The Live text of the three cards is green and bold.
 - Code: `components/test3d/model.ts`, `Scene.tsx`, `TestDashboard.tsx`, `test3d.css`; test `tests/test3d.spec.ts`. The Main Dashboard is not changed.
 - Floor Overview (later the same day): a zone or a room opens no card on the left. A press on its pop-up over the floor opens its details and charts (the same pop-up of the main dashboard as before). In the Zones & Rooms option the card on the left stays.
+
+## 4th floor: layout only, nothing mapped (2026-12-08)
+
+- **No IOsense call, no functionID, no cluster, device or sensor ID** is used for the 4th floor. The mapping IDs are to come from the customer; until then every value of the 4th floor is empty.
+- Main dashboard: two pages with a tab each in the top bar. `/` is the 5th floor (unchanged); `/?floor=4` is the 4th floor (`components/floor4/`). The 4th-floor page follows its layout drawing: KPI tiles, the plan with six zones (A to F), Total Energy Consumption, Total HVAC Consumption, AHU / CSU Status, VRV System Status, YOGA devices. It makes no `/api/` request and opens no pop-up.
+- 3D Model Dashboard: Floor 4 opens with the same panels as Floor 5 (systems, zone options, cards, bottom strip), with `--` in place of values. The six zones are drawn from the 4th-floor plan; the equipment named on the drawing stands on the strip in front of the floor, because its places are not on the drawing. Nothing on Floor 4 opens a details pop-up.
+- Names on the 4th floor are the ones written on the drawing (`services/dashboard/floor4.ts`): SDB S-1 / S-2 incomers, BTU 1 to 3, AHU(ST1), AHU(ST3), Cafeteria Csu, Meeting Room-12, Board Room Unit 1 to 3, ST1 / ST3 Location. To be confirmed with the mapping.
+- Plan picture: `public/dashboard/floorplan-4.svg`, cut from the supplied drawing (`Frame 1000004644 (13).svg`).
+- To map the floor later: give `floor4Data` real readings (or a data function of its own) and the items of `buildFloor4Items` their devices.

@@ -3,6 +3,8 @@
  * main dashboard (zone outlines and callout boxes); nothing here reads or changes data.
  */
 import { VIEW, ZONE_AREAS } from "@/components/dashboard/FloorPlan";
+import { FLOOR4_ZONE_AREAS } from "@/components/floor4/plan";
+import { FLOOR4 } from "@/services/dashboard/floor4";
 import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
 import { faultStatus, powerStatus } from "@/services/dashboard/vrv";
 import { leakStatus } from "@/services/dashboard/zone";
@@ -41,10 +43,19 @@ const centre = (points: Vec2[]): Vec2 => {
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
 };
 
-export const ZONES = ZONE_AREAS.map((z) => {
-  const points = outline(z.d);
-  return { id: z.id, label: z.label, color: z.color, points, centre: centre(points) };
-});
+const zonesOf = (areas: typeof ZONE_AREAS) =>
+  areas.map((z) => {
+    const points = outline(z.d);
+    return { id: z.id, label: z.label, color: z.color, points, centre: centre(points) };
+  });
+export const ZONES = zonesOf(ZONE_AREAS);
+/** The zones of the 4th floor, from its own drawing (the same drawing area as the 5th floor's). */
+export const ZONES_4 = zonesOf(FLOOR4_ZONE_AREAS);
+/** Start of the key of every thing of the 4th floor, so none is taken for a thing of the 5th. */
+const F4 = "f4-";
+const ZONE_BY_KEY = new Map<string, (typeof ZONES)[number]>([...ZONES.map((z) => [`zone:${z.id}`, z] as const), ...ZONES_4.map((z) => [`zone:${F4}${z.id}`, z] as const)]);
+/** The outline of a zone item, of either floor. */
+export const zoneOf = (key: string) => ZONE_BY_KEY.get(key);
 
 /**
  * Rooms as they are drawn and named on the plan picture (read from the drawing:
@@ -215,6 +226,22 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
   for (const row of data.energy.rows) {
     items.push({ key: `meter:${row.devID}`, kind: "meter", system: "energy", name: row.label, tone: "none", state: "", value: num(row.ebKwh, "kWh"), at: [0, 0], placed: false, shape: "meter" });
   }
+  const unplaced = items.filter((i) => !i.placed);
+  unplaced.forEach((u, i) => (u.at = dock(i, unplaced.length)));
+  return items;
+}
+
+/**
+ * Every thing of the 4th floor that can be selected: the six zones of its drawing and the
+ * equipment named on its layout. Nothing is mapped to a device yet, so nothing has a status or a
+ * value, and the equipment (whose places are not on the drawing) stands on the strip.
+ */
+export function buildFloor4Items(): Item[] {
+  const none = { tone: "none" as const, state: "", value: "", placed: false, at: [0, 0] as Vec2, note: "Not mapped to a device yet." };
+  const items: Item[] = ZONES_4.map((z) => ({ key: `zone:${F4}${z.id}`, kind: "zone", system: "zones", name: z.label, tone: "none", state: "", value: "-- °C", humidity: "-- %", at: z.centre, placed: true, shape: "zone", color: z.color }));
+  FLOOR4.ahuCsu.forEach((label) => items.push({ ...none, key: `ahu:${F4}${label}`, kind: "ahu", system: "hvac", name: label, shape: /csu/i.test(label) ? "csu" : "ahu" }));
+  FLOOR4.vrv.forEach((label) => items.push({ ...none, key: `vrv:${F4}${label}`, kind: "vrv", system: "vrv", name: label, shape: "cassette" }));
+  FLOOR4.energyRows.forEach((label) => items.push({ ...none, key: `meter:${F4}${label}`, kind: "meter", system: "energy", name: label, shape: "meter" }));
   const unplaced = items.filter((i) => !i.placed);
   unplaced.forEach((u, i) => (u.at = dock(i, unplaced.length)));
   return items;

@@ -28,8 +28,9 @@ import { faultStatus } from "@/services/dashboard/vrv";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
 import { fetchEnergyMeters } from "./energyMeters";
-import { buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
-import { FLOORS, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
+import { FLOORS, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { floor4Data } from "@/services/dashboard/floor4";
 import { JourneyUI } from "./journey/JourneyUI";
 import { inLobby, ROLE_LABEL, useJourney } from "./journey/useJourney";
 import "./journey/journey.css";
@@ -141,7 +142,7 @@ function infoRows(item: Item, data: DashboardData, ups: Record<string, UpsDetail
 type Popup = { type: "zone"; id: CalloutId } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
 /** What a floor is, for the floor list. */
-const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
+const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "BMS layout · no data", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
 
 /**
  * The 3D test page: the floor in 3D with the main dashboard's live readings around it.
@@ -265,7 +266,11 @@ export function TestDashboard({
     setFloor(null);
     router.refresh();
   };
-  const onFloorLive = floor === LIVE_FLOOR && !moving && !guest;
+  /** A floor with a BMS view is open: the live 5th floor, or the layout of the 4th. */
+  const monitored = isMonitored(floor);
+  /** The 4th floor: its layout with no values, as nothing of it is mapped to a device yet. */
+  const four = floor === LAYOUT_FLOOR;
+  const onFloorLive = monitored && !moving && !guest;
   // The UPS whose dashboard is open over the 3D page.
   const [upsOpen, setUpsOpen] = useState<string | null>(null);
   const closeUps = useCallback(() => setUpsOpen(null), []);
@@ -440,14 +445,19 @@ export function TestDashboard({
 
   // What the Energy Meters show: the picked range's energy of each incomer, in place of the
   // "today" values of the main dashboard's source table. Until it is read, no value is shown.
+  const blank = useMemo(() => floor4Data(data), [data]);
   const view = useMemo(() => {
+    if (four) return blank;
     const rows = data.energy.rows.map((r) => {
       const m = meterRows?.find((x) => x.devID === r.devID);
       return { ...r, ebKwh: m ? m.ebKwh : null, dgKwh: m ? m.dgKwh : null };
     });
     return { ...data, energy: { ...data.energy, rows } };
-  }, [data, meterRows]);
-  const items = useMemo(() => buildItems(view, live, ups), [view, live, ups]);
+  }, [data, meterRows, four, blank]);
+  /** What the cards of the open floor show: the live data, or the 4th floor's empty values. */
+  const fd = four ? blank : data;
+  const fLive = live && !four;
+  const items = useMemo(() => (four ? buildFloor4Items() : buildItems(view, live, ups)), [four, view, live, ups]);
   const item = selected ? items.find((i) => i.key === selected) : undefined;
   const select = useCallback((key: string | null) => setSelected(key), []);
   // A visitor looks at the floor only: a click on a zone or a piece of equipment selects nothing.
@@ -463,6 +473,8 @@ export function TestDashboard({
   };
 
   const openDetails = (target: Item) => {
+    // The 4th floor has no device behind anything yet: there is nothing to open.
+    if (four) return;
     const id = target.key.slice(target.key.indexOf(":") + 1);
     if (target.kind === "zone" || target.kind === "room" || target.kind === "wld") setPopup({ type: "zone", id: id as CalloutId });
     else if (target.kind === "vrv") setPopup({ type: "vrv", label: id });
@@ -485,7 +497,7 @@ export function TestDashboard({
   const bySystem = (id: SystemId) => items.filter((i) => i.system === id);
   const listed = system === "overview" ? bySystem("zones") : bySystem(system);
   const alarms = items.filter((i) => i.tone === "bad" || i.tone === "warn");
-  const upsAlarmLines = UPS_UNITS.flatMap((u, i) => upsAlarms(ups[u.id]).map((a) => ({ key: `ups:${u.id}`, text: `${data.ups[i]?.label ?? u.label}: ${a.label}` })));
+  const upsAlarmLines = (four ? [] : UPS_UNITS).flatMap((u, i) => upsAlarms(ups[u.id]).map((a) => ({ key: `ups:${u.id}`, text: `${data.ups[i]?.label ?? u.label}: ${a.label}` })));
   const alarmLines = [
     ...alarms.filter((i) => i.kind !== "ups").map((i) => ({ key: i.key, text: `${i.name}: ${i.state}`, tone: i.tone })),
     ...upsAlarmLines.map((a) => ({ ...a, tone: "bad" as const })),
@@ -494,21 +506,21 @@ export function TestDashboard({
     const group = bySystem(id);
     return { id, label: SYSTEMS.find((s) => s.id === id)!.label, total: group.length, on: group.filter((i) => i.state === "ON").length, off: group.filter((i) => i.state === "OFF").length, fault: group.filter((i) => i.tone === "bad").length };
   });
-  const upsKw = UPS_UNITS.map((u) => ups[u.id]?.outputKw).filter((v): v is number => typeof v === "number");
-  const c = data.comparison;
+  const upsKw = (four ? [] : UPS_UNITS).map((u) => ups[u.id]?.outputKw).filter((v): v is number => typeof v === "number");
+  const c = fd.comparison;
   // The three headline values count up when their cards come on screen, then glide to each new reading.
   const daytime = useDayMode();
   const energyShown = useTween(onFloorLive ? c.currentKwh : null);
   // Energy card, daily rows: EB + DG together, today so far against the whole of yesterday.
   // Both come from the two existing "today" readings of the dashboard data; a missing one gives no total.
   const sumOf = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
-  const dayNow = sumOf(data.energy.today.ebKwh.current, data.energy.today.dgKwh.current);
-  const dayBefore = sumOf(data.energy.today.ebKwh.previous, data.energy.today.dgKwh.previous);
+  const dayNow = sumOf(fd.energy.today.ebKwh.current, fd.energy.today.dgKwh.current);
+  const dayBefore = sumOf(fd.energy.today.ebKwh.previous, fd.energy.today.dgKwh.previous);
   const dayChange = consumptionChange(dayNow, dayBefore);
   const dayText = !dayChange ? "--" : dayChange.direction === "same" ? "No change" : `${dayChange.direction === "up" ? "↑" : "↓"} ${fmt(dayChange.difference, "kWh")}${dayChange.percent === null ? "" : ` (${dayChange.percent.toFixed(2)} %)`}`;
   const peakShown = useTween(onFloorLive ? c.peakKw.current : null);
-  const hvacShown = useTween(onFloorLive ? data.hvac.totalKwh : null);
-  const status = !live ? "No data" : loading ? "Loading" : "Live";
+  const hvacShown = useTween(onFloorLive ? fd.hvac.totalKwh : null);
+  const status = !fLive ? "No data" : loading ? "Loading" : "Live";
 
   const dot = (target: Item) => <i className="t3-dot" style={{ background: target.kind === "zone" ? target.color : TONE_COLOR[target.tone] }} />;
   /** One zone, room or piece of equipment to select: the same button in the left panel and in the zone bar. */
@@ -534,12 +546,12 @@ export function TestDashboard({
       </div>
       {item.state ? <span className="t3-chip" style={{ background: TONE_COLOR[item.tone] }}>{item.state}</span> : null}
       <div style={{ marginTop: 8 }}>
-        {infoRows(item, view, ups).map(([name, value]) => (
+        {(four ? ([["Status", "No data mapped"]] as [string, string][]) : infoRows(item, view, ups)).map(([name, value]) => (
           <div key={name} className="t3-row"><span>{name}</span><b>{value}</b></div>
         ))}
       </div>
       {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
-      {item.kind === "ups" ? (
+      {four ? null : item.kind === "ups" ? (
         <button type="button" className="t3-open" data-testid="t3-open" onClick={() => setUpsOpen(item.key.slice(4))}>Open UPS dashboard</button>
       ) : (
         <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>
@@ -552,7 +564,7 @@ export function TestDashboard({
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={(key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} />
       </div>
 
       <header className="t3-bar">
@@ -576,7 +588,7 @@ export function TestDashboard({
         {floor !== null ? (
           <button type="button" className="t3-btn t3-btn-strong" disabled={moving} onClick={() => goTo(null)} data-testid="t3-overview">⌂ Back to Building Overview</button>
         ) : null}
-        {floor === LIVE_FLOOR && !guest ? (
+        {monitored && !guest ? (
           <div className="t3-picker t3-dark">
             <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
           </div>
@@ -598,7 +610,7 @@ export function TestDashboard({
         </button>
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
-          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
+          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : four ? "Floor 4: no data mapped yet" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
         </span>
         {/* Security Mode as set on the server. A display only: it takes no click and no key, and nothing in the browser can change the setting. */}
         <span
@@ -691,8 +703,8 @@ export function TestDashboard({
           <div className="t3-card-value">{loading ? "--" : fmt(energyShown, "", 2)} <small>kWh</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.currentKwh, c.previousKwh, c.previousLabel)}</div>
           <div className="t3-card-rows">
-            <span>Today&apos;s EB (Grid)</span><b data-testid="t3-day-eb">{fmt(data.energy.today.ebKwh.current, "kWh")}</b>
-            <span>Today&apos;s DG (Generator)</span><b data-testid="t3-day-dg">{fmt(data.energy.today.dgKwh.current, "kWh")}</b>
+            <span>Today&apos;s EB (Grid)</span><b data-testid="t3-day-eb">{fmt(fd.energy.today.ebKwh.current, "kWh")}</b>
+            <span>Today&apos;s DG (Generator)</span><b data-testid="t3-day-dg">{fmt(fd.energy.today.dgKwh.current, "kWh")}</b>
             <span>Today&apos;s EB + DG</span><b data-testid="t3-day-today">{fmt(dayNow, "kWh")}</b>
             <span data-testid="t3-day-yesterday">Yesterday: {fmt(dayBefore, "kWh")}</span><b data-testid="t3-day-change" title={dayChange ? `${fmt(dayChange.difference, "kWh")} ${dayChange.direction === "up" ? "more" : dayChange.direction === "down" ? "less" : "difference"} than the whole of yesterday` : undefined}>{dayText}</b>
           </div>
@@ -703,7 +715,7 @@ export function TestDashboard({
           <div className="t3-sub">{loading ? "" : changeText(c.peakKw.current, c.peakKw.previous, c.previousLabel)}</div>
           <div className="t3-card-rows">
             <span>UPS output power (sum)</span><b>{upsKw.length ? fmt(upsKw.reduce((a, b) => a + b, 0), "kW") : "--"}</b>
-            <span>UPS ON</span><b>{live ? `${data.ups.filter((u) => u.status === "on").length} of ${data.ups.length}` : "--"}</b>
+            <span>UPS ON</span><b>{fLive ? `${fd.ups.filter((u) => u.status === "on").length} of ${fd.ups.length}` : "--"}</b>
           </div>
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-hvac" onClick={() => { setSystem("hvac"); setSelected(null); }}>
@@ -711,7 +723,7 @@ export function TestDashboard({
           <div className="t3-card-value">{loading ? "--" : fmt(hvacShown, "", 1)} <small>kWh HVAC</small></div>
           <div className="t3-card-rows">
             <span>Average temperature</span><b>{fmt(c.temperatureC.current, "°C", 2)}</b>
-            {data.hvac.meters.map((m) => (
+            {fd.hvac.meters.map((m) => (
               <span key={m.label} style={{ display: "contents" }}><span>{m.label}</span><b>{fmt(m.value, m.unit)}</b></span>
             ))}
           </div>
@@ -719,12 +731,12 @@ export function TestDashboard({
 
         <div className="t3-h"><span>Energy by incomer</span><span>kWh</span></div>
         {view.energy.rows.map((r) => (
-          <div key={r.devID} className="t3-row" data-testid={`t3-meter-${r.devID}`} data-value={r.ebKwh ?? ""}><span>{r.label.replace(/\s*\(.*\)$/, "")}</span><b>{loading ? "--" : fmt(r.ebKwh)}</b></div>
+          <div key={r.devID || r.label} className="t3-row" data-testid={`t3-meter-${r.devID || r.label}`} data-value={r.ebKwh ?? ""}><span>{r.label.replace(/\s*\(.*\)$/, "")}</span><b>{loading ? "--" : fmt(r.ebKwh)}</b></div>
         ))}
 
-        <div className="t3-h"><span>Active alarms</span><span>{live ? alarmLines.length : ""}</span></div>
+        <div className="t3-h"><span>Active alarms</span><span>{fLive ? alarmLines.length : ""}</span></div>
         <div data-testid="t3-alarms" data-count={alarmLines.length}>
-          {!live ? <div className="t3-row"><span>No values</span></div> : alarmLines.length === 0 ? <div className="t3-row"><span>No active alarm in the readings received</span></div> : null}
+          {!fLive ? <div className="t3-row"><span>No values</span></div> : alarmLines.length === 0 ? <div className="t3-row"><span>No active alarm in the readings received</span></div> : null}
           {alarmLines.map((a, n) => (
             <button key={`${a.key}-${n}`} type="button" className="t3-li" onClick={() => setSelected(a.key)}>
               <i className="t3-dot" style={{ background: TONE_COLOR[a.tone] }} />
@@ -737,7 +749,7 @@ export function TestDashboard({
         {health.map((h) => (
           <div key={h.id} className="t3-row" data-testid={`t3-health-${h.id}`}>
             <span>{h.label} ({h.total})</span>
-            <b>{live ? `${h.on} · ${h.off} · ${h.fault}` : "--"}</b>
+            <b>{fLive ? `${h.on} · ${h.off} · ${h.fault}` : "--"}</b>
           </div>
         ))}
       </aside>
@@ -771,15 +783,15 @@ export function TestDashboard({
           <span>{user?.host ? `You are here to meet ${user.host}. ` : ""}Monitoring information is not shown to visitors.</span>
         </div>
       ) : null}
-      {floor === LIVE_FLOOR && moving && !guest ? (
-        <div className="t3-loading" role="status" data-testid="t3-loading"><i />Loading Floor 5 Monitoring...</div>
+      {monitored && moving && !guest ? (
+        <div className="t3-loading" role="status" data-testid="t3-loading"><i />Loading Floor {floor} Monitoring...</div>
       ) : null}
       {floor === RECEPTION_FLOOR ? (
         <div className="t3-banner t3-banner-reception" role="status" data-testid="t3-banner">
           <b>FLOOR {floor} – RECEPTION</b>
           <span>Reception desk, visitor waiting area and security desk.</span>
         </div>
-      ) : floor !== null && floor !== LIVE_FLOOR ? (
+      ) : floor !== null && !monitored ? (
         <div className="t3-banner" role="status" data-testid="t3-banner">
           <b>FLOOR {floor} – UNDER DEVELOPMENT</b>
           <span>Construction and infrastructure development in progress.</span>

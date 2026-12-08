@@ -101,8 +101,8 @@ test("OFF: the display says so and cannot be changed, Login is disabled with its
   await expect(root).toHaveAttribute("data-floor", "overview");
   await expect(root).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
 
-  // Floors 2 to 9 open as before: Floor 5 with its monitoring, the others under development.
-  for (const n of [2, 3, 4, 6, 7, 8, 9]) {
+  // Floors 2 to 9 open as before: Floor 5 with its monitoring, Floor 4 with its layout, the others under development.
+  for (const n of [2, 3, 6, 7, 8, 9]) {
     await page.getByTestId("t3-floor").selectOption(String(n));
     await expect(root).toHaveAttribute("data-floor", String(n));
     await expect(page.getByTestId("t3-banner")).toContainText(`FLOOR ${n} – UNDER DEVELOPMENT`);
@@ -397,8 +397,9 @@ test("ON, Admin journey: roles, Jenny's greeting, a wrong password is refused, t
   expect(cookie?.value).not.toContain(ADMIN_PASSWORD);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-lift-floors.png` });
   await rideTo(page, 4);
-  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 4 – UNDER DEVELOPMENT");
-  await expect(page.getByTestId("t3-system-hvac")).toHaveCount(0);
+  // Floor 4: its BMS layout, with no values (nothing of it is mapped to a device yet).
+  await expect(page.getByTestId("t3-banner")).toHaveCount(0);
+  await expect(page.getByTestId("t3-live")).toHaveText("Floor 4: no data mapped yet");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-floor4.png` });
 
   // The same session: no password again. The page opens signed in, and the floors open directly.
@@ -532,7 +533,8 @@ test("ON, Employer journey: Shivam's name, badge number and password; any floor;
   await expect(page.locator("#j-floors-title")).toHaveText("Which floor would you like to visit, Shivam Sir?");
   await expect(page.locator(".j-floor small")).toHaveText([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Floor ${n}`));
   await rideTo(page, 4);
-  await expect(page.getByTestId("t3-banner")).toContainText("FLOOR 4 – UNDER DEVELOPMENT");
+  await expect(page.getByTestId("t3-banner")).toHaveCount(0);
+  await expect(page.getByTestId("t3-live")).toHaveText("Floor 4: no data mapped yet");
   await expect(page.getByTestId("t3-user")).toHaveText("Shivam · Employer");
   // Floor 5 for an Employer: the existing BMS dashboard with live values.
   await page.getByTestId("t3-overview").click();

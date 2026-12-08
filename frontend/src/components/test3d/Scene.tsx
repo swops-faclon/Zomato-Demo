@@ -9,7 +9,8 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { DayNight } from "./DayNight";
 import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
-import { ConstructionFloor, FloorShell, FLOORS, floorY, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, isMonitored, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { FLOOR4_PLAN_IMAGE } from "@/components/floor4/plan";
 import { RoofSign } from "./RoofSign";
 import { RoofVents } from "./RoofVents";
 import { GroundLobby } from "./journey/GroundLobby";
@@ -17,7 +18,7 @@ import { inLobby, type Journey } from "./journey/useJourney";
 import { Walker } from "./journey/Walker";
 import { ReceptionFloor } from "./Reception";
 import { Figure } from "./figures";
-import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, ZONES, type Item, type SystemId, type Vec2 } from "./model";
+import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, zoneOf, type Item, type SystemId, type Vec2 } from "./model";
 import { noRaycast, Tag, TagLayer } from "./tags";
 
 /** Camera for one open floor (added to the floor's height), and for the whole building. */
@@ -26,8 +27,8 @@ const HOME_TARGET = new THREE.Vector3(1, 0, 2.4);
 const OVERVIEW_POSITION = new THREE.Vector3(-34, 16, 70);
 const OVERVIEW_TARGET = new THREE.Vector3(2, 1.5, 0);
 
-/** The plan drawing of the main dashboard as a texture, drawn large so it stays sharp when zoomed. */
-function usePlanTexture() {
+/** A floor's plan drawing of the main dashboard as a texture, drawn large so it stays sharp when zoomed. */
+function usePlanTexture(src: string) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
   useEffect(() => {
     let made: THREE.Texture | null = null;
@@ -59,17 +60,17 @@ function usePlanTexture() {
       made.anisotropy = 8;
       setTexture(made);
     };
-    img.src = "/dashboard/floorplan-base.svg";
+    img.src = src;
     return () => {
       gone = true;
       made?.dispose();
     };
-  }, []);
+  }, [src]);
   return texture;
 }
 
-function FloorSlab() {
-  const texture = usePlanTexture();
+function FloorSlab({ src }: { src: string }) {
+  const texture = usePlanTexture(src);
   return (
     <group>
       <mesh position={[0, -0.26, 0]} raycast={noRaycast}>
@@ -133,7 +134,7 @@ function Zone({
   label,
   onOpen,
 }: PickProps & { dim: boolean; label: boolean; onOpen?: () => void }) {
-  const zone = ZONES.find((z) => `zone:${z.id}` === item.key)!;
+  const zone = zoneOf(item.key)!;
   const pick = usePick({ item, selected, onSelect });
   const [hover, setHover] = useState(false);
   const shape = useMemo(
@@ -569,8 +570,12 @@ export interface SceneProps {
   journey?: Journey;
 }
 
-/** The monitored floor: zones, rooms, equipment and walking people. */
-function LiveFloor({ items, selected, system, onSelect, onOpen, ready }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready">) {
+/**
+ * A floor with a BMS view: zones, rooms, equipment and, on the 5th floor, its furniture and people.
+ * The 4th floor is drawn from its own plan; its furniture is not modelled.
+ */
+function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready"> & { floor: number }) {
+  const five = floor === LIVE_FLOOR;
   const focused = items.filter((i) => i.system === system);
   // Labels of a whole system are shown only while they stay few; else only the selected thing's.
   // A zone or a room shows its readings only in the pop-up of the selected one.
@@ -578,10 +583,10 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready }: Pick<Sc
   const unplaced = items.filter((i) => !i.placed).length;
   const select = (key: string) => onSelect(key);
   return (
-    <group position-y={floorY(LIVE_FLOOR)}>
-      <FloorSlab />
+    <group position-y={floorY(floor)}>
+      <FloorSlab src={five ? "/dashboard/floorplan-base.svg" : FLOOR4_PLAN_IMAGE} />
       <Dock count={unplaced} />
-      {AHU_ROOMS.map((r) => (
+      {(five ? AHU_ROOMS : []).map((r) => (
         <group key={r.key} position={[r.at[0], 0, r.at[1]]}>
           <Glass size={r.size} color="#5EF2E4" />
         </group>
@@ -594,13 +599,13 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready }: Pick<Sc
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
       })}
       {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}
-      {WALKS.flatMap((path, i) =>
+      {(five ? WALKS : []).flatMap((path, i) =>
         [0, 1].map((k) => (
           <Figure key={`${i}-${k}`} path={path} speed={0.36 + ((i + k) % 3) * 0.08} offset={i * 2.3 + k * 5.1} side={k ? 0.09 : -0.09} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} scale={PERSON_SCALE} />
         )),
       )}
       {/* Furniture and people of the zones, where the plan draws tables and chairs. */}
-      <Floor5Life />
+      {five ? <Floor5Life /> : null}
     </group>
   );
 }
@@ -608,7 +613,7 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready }: Pick<Sc
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
 export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
-  const focus = floor === LIVE_FLOOR ? (items.find((i) => i.key === selected)?.at ?? null) : null;
+  const focus = isMonitored(floor) ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
   return (
     <>
@@ -632,9 +637,9 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {floor === null ? <RoofVents /> : null}
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
-          {floor === LIVE_FLOOR ? <LiveFloor items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} /> : null}
+          {floor !== null && isMonitored(floor) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
-          {floor !== null && floor !== LIVE_FLOOR && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
+          {floor !== null && !isMonitored(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />
         </TagLayer.Provider>
       </Canvas>

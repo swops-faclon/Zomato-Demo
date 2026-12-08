@@ -127,12 +127,24 @@ function Callout({ box, data, onClick }: { box: CalloutBox; data: CalloutData | 
   );
 }
 
-/** Floor plan of the 5th floor with a live callout for every zone and room. */
+/** What is drawn for one floor: its picture, its zone outlines and its boxes. */
+export interface FloorPlanDrawing {
+  image: string;
+  boxes: CalloutBox[];
+  areas: typeof ZONE_AREAS;
+  name: string;
+}
+const FLOOR5_PLAN: FloorPlanDrawing = { image: "/dashboard/floorplan-base.svg", boxes: CALLOUTS, areas: ZONE_AREAS, name: "5th floor" };
+
+/** Floor plan of a floor (the 5th unless another drawing is given) with a callout for every zone and room. */
 export function FloorPlan({
   callouts,
   onZoneClick,
+  plan = FLOOR5_PLAN,
 }: {
   callouts: DashboardData["callouts"];
+  /** The drawing of another floor; left out, the 5th floor's. */
+  plan?: FloorPlanDrawing;
   /** Called with the zone or room that was clicked: anywhere inside a zone's boundary, or on any box. */
   onZoneClick?: (id: CalloutId) => void;
 }) {
@@ -166,14 +178,14 @@ export function FloorPlan({
             </filter>
           </defs>
           <image
-            href="/dashboard/floorplan-base.svg"
+            href={plan.image}
             x={VIEW.x}
             y={VIEW.y}
             width={VIEW.width}
             height={VIEW.height}
           />
           {onZoneClick
-            ? ZONE_AREAS.map((area) => (
+            ? plan.areas.map((area) => (
                 <path
                   key={area.id}
                   d={area.d}
@@ -194,7 +206,7 @@ export function FloorPlan({
                 />
               ))
             : null}
-          {CALLOUTS.map((box) => (
+          {plan.boxes.map((box) => (
             <Callout
               key={box.id}
               box={box}

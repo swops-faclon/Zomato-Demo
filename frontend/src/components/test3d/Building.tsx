@@ -12,6 +12,10 @@ import { noRaycast, Tag } from "./tags";
 export const FLOOR_GAP = 3;
 export const FLOORS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 export const LIVE_FLOOR = 5;
+/** The 4th floor: its BMS layout is drawn, with no values until its devices are mapped. */
+export const LAYOUT_FLOOR = 4;
+/** A floor with a BMS view: the live 5th floor and the 4th floor's layout. */
+export const isMonitored = (n: number | null) => n === LIVE_FLOOR || n === LAYOUT_FLOOR;
 /** The ground floor: reception, visitor lounge and security desk (Reception.tsx). */
 export const RECEPTION_FLOOR = 1;
 export const floorY = (n: number) => (n - LIVE_FLOOR) * FLOOR_GAP;
@@ -104,7 +108,7 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
       </lineSegments>
       {overview && !inert ? (
         <group position={[-W / 2 - 2.6, SHELL_HEIGHT / 2, D / 2]}>
-          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
+          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === LAYOUT_FLOOR ? "BMS layout · no data mapped" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
         </group>
       ) : null}
     </group>
