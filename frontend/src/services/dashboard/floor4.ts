@@ -30,6 +30,36 @@ export interface Floor4Widget {
   cluster?: ClusterRead;
 }
 
+/** A zone of the floor plan: its box at x, y of the drawing and the corner points of its boundary (none: no boundary). */
+export interface Floor4Zone {
+  id: string;
+  title: string;
+  color: string;
+  /** The first-drawn zones only: the colour of the boundary as the picture draws it. */
+  areaColor?: string;
+  x: number;
+  y: number;
+  area: [number, number][];
+}
+
+/** Corner points of a boundary written as a path of M, L, H, V and Z commands (as the first drawing's are). */
+function corners(d: string): [number, number][] {
+  const points: [number, number][] = [];
+  let x = 0;
+  let y = 0;
+  for (const [, cmd, rest] of d.matchAll(/([MLHVZ])([^MLHVZ]*)/g)) {
+    const n = rest.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (cmd === "M" || cmd === "L") for (let i = 0; i + 1 < n.length; i += 2) points.push([(x = n[i]), (y = n[i + 1])]);
+    else if (cmd === "H") for (const v of n) points.push([(x = v), y]);
+    else if (cmd === "V") for (const v of n) points.push([x, (y = v)]);
+  }
+  const [first, last] = [points[0], points[points.length - 1]];
+  if (points.length > 1 && first[0] === last[0] && first[1] === last[1]) points.pop();
+  return points;
+}
+
+const zone = (id: CalloutId, title: string, color: string, x: number, y: number, areaColor: string, d: string): Floor4Zone & { id: CalloutId } => ({ id, title, color, areaColor, x, y, area: corners(d) });
+
 const ENERGY: ClusterRead = { read: "consumption", range: "period" };
 const TODAY: ClusterRead = { read: "consumption", range: "today" };
 
@@ -42,14 +72,14 @@ export const FLOOR4_LAYOUT = {
     { id: "kpi-demand", title: "Peak Demand", unit: "kW", cluster: { read: "average", range: "period" } as ClusterRead, icon: "kpiPulse" as IconName, iconColor: "#513F66", glow: "rgba(198, 81, 251, 0.42)" },
     { id: "kpi-temperature", title: "Average Temperature", unit: "°C", cluster: { read: "average", range: "period" } as ClusterRead, icon: "kpiTemp" as IconName, iconColor: "#3F6657", glow: "rgba(81, 251, 175, 0.42)" },
   ],
-  /** The zones of the plan; each has a temperature and a humidity reading, shown in a box at x, y of the drawing. */
+  /** The zones of the plan; each has a temperature and a humidity reading, shown in a box at x, y of the drawing, and a boundary. */
   zones: [
-    { id: "zoneA" as CalloutId, title: "Zone A", color: "#D91200", x: 132, y: 671 },
-    { id: "zoneB" as CalloutId, title: "Zone B", color: "#8501EB", x: 502, y: 671 },
-    { id: "zoneC" as CalloutId, title: "Zone C", color: "#0A8A26", x: 976, y: 680 },
-    { id: "zoneD" as CalloutId, title: "Zone D", color: "#1A76F9", x: 923, y: 359 },
-    { id: "zoneE" as CalloutId, title: "Zone E", color: "#B07703", x: 476, y: 362 },
-    { id: "zoneF" as CalloutId, title: "Zone F", color: "#FF7C30", x: 102, y: 359 },
+    zone("zoneA" as CalloutId, "Zone A", "#D91200", 132, 671, "#FF3030", "M359 578V783H53.6163L52 625H85.5V659.5H165V625H276.5V578H359Z"),
+    zone("zoneB" as CalloutId, "Zone B", "#8501EB", 502, 671, "#A530FF", "M768.5 625V783H363V578H438V625H768.5Z"),
+    zone("zoneC" as CalloutId, "Zone C", "#0A8A26", 976, 680, "#0A8A26", "M1210 659V783H773V570H867V597.5H954.75V625.5H1042.5V659H1210Z"),
+    zone("zoneD" as CalloutId, "Zone D", "#1A76F9", 923, 359, "#3086FF", "M1193 340.5H772.291V565.5H869.5V594H954V510.35H1063.5V483.5H1144.5V522H1193V340.5Z"),
+    zone("zoneE" as CalloutId, "Zone E", "#B07703", 476, 362, "#B87B00", "M769.5 340.5H305V477H276.5V574H438V510H769.5V340.5Z"),
+    zone("zoneF" as CalloutId, "Zone F", "#FF7C30", 102, 359, "#FF7C30", "M299.5 340.5H52.5V477H163.5V508.5H191.5V470H299.5V340.5Z"),
   ],
   energy: {
     title: "Total Energy Consumption",
@@ -111,20 +141,14 @@ export const FLOOR4_GROUPS: { key: Floor4Group; title: string; one: string; many
 ];
 export const FLOOR4_LABEL_MAX = 60;
 
-/** A zone of the floor plan as the plan's EDIT saves it. */
-export interface Floor4Zone {
-  id: string;
-  title: string;
-  color: string;
-  x: number;
-  y: number;
-}
 /** The drawing area of the plan and the size of a zone's box, in the drawing's own units. */
 export const FLOOR4_PLAN_VIEW = { x: 10, y: 318, width: 1226, height: 502 };
 export const FLOOR4_ZONE_BOX = { width: 120, height: 93.5 };
 export const FLOOR4_ZONE_COLORS = ["#D91200", "#8501EB", "#0A8A26", "#1A76F9", "#B07703", "#FF7C30", "#0E8C9A", "#C2185B"];
 export const FLOOR4_ZONE_MAX = 12;
 export const FLOOR4_ZONE_NAME_MAX = 30;
+/** A boundary has no corner (none drawn) or 3 to this many. */
+export const FLOOR4_AREA_MAX = 80;
 
 /** The editable lists of a layout. */
 export function floor4Custom(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Custom {
@@ -140,7 +164,11 @@ export function floor4Custom(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Custom
 
 /** The layout with an organisation's own lists. A first-drawn headline card keeps its own unit, icon and colours. */
 export function applyFloor4Custom(custom: Floor4Custom | null | undefined, zones?: Floor4Zone[] | null): Floor4Layout {
-  if (zones) return { ...applyFloor4Custom(custom), zones: zones.map((z) => ({ ...z, id: z.id as CalloutId })) };
+  if (zones) {
+    // A first-drawn zone that kept its colour keeps the boundary colour of the first picture.
+    const firstOf = (z: Floor4Zone) => FLOOR4_LAYOUT.zones.find((f) => f.id === z.id && f.color === z.color);
+    return { ...applyFloor4Custom(custom), zones: zones.map((z) => ({ id: z.id as CalloutId, title: z.title, color: z.color, ...(firstOf(z)?.areaColor ? { areaColor: firstOf(z)!.areaColor } : {}), x: z.x, y: z.y, area: z.area })) };
+  }
   if (!custom) return FLOOR4_LAYOUT;
   const [energyCard, , averageCard] = FLOOR4_LAYOUT.kpis;
   const plain = (items: Floor4Item[]) => items.map((i) => ({ id: i.id, label: i.label }));

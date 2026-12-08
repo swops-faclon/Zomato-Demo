@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { applyFloor4Custom, floor4Custom, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Item, type Floor4Layout, type Floor4Zone } from "./floor4";
+import { applyFloor4Custom, floor4Custom, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Item, type Floor4Layout, type Floor4Zone } from "./floor4";
 
 /**
  * What an organisation changed on the 4th floor's page: its own lists of elements (EDIT LAYOUT)
@@ -134,12 +134,26 @@ function cleanZones(raw: unknown, known: Floor4Zone[], strict: boolean): Floor4Z
     const id = old?.id ?? (!strict && free ? free : `zx${randomBytes(5).toString("hex")}`);
     used.add(id);
     const within = (value: number, low: number, high: number) => Math.round(Math.min(high, Math.max(low, value)) * 10) / 10;
+    // The boundary: left out, a zone keeps the one it has; else no corner, or 3 and more, each inside the drawing.
+    let area: [number, number][] = old?.area ?? [];
+    if (e.area !== undefined) {
+      if (!Array.isArray(e.area) || (e.area.length !== 0 && e.area.length < 3) || e.area.length > FLOOR4_AREA_MAX) return fail(`${title}: a boundary has 3 to ${FLOOR4_AREA_MAX} corners.`);
+      area = [];
+      for (const corner of e.area) {
+        if (!Array.isArray(corner) || corner.length !== 2 || !corner.every((n) => typeof n === "number" && Number.isFinite(n))) return fail(`${title}: a corner of the boundary cannot be used.`);
+        area.push([within(corner[0], FLOOR4_PLAN_VIEW.x, FLOOR4_PLAN_VIEW.x + FLOOR4_PLAN_VIEW.width), within(corner[1], FLOOR4_PLAN_VIEW.y, FLOOR4_PLAN_VIEW.y + FLOOR4_PLAN_VIEW.height)]);
+      }
+    }
+    // A first-drawn boundary that comes back as it was is kept exactly (its corners are finer than the rounding).
+    const drawn = first.find((k) => k.id === id)?.area;
+    if (drawn && drawn.length === area.length && drawn.every((p, i) => Math.abs(p[0] - area[i][0]) <= 0.06 && Math.abs(p[1] - area[i][1]) <= 0.06)) area = drawn;
     zones.push({
       id,
       title,
       color: e.color.toUpperCase(),
       x: within(e.x, FLOOR4_PLAN_VIEW.x, FLOOR4_PLAN_VIEW.x + FLOOR4_PLAN_VIEW.width - FLOOR4_ZONE_BOX.width),
       y: within(e.y, FLOOR4_PLAN_VIEW.y, FLOOR4_PLAN_VIEW.y + FLOOR4_PLAN_VIEW.height - FLOOR4_ZONE_BOX.height),
+      area,
     });
   }
   return zones;

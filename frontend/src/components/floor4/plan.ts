@@ -13,13 +13,23 @@ export const floor4Boxes = (zones: Floor4Layout["zones"]): CalloutBox[] => zones
 
 export const FLOOR4_CALLOUTS: CalloutBox[] = floor4Boxes(FLOOR4_LAYOUT.zones);
 
-export const FLOOR4_ZONE_AREAS: { id: CalloutId; label: string; color: string; d: string }[] = [
-  { id: "zoneF", label: "Zone F", color: "#FF7C30", d: "M299.5 340.5H52.5V477H163.5V508.5H191.5V470H299.5V340.5Z" },
-  { id: "zoneE", label: "Zone E", color: "#B87B00", d: "M769.5 340.5H305V477H276.5V574H438V510H769.5V340.5Z" },
-  { id: "zoneD", label: "Zone D", color: "#3086FF", d: "M1193 340.5H772.291V565.5H869.5V594H954V510.35H1063.5V483.5H1144.5V522H1193V340.5Z" },
-  { id: "zoneC", label: "Zone C", color: "#0A8A26", d: "M1210 659V783H773V570H867V597.5H954.75V625.5H1042.5V659H1210Z" },
-  { id: "zoneB", label: "Zone B", color: "#A530FF", d: "M768.5 625V783H363V578H438V625H768.5Z" },
-  { id: "zoneA", label: "Zone A", color: "#FF3030", d: "M359 578V783H53.6163L52 625H85.5V659.5H165V625H276.5V578H359Z" },
-];
+const same = (a: [number, number][], b: [number, number][] | undefined) => !!b && a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]);
+
+/**
+ * The boundary of each zone that has one, as the plan draws and presses it. A boundary that is not
+ * the first-drawn one of its zone is not in the first picture, so it is drawn (`outline`).
+ */
+export const floor4Areas = (zones: Floor4Layout["zones"]): { id: CalloutId; label: string; color: string; d: string; outline?: boolean }[] =>
+  zones
+    .filter((z) => z.area.length >= 3)
+    .map((z) => ({
+      id: z.id,
+      label: z.title,
+      color: z.areaColor ?? z.color,
+      d: `M${z.area.map((p) => `${p[0]} ${p[1]}`).join("L")}Z`,
+      outline: !same(z.area, FLOOR4_LAYOUT.zones.find((f) => f.id === z.id)?.area),
+    }));
+
+export const FLOOR4_ZONE_AREAS = floor4Areas(FLOOR4_LAYOUT.zones);
 
 export const FLOOR4_PLAN = { image: FLOOR4_PLAN_IMAGE, boxes: FLOOR4_CALLOUTS, areas: FLOOR4_ZONE_AREAS, name: "4th floor" };

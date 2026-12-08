@@ -134,7 +134,12 @@ function Zone({
   label,
   onOpen,
 }: PickProps & { dim: boolean; label: boolean; onOpen?: () => void }) {
-  const zone = zoneOf(item.key)!;
+  // A zone of a saved layout carries its own outline; a drawn zone is found by its key.
+  const zone = useMemo(() => {
+    const drawn = zoneOf(item.key);
+    if (!item.points) return drawn!;
+    return { label: item.name, color: item.color ?? drawn?.color ?? "#5B7A89", points: item.points, centre: item.at };
+  }, [item.key, item.points, item.name, item.color, item.at]);
   const pick = usePick({ item, selected, onSelect });
   const [hover, setHover] = useState(false);
   const shape = useMemo(
@@ -566,6 +571,8 @@ export interface SceneProps {
   locked?: boolean;
   /** Floors this user may not open (a visitor: all but Floor 5): marked as restricted. */
   shut?: number[];
+  /** The 4th floor: the picture of its plan as its page of the main dashboard has it; left out, the first drawing. */
+  planImage?: string;
   /** The sign-in journey: while it is on, the ground-floor lobby is drawn and the camera is the user's eyes. */
   journey?: Journey;
 }
@@ -574,7 +581,7 @@ export interface SceneProps {
  * A floor with a BMS view: zones, rooms, equipment and, on the 5th floor, its furniture and people.
  * The 4th floor is drawn from its own plan; its furniture is not modelled.
  */
-function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready"> & { floor: number }) {
+function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, planImage }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready" | "planImage"> & { floor: number }) {
   const five = floor === LIVE_FLOOR;
   const focused = items.filter((i) => i.system === system);
   // Labels of a whole system are shown only while they stay few; else only the selected thing's.
@@ -584,7 +591,7 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor }: 
   const select = (key: string) => onSelect(key);
   return (
     <group position-y={floorY(floor)}>
-      <FloorSlab src={five ? "/dashboard/floorplan-base.svg" : FLOOR4_PLAN_IMAGE} />
+      <FloorSlab src={five ? "/dashboard/floorplan-base.svg" : (planImage ?? FLOOR4_PLAN_IMAGE)} />
       <Dock count={unplaced} />
       {(five ? AHU_ROOMS : []).map((r) => (
         <group key={r.key} position={[r.at[0], 0, r.at[1]]}>
@@ -593,7 +600,8 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor }: 
       ))}
       {items.map((item) => {
         const isSelected = item.key === selected;
-        const open = system === "overview" && onOpen ? () => onOpen(item.key) : undefined;
+        // A thing of the 4th floor with nothing mapped has nothing to open.
+        const open = system === "overview" && onOpen && item.mapped !== false ? () => onOpen(item.key) : undefined;
         if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={false} onOpen={open} />;
         if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={false} onOpen={open} />;
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
@@ -611,7 +619,7 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor }: 
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime, planImage }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
   const focus = isMonitored(floor) ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
@@ -637,7 +645,7 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {floor === null ? <RoofVents /> : null}
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
-          {floor !== null && isMonitored(floor) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} /> : null}
+          {floor !== null && isMonitored(floor) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
           {floor !== null && !isMonitored(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />

@@ -30,7 +30,8 @@ import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
 import { fetchEnergyMeters } from "./energyMeters";
 import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
 import { FLOORS, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
-import { floor4Data } from "@/services/dashboard/floor4";
+import { FLOOR4_LAYOUT, floor4Data, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
 import { JourneyUI } from "./journey/JourneyUI";
 import { inLobby, ROLE_LABEL, useJourney } from "./journey/useJourney";
 import "./journey/journey.css";
@@ -139,7 +140,7 @@ function infoRows(item: Item, data: DashboardData, ups: Record<string, UpsDetail
   return [];
 }
 
-type Popup = { type: "zone"; id: CalloutId } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
+type Popup = { type: "zone"; id: CalloutId } | { type: "zone4"; id: string } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
 /** What a floor is, for the floor list. */
 const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "BMS layout · no data", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
@@ -443,9 +444,50 @@ export function TestDashboard({
     };
   }, [live]);
 
+  // The 4th floor as its page of the main dashboard has it: the layout (its lists, zones, boundaries and
+  // picture) and the values of the elements mapped there. Read when the floor is opened, then every minute,
+  // so a change made on the main dashboard is on this page with no other step.
+  const [f4, setF4] = useState<{ layout: Floor4Layout; image: string | null; mapping: Floor4Mapping; values: Floor4Values }>({ layout: FLOOR4_LAYOUT, image: null, mapping: {}, values: {} });
+  useEffect(() => {
+    if (!live || !four) return;
+    const controller = new AbortController();
+    let busy = false;
+    const read = async <T,>(url: string): Promise<T> => {
+      const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the 4th floor");
+      return json.data as T;
+    };
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      setReading((n) => n + 1);
+      const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
+      try {
+        const [plan, mapping] = await Promise.all([read<{ layout: Floor4Layout; image: string | null }>("/api/floor4/layout"), read<Floor4Mapping>("/api/floor4/mapping")]);
+        // With nothing mapped, IOsense is asked for nothing.
+        const values = Object.keys(mapping).length ? await read<Floor4Values>(`/api/floor4/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime) })}`) : {};
+        setF4({ layout: plan.layout, image: plan.image, mapping, values });
+      } catch (e) {
+        if (!controller.signal.aborted) console.error("[test3d] 4th floor:", (e as Error)?.message);
+      } finally {
+        busy = false;
+        setReading((n) => n - 1);
+      }
+    };
+    void load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [live, four, preset, startTime, endTime]);
+  const f4Mapped = Object.keys(f4.mapping).length;
+
   // What the Energy Meters show: the picked range's energy of each incomer, in place of the
   // "today" values of the main dashboard's source table. Until it is read, no value is shown.
-  const blank = useMemo(() => floor4Data(data), [data]);
+  // The 4th floor's data in the shape of the 5th floor's: only elements that are mapped have a value.
+  const blank = useMemo(() => floor4Data(data, Object.fromEntries(Object.entries(f4.values).filter(([id]) => f4.mapping[id])), f4.layout), [data, f4]);
   const view = useMemo(() => {
     if (four) return blank;
     const rows = data.energy.rows.map((r) => {
@@ -456,8 +498,8 @@ export function TestDashboard({
   }, [data, meterRows, four, blank]);
   /** What the cards of the open floor show: the live data, or the 4th floor's empty values. */
   const fd = four ? blank : data;
-  const fLive = live && !four;
-  const items = useMemo(() => (four ? buildFloor4Items() : buildItems(view, live, ups)), [four, view, live, ups]);
+  const fLive = live && (!four || f4Mapped > 0);
+  const items = useMemo(() => (four ? buildFloor4Items(f4.layout, f4.values, f4.mapping) : buildItems(view, live, ups)), [four, view, live, ups, f4]);
   const item = selected ? items.find((i) => i.key === selected) : undefined;
   const select = useCallback((key: string | null) => setSelected(key), []);
   // A visitor looks at the floor only: a click on a zone or a piece of equipment selects nothing.
@@ -473,8 +515,11 @@ export function TestDashboard({
   };
 
   const openDetails = (target: Item) => {
-    // The 4th floor has no device behind anything yet: there is nothing to open.
-    if (four) return;
+    // The 4th floor: a zone with a mapped reading opens its pop-up (readings and trend chart); nothing else has details.
+    if (four) {
+      if (target.kind === "zone" && target.mapped) setPopup({ type: "zone4", id: target.key.slice("zone:f4-".length) });
+      return;
+    }
     const id = target.key.slice(target.key.indexOf(":") + 1);
     if (target.kind === "zone" || target.kind === "room" || target.kind === "wld") setPopup({ type: "zone", id: id as CalloutId });
     else if (target.kind === "vrv") setPopup({ type: "vrv", label: id });
@@ -538,6 +583,8 @@ export function TestDashboard({
   const vrvUnit = popup?.type === "vrv" ? data.vrv.find((u) => u.label === popup.label) : undefined;
   const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
 
+  const zone4 = popup?.type === "zone4" ? f4.layout.zones.find((z) => z.id === popup.id) : undefined;
+
   const infoCard = (item: Item) => (
         <section className="t3-info" data-testid="t3-info" data-key={item.key}>
       <div className="t3-info-top">
@@ -546,12 +593,14 @@ export function TestDashboard({
       </div>
       {item.state ? <span className="t3-chip" style={{ background: TONE_COLOR[item.tone] }}>{item.state}</span> : null}
       <div style={{ marginTop: 8 }}>
-        {(four ? ([["Status", "No data mapped"]] as [string, string][]) : infoRows(item, view, ups)).map(([name, value]) => (
+        {(four ? (item.info ?? []) : infoRows(item, view, ups)).map(([name, value]) => (
           <div key={name} className="t3-row"><span>{name}</span><b>{value}</b></div>
         ))}
       </div>
       {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
-      {four ? null : item.kind === "ups" ? (
+      {four ? (
+        item.kind === "zone" && item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>Open details and charts</button> : null
+      ) : item.kind === "ups" ? (
         <button type="button" className="t3-open" data-testid="t3-open" onClick={() => setUpsOpen(item.key.slice(4))}>Open UPS dashboard</button>
       ) : (
         <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>
@@ -564,7 +613,7 @@ export function TestDashboard({
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={f4.image ?? undefined} />
       </div>
 
       <header className="t3-bar">
@@ -610,7 +659,7 @@ export function TestDashboard({
         </button>
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
-          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : four ? "Floor 4: no data mapped yet" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
+          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : four && !f4Mapped ? "Floor 4: no data mapped yet" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
         </span>
         {/* Security Mode as set on the server. A display only: it takes no click and no key, and nothing in the browser can change the setting. */}
         <span
@@ -715,7 +764,7 @@ export function TestDashboard({
           <div className="t3-sub">{loading ? "" : changeText(c.peakKw.current, c.peakKw.previous, c.previousLabel)}</div>
           <div className="t3-card-rows">
             <span>UPS output power (sum)</span><b>{upsKw.length ? fmt(upsKw.reduce((a, b) => a + b, 0), "kW") : "--"}</b>
-            <span>UPS ON</span><b>{fLive ? `${fd.ups.filter((u) => u.status === "on").length} of ${fd.ups.length}` : "--"}</b>
+            <span>UPS ON</span><b>{fLive && !four ? `${fd.ups.filter((u) => u.status === "on").length} of ${fd.ups.length}` : "--"}</b>
           </div>
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-hvac" onClick={() => { setSystem("hvac"); setSelected(null); }}>
@@ -801,6 +850,7 @@ export function TestDashboard({
       {/* The same pop-ups as the main dashboard. */}
       <div className="t3-dark" style={{ position: "relative", zIndex: 100 }}>
         {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} live={live} onClose={closePopup} /> : null}
+        {zone4 ? <ZoneDetail key={`f4-${zone4.id}`} zone={zone4.id} config={floor4ZoneConfig(zone4, f4.mapping, f4.values)} source="/api/floor4/zone-trend" live={live} onClose={closePopup} /> : null}
         {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
         {popup?.type === "ahu" && ahuItem ? (
           <AhuDetail key={ahuItem.label} title={AHU_POPUP[ahuItem.label]?.title ?? ahuItem.label} place={AHU_POPUP[ahuItem.label]?.place ?? ""} item={ahuItem} run={data.runStatus[popup.index]} live={live} onClose={closePopup} />

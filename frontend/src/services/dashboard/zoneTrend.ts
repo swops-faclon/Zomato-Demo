@@ -1,6 +1,6 @@
 import "server-only";
 import { getLastDataPoints, getWidgetData, type LastDataPoint } from "@/services/iosense";
-import { SITE_TIMEZONE, ZONE_DETAILS } from "./config";
+import { SITE_TIMEZONE, ZONE_DETAILS, type ZoneDetailConfig } from "./config";
 import { PeriodError } from "./data";
 import { periodProblem, type Period } from "./period";
 import type { CalloutId } from "./types";
@@ -29,14 +29,18 @@ export const isZoneId = (id: string): id is CalloutId => Object.hasOwn(ZONE_DETA
  * Temperature and humidity are means; a leak status is the last one of each stretch.
  * Two requests in parallel; every series is kept apart by its device and sensor.
  */
-export async function getZoneTrend(token: string, zone: CalloutId, asked: Period): Promise<ZoneTrend> {
+export function getZoneTrend(token: string, zone: CalloutId, asked: Period): Promise<ZoneTrend> {
+  return sensorTrend(token, zone, ZONE_DETAILS[zone], asked);
+}
+
+/** The same read for the sensors given (the 4th floor's zones take theirs from the saved mapping). */
+export async function sensorTrend(token: string, zone: CalloutId, { kind, sensors }: Pick<ZoneDetailConfig, "kind" | "sensors">, asked: Period): Promise<ZoneTrend> {
   const now = Date.now();
   const problem = periodProblem(asked, now);
   if (problem) throw new PeriodError(problem);
   // Nothing has been measured after "now".
   const period: Period = { startTime: asked.startTime, endTime: Math.min(asked.endTime, now) };
   const periodicity = periodicityFor(period);
-  const { kind, sensors } = ZONE_DETAILS[zone];
   const charted = sensors.filter((s) => s.trend);
 
   const [latest, widget] = await Promise.all([

@@ -4,7 +4,7 @@
  */
 import { VIEW, ZONE_AREAS } from "@/components/dashboard/FloorPlan";
 import { FLOOR4_ZONE_AREAS } from "@/components/floor4/plan";
-import { FLOOR4 } from "@/services/dashboard/floor4";
+import { FLOOR4_LAYOUT, FLOOR4_ZONE_BOX, rowWidget, vrvWidget, yogaWidget, zoneWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
 import { faultStatus, powerStatus } from "@/services/dashboard/vrv";
 import { leakStatus } from "@/services/dashboard/zone";
@@ -127,6 +127,12 @@ export interface Item {
   shape: "zone" | "room" | "detector" | "cassette" | "cabinet" | "meter" | "ahu" | "csu" | "purifier";
   /** Zones only. */
   color?: string;
+  /** A zone whose outline is not one of the drawn ones (the 4th floor's, from its saved layout): its corner points. */
+  points?: Vec2[];
+  /** The 4th floor: the rows of the thing's card, from the values of its mapped elements. */
+  info?: [string, string][];
+  /** The 4th floor: true when at least one reading of the thing is mapped. */
+  mapped?: boolean;
   /** Rooms only: width and depth. */
   size?: Vec2;
   /** Drawn smaller to fit its room. */
@@ -232,16 +238,47 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
 }
 
 /**
- * Every thing of the 4th floor that can be selected: the six zones of its drawing and the
- * equipment named on its layout. Nothing is mapped to a device yet, so nothing has a status or a
- * value, and the equipment (whose places are not on the drawing) stands on the strip.
+ * Every thing of the 4th floor that can be selected, from the layout of the main dashboard's
+ * 4th-floor page (its zones with their boundaries, and the elements of its cards) and the values
+ * of the elements mapped there. An element that is not mapped has no status and no value. The
+ * equipment (whose places are not on the drawing) stands on the strip.
  */
-export function buildFloor4Items(): Item[] {
-  const none = { tone: "none" as const, state: "", value: "", placed: false, at: [0, 0] as Vec2, note: "Not mapped to a device yet." };
-  const items: Item[] = ZONES_4.map((z) => ({ key: `zone:${F4}${z.id}`, kind: "zone", system: "zones", name: z.label, tone: "none", state: "", value: "-- °C", humidity: "-- %", at: z.centre, placed: true, shape: "zone", color: z.color }));
-  FLOOR4.ahuCsu.forEach((label) => items.push({ ...none, key: `ahu:${F4}${label}`, kind: "ahu", system: "hvac", name: label, shape: /csu/i.test(label) ? "csu" : "ahu" }));
-  FLOOR4.vrv.forEach((label) => items.push({ ...none, key: `vrv:${F4}${label}`, kind: "vrv", system: "vrv", name: label, shape: "cassette" }));
-  FLOOR4.energyRows.forEach((label) => items.push({ ...none, key: `meter:${F4}${label}`, kind: "meter", system: "energy", name: label, shape: "meter" }));
+export function buildFloor4Items(layout: Floor4Layout = FLOOR4_LAYOUT, values: Floor4Values = {}, mapping: Floor4Mapping = {}): Item[] {
+  const NOT_MAPPED: [string, string][] = [["Status", "No data mapped"]];
+  const text = (id: string, unit: string, d = 1) => (mapping[id] && values[id] ? num(values[id].value, values[id].unit || unit, d) : "");
+  /** The card rows of a thing: one for each of its mapped readings. */
+  const rows = (readings: [string, string, string, number?][]): Pick<Item, "info" | "mapped"> => {
+    const mapped = readings.filter(([, id]) => mapping[id]);
+    return { mapped: mapped.length > 0, info: mapped.length ? mapped.map(([name, id, unit, d]): [string, string] => [name, text(id, unit, d) || "No data"]) : NOT_MAPPED };
+  };
+  const none = { tone: "none" as const, state: "", placed: false, at: [0, 0] as Vec2 };
+  const note = (mapped: boolean | undefined) => (mapped ? {} : { note: "Not mapped to a device yet." });
+  // The zone bar lists the zones from the last of the layout to the first, as it did for the first drawing (F to A).
+  const items: Item[] = [...layout.zones].reverse().map((z) => {
+    const corners: [number, number][] = z.area.length >= 3 ? z.area : [[z.x, z.y], [z.x + FLOOR4_ZONE_BOX.width, z.y], [z.x + FLOOR4_ZONE_BOX.width, z.y + FLOOR4_ZONE_BOX.height], [z.x, z.y + FLOOR4_ZONE_BOX.height]];
+    const points = corners.map(([x, y]) => toWorld(x, y));
+    const [t, h] = [zoneWidget(z.id, "temperature"), zoneWidget(z.id, "humidity")];
+    return { key: `zone:${F4}${z.id}`, kind: "zone", system: "zones", name: z.title, tone: "none", state: "", value: text(t, "°C") || "-- °C", humidity: text(h, "%") || "-- %", at: centre(points), placed: true, shape: "zone", color: z.areaColor ?? z.color, points, ...rows([["Temperature", t, "°C"], ["Humidity", h, "%"]]) };
+  });
+  layout.ahuCsu.forEach((u) => {
+    const run = mapping[u.id] ? values[u.id]?.value : undefined;
+    const status = run === undefined ? { tone: "none" as const, state: "" } : onOff(run === 1 ? "on" : run === 0 ? "off" : null);
+    items.push({ ...none, ...status, key: `ahu:${F4}${u.label}`, kind: "ahu", system: "hvac", name: u.label, value: "", shape: /csu/i.test(u.label) ? "csu" : "ahu", mapped: !!mapping[u.id], info: mapping[u.id] ? [["Run status", status.state]] : NOT_MAPPED, ...note(!!mapping[u.id]) });
+  });
+  layout.vrv.forEach((u) => {
+    const [t, e] = [vrvWidget(u.id, "temperature"), vrvWidget(u.id, "error")];
+    const r = rows([["Room temperature", t, "°C"], ["Error", e, "", 0]]);
+    items.push({ ...none, key: `vrv:${F4}${u.label}`, kind: "vrv", system: "vrv", name: u.label, value: text(t, "°C"), shape: "cassette", ...r, ...note(r.mapped) });
+  });
+  layout.yoga.forEach((l) => {
+    const r = rows([["Total", yogaWidget(l.id), "", 0]]);
+    items.push({ ...none, key: `yoga:${F4}${l.label}`, kind: "yoga", system: "yoga", name: l.label, value: text(yogaWidget(l.id), "", 0), shape: "purifier", ...r, ...note(r.mapped) });
+  });
+  layout.energy.rows.forEach((row) => {
+    const [eb, dg] = [rowWidget(row.id, "eb"), rowWidget(row.id, "dg")];
+    const r = rows([["EB", eb, "kWh"], ["DG", dg, "kWh"]]);
+    items.push({ ...none, key: `meter:${F4}${row.label}`, kind: "meter", system: "energy", name: row.label, value: text(eb, "kWh"), shape: "meter", ...r, ...note(r.mapped) });
+  });
   const unplaced = items.filter((i) => !i.placed);
   unplaced.forEach((u, i) => (u.at = dock(i, unplaced.length)));
   return items;

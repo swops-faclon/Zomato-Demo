@@ -25,8 +25,15 @@ test("main dashboard: the 4th-floor page shows its layout with no values and ask
   await expect(page.getByTestId("floor-plan").locator("image").first()).toHaveAttribute("href", "/dashboard/floorplan-4.svg");
   await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(6);
   for (const id of ["zoneA", "zoneB", "zoneC", "zoneD", "zoneE", "zoneF"]) await expect(page.getByTestId(`callout-${id}`)).toHaveText(new RegExp(`^Zone ${id.slice(-1)}$`));
-  // Nothing opens: no zone area to press.
-  await expect(page.locator('[data-testid^="zone-area-"]')).toHaveCount(0);
+  // Each zone has its boundary to press, as on the 5th floor; the first-drawn boundaries are in the picture, so none is drawn over it.
+  await expect(page.locator('[data-testid^="zone-area-"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid^="zone-outline-"]')).toHaveCount(0);
+  // A zone's pop-up opens with its name; signed out and unmapped, it shows no value and reads nothing.
+  await page.getByTestId("callout-zoneA").click();
+  await expect(page.getByTestId("zone-title")).toHaveText("Zone A");
+  await expect(page.getByTestId("zone-dialog")).not.toContainText(/\d\s?(°C|%)/);
+  await page.getByTestId("zone-close").click();
+  await expect(page.getByTestId("zone-dialog")).toHaveCount(0);
   // The cards of the drawing, with their names and no value.
   await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-current", "");
   await expect(page.getByTestId("energy-total")).toHaveText("");
@@ -69,6 +76,10 @@ test("3D page, signed in: Floor 4 opens its layout with no values; Floor 5 stays
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  // The first-drawn layout with nothing mapped.
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
   await page.goto("/test");
   const root = page.getByTestId("t3-page");
   await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
@@ -79,7 +90,7 @@ test("3D page, signed in: Floor 4 opens its layout with no values; Floor 5 stays
   // Not a floor under development: the same panels as Floor 5, with no value in them.
   await expect(page.getByTestId("t3-banner")).toHaveCount(0);
   await expect(page.getByTestId("t3-live")).toHaveText("Floor 4: no data mapped yet");
-  await expect(root).toHaveAttribute("data-items", "15");
+  await expect(root).toHaveAttribute("data-items", "17");
   await expect(page.getByTestId("t3-zones").locator("button")).toHaveText(["Zone F", "Zone E", "Zone D", "Zone C", "Zone B", "Zone A"]);
   for (const card of ["energy", "electrical", "hvac"]) {
     await expect(page.getByTestId(`t3-card-${card}`).locator(".t3-card-status")).toHaveText("No data");
@@ -528,4 +539,207 @@ test("the 4th floor's plan API refuses signed-out callers and zones that cannot 
   expect(kept.id).toMatch(/^zx[a-f0-9]{10}$/);
   expect((await put(FLOOR4_LAYOUT.zones)).status()).toBe(200);
   expect((await (await request.get("/api/floor4/layout", { headers })).json()).data.layout.zones).toEqual(FLOOR4_LAYOUT.zones);
+});
+
+test("main dashboard, signed in: a zone's boundary is set by hand, and a mapped zone opens its pop-up with the trend chart", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[] };
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: { "zone-zoneB-temperature": source } } })).ok()).toBe(true);
+  await page.goto("/?floor=4");
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toHaveAttribute("data-mapped-count", "1");
+
+  await page.getByTestId("f4-plan-edit").click();
+  const panel = page.getByTestId("f4-plan-panel");
+  const canvas = page.getByTestId("f4-plan-canvas");
+  const frame = (await canvas.boundingBox())!;
+  /** A place of the drawing (its own units) on the screen. */
+  const at = (x: number, y: number) => ({ x: frame.x + ((x - 10) / 1226) * frame.width, y: frame.y + ((y - 318) / 502) * frame.height });
+  // Zone A is selected: its first-drawn boundary shows its corners.
+  await page.getByTestId("f4-plan-name-0").focus();
+  const cornersA = FLOOR4_LAYOUT.zones[0].area.length;
+  await expect(page.getByTestId("f4-plan-area-zoneA")).toHaveAttribute("data-corners", String(cornersA));
+  await expect(page.getByTestId("f4-plan-boundary-0")).toHaveText(`Boundary: ${cornersA} corners`);
+  await expect(page.locator('[data-testid^="f4-plan-corner-"]')).toHaveCount(cornersA);
+  // A corner is dragged, a corner is added on a side, and a corner is taken away.
+  const first = FLOOR4_LAYOUT.zones[0].area[0];
+  const from = at(first[0], first[1]);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 30, from.y - 20, { steps: 6 });
+  await page.mouse.up();
+  const moved = (await page.getByTestId("f4-plan-corner-0").getAttribute("cx"))!;
+  expect(Number(moved)).toBeGreaterThan(first[0] + 10);
+  const mid = (await page.getByTestId("f4-plan-mid-1").boundingBox())!;
+  await page.mouse.move(mid.x + mid.width / 2, mid.y + mid.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(mid.x + mid.width / 2 + 12, mid.y + mid.height / 2 + 12, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId("f4-plan-area-zoneA")).toHaveAttribute("data-corners", String(cornersA + 1));
+  await page.getByTestId(`f4-plan-corner-${cornersA}`).dblclick();
+  await expect(page.getByTestId("f4-plan-area-zoneA")).toHaveAttribute("data-corners", String(cornersA));
+  // Zone B's boundary is drawn again, corner by corner.
+  await page.getByTestId("f4-plan-draw-1").click();
+  await expect(canvas).toHaveAttribute("data-drawing", "zoneB");
+  await expect(page.getByTestId("f4-plan-hint")).toContainText("Drawing a boundary");
+  // It cannot be saved half drawn.
+  await page.getByTestId("f4-plan-save").click();
+  await expect(page.getByTestId("f4-plan-error")).toHaveText("Finish the boundary you are drawing first.");
+  const drawn = [[400, 600], [740, 600], [740, 770], [400, 770]];
+  for (const [x, y] of drawn) await page.mouse.click(at(x, y).x, at(x, y).y);
+  await expect(page.getByTestId("f4-plan-boundary-1")).toHaveText("Boundary: 4 corners so far");
+  await page.getByTestId("f4-plan-finish").click();
+  await expect(canvas).toHaveAttribute("data-drawing", "");
+  await expect(page.getByTestId("f4-plan-area-zoneB")).toHaveAttribute("data-corners", "4");
+  // Zone F's boundary is removed.
+  await page.getByTestId("f4-plan-clear-5").click();
+  await expect(page.getByTestId("f4-plan-boundary-5")).toHaveText("No boundary");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-boundary-edit.png` });
+  await page.getByTestId("f4-plan-save").click();
+  await expect(panel).toHaveCount(0, { timeout: 30_000 });
+
+  // Saved as drawn (to the nearest unit), and the changed boundaries are drawn on the plan; the untouched ones are not.
+  const zones = (await (await page.request.get("/api/floor4/layout")).json()).data.layout.zones as { id: string; area: [number, number][] }[];
+  const areaOf = (id: string) => zones.find((z) => z.id === id)!.area;
+  expect(areaOf("zoneB").length).toBe(4);
+  areaOf("zoneB").forEach((p, i) => { expect(Math.abs(p[0] - drawn[i][0])).toBeLessThan(3); expect(Math.abs(p[1] - drawn[i][1])).toBeLessThan(3); });
+  expect(areaOf("zoneA")[0][0]).toBe(Number(moved));
+  expect(areaOf("zoneF")).toEqual([]);
+  expect(areaOf("zoneC")).toEqual(FLOOR4_LAYOUT.zones[2].area);
+  await expect(page.getByTestId("zone-outline-zoneA")).toHaveCount(1);
+  await expect(page.getByTestId("zone-outline-zoneB")).toHaveCount(1);
+  await expect(page.getByTestId("zone-outline-zoneC")).toHaveCount(0);
+  await expect(page.getByTestId("zone-area-zoneF")).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-mapped-count", "1");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-boundary-page.png` });
+
+  // A press inside Zone B's new boundary opens its pop-up: the mapped sensor's latest reading and its trend, as on the 5th floor.
+  await page.getByTestId("zone-area-zoneB").click({ position: { x: 20, y: 20 } });
+  const dialog = page.getByTestId("zone-dialog");
+  await expect(dialog).toHaveAttribute("data-zone", "zoneB");
+  await expect(page.getByTestId("zone-title")).toHaveText("Zone B");
+  await expect(dialog).toHaveAttribute("data-device", device.devID);
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  await expect(dialog).toHaveAttribute("data-preset", "today");
+  // Only the mapped reading has a card; the figures are IOsense's own.
+  await expect(page.getByTestId("zone-temperature")).toHaveCount(1);
+  await expect(page.getByTestId("zone-humidity")).toHaveCount(0);
+  const period = (await dialog.getAttribute("data-period"))!.split("/");
+  const trend = (await (await page.request.get(`/api/floor4/zone-trend?zone=zoneB&start=${period[0]}&end=${period[1]}`)).json()).data as { latest: Record<string, { value: number | null }>; points: unknown[]; periodicity: string };
+  expect(Object.keys(trend.latest)).toEqual(["temperature"]);
+  expect(trend.periodicity).toBe("hour");
+  const latest = trend.latest.temperature.value;
+  if (latest !== null) await expect(page.getByTestId("zone-temperature")).toContainText(latest.toFixed(2));
+  await expect(page.getByTestId("zone-trend")).toContainText("Temperature & Humidity Trend");
+  await expect(page.getByTestId("zone-periodicity")).toContainText("Hourly");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-zone-popup.png` });
+  await page.getByTestId("zone-close").click();
+  await expect(dialog).toHaveCount(0);
+  // A zone with nothing mapped opens with no value and reads nothing.
+  const asked: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/api/floor4/zone-trend")) asked.push(r.url()); });
+  await page.getByTestId("callout-zoneD").click();
+  await expect(page.getByTestId("zone-title")).toHaveText("Zone D");
+  await expect(dialog).toHaveAttribute("data-loading", "false");
+  expect(asked).toEqual([]);
+  await page.getByTestId("zone-close").click();
+  expect(errors).toEqual([]);
+
+  // The API: unmapped and unknown zones are refused.
+  expect((await page.request.get(`/api/floor4/zone-trend?zone=zoneD&start=${period[0]}&end=${period[1]}`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/zone-trend?zone=serverRoom&start=${period[0]}&end=${period[1]}`)).status()).toBe(400);
+  expect((await page.request.get("/api/floor4/zone-trend?zone=zoneB")).status()).toBe(400);
+  // A boundary of two corners, or with a corner that is not a place, is refused.
+  const z = FLOOR4_LAYOUT.zones[0];
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: [{ ...z, area: [[1, 2], [3, 4]] }] } })).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: [{ ...z, area: [[1, 2], [3, "4"], [5, 6]] }] } })).status()).toBe(400);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
+});
+
+test("3D page, signed in: Floor 4 follows the main dashboard's 4th-floor layout and shows the values mapped there", async ({ page, baseURL, request }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(300_000);
+  expect((await request.get("/api/floor4/zone-trend?zone=zoneA&start=1&end=2")).status()).toBe(401);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  // On the main dashboard's side: a third energy meter, a renamed zone with a boundary of its own, a new zone, and three mapped elements.
+  const custom = floor4Custom();
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: { ...custom, energyRows: [...custom.energyRows, { label: "SDB S-3 (Test meter)" }] } } })).ok()).toBe(true);
+  const zones = FLOOR4_LAYOUT.zones.map((z) => (z.id === "zoneB" ? { ...z, title: "Zone B (North)", area: [[400, 600], [740, 600], [740, 770], [400, 770]] } : z));
+  const plan = await page.request.put("/api/floor4/plan", { data: { zones: [...zones, { title: "Zone G", color: "#0E8C9A", x: 560, y: 480, area: [] }] } });
+  expect(plan.ok()).toBe(true);
+  const layout = (await plan.json()).data.layout as { zones: { id: string }[]; energy: { rows: { id: string }[] } };
+  const options = (await (await page.request.get("/api/floor4/options")).json()).data as { devices: { devID: string; sensors: { sensorId: string }[] }[] };
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  const mapped = { "zone-zoneB-temperature": source, [`${layout.energy.rows[2].id}-eb`]: source, "ahu-st1": source };
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: mapped } })).ok()).toBe(true);
+
+  await page.goto("/test");
+  const root = page.getByTestId("t3-page");
+  await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await page.getByTestId("t3-floor-4").click();
+  await expect(root).toHaveAttribute("data-floor", "4");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
+  // The layout arrives by itself: 7 zones, 3 AHU / CSU, 4 VRV, 2 YOGA and 3 energy meters.
+  await expect(root).toHaveAttribute("data-items", "19", { timeout: 60_000 });
+  await expect(page.getByTestId("t3-zones").locator("button")).toHaveText(["Zone G", "Zone F", "Zone E", "Zone D", "Zone C", "Zone B (North)", "Zone A"]);
+  await expect(page.getByTestId("t3-live")).toContainText("Live ·");
+  await expect(page.getByTestId("t3-card-energy").locator(".t3-card-status")).toHaveText("Live");
+  await expect(page.getByTestId("t3-bottom")).toContainText("SDB S-3");
+  // The mapped values are the ones IOsense gives for the same elements on the main dashboard.
+  const [start, end] = [Date.now() - 3_600_000, Date.now()];
+  const values = (await (await page.request.get(`/api/floor4/values?start=${start}&end=${end}`)).json()).data as Record<string, { value: number | null; unit: string }>;
+  expect(Object.keys(values).sort()).toEqual(Object.keys(mapped).sort());
+  // The mapped zone: its reading in its tag and its card, and its pop-up with the trend chart.
+  await page.getByTestId("t3-item-zone:f4-zoneB").click();
+  const reading = values["zone-zoneB-temperature"];
+  if (reading.value !== null) await expect(page.locator(".t3-tag")).toContainText(reading.value.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+  await expect(page.locator(".t3-tag")).toContainText("Zone B (North)");
+  await expect(page.locator(".t3-tag")).toContainText("-- %");
+  await page.getByTestId("t3-zone-popup").click();
+  const dialog = page.getByTestId("zone-dialog");
+  await expect(page.getByTestId("zone-title")).toHaveText("Zone B (North)");
+  await expect(dialog).toHaveAttribute("data-device", device.devID);
+  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  await expect(page.getByTestId("zone-trend")).toContainText("Temperature & Humidity Trend");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-3d-popup.png` });
+  await page.getByTestId("zone-close").click();
+  // A zone with nothing mapped has nothing to open.
+  await page.getByTestId("t3-item-zone:f4-zoneE").click();
+  await expect(page.locator(".t3-tag")).toHaveText("Zone E-- °C-- %");
+  await expect(page.getByTestId("t3-zone-popup")).toHaveCount(0);
+  // The mapped AHU and the new energy meter show their readings; an unmapped unit says so.
+  await page.getByTestId("t3-system-hvac").click();
+  await page.getByTestId("t3-item-ahu:f4-AHU(ST1)").click();
+  await expect(page.getByTestId("t3-info")).toContainText("Run status");
+  await expect(page.getByTestId("t3-info")).not.toContainText("No data mapped");
+  await page.getByTestId("t3-item-ahu:f4-AHU(ST3)").click();
+  await expect(page.getByTestId("t3-info")).toContainText("No data mapped");
+  await page.getByTestId("t3-system-energy").click();
+  await page.getByTestId("t3-item-meter:f4-SDB S-3 (Test meter)").click();
+  await expect(page.getByTestId("t3-info").locator(".t3-row").first()).toContainText("EB");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-3d-mapped.png` });
+  // Floor 5 is as it was.
+  await page.getByTestId("t3-floor").selectOption("5");
+  await expect(root).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
+  await expect(root).toHaveAttribute("data-items", "43");
+  expect(errors).toEqual([]);
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
+  expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
 });

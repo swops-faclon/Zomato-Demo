@@ -2,7 +2,7 @@
 
 import { onRefresh } from "@/components/dashboard/refresh";
 import { useEffect, useRef, useState } from "react";
-import { ZONE_DETAILS, type ZoneSensor } from "@/services/dashboard/config";
+import { ZONE_DETAILS, type ZoneDetailConfig, type ZoneSensor } from "@/services/dashboard/config";
 import { dateField, describePeriod, monthName, presetPeriod, siteParts, type Period } from "@/services/dashboard/period";
 import type { CalloutId } from "@/services/dashboard/types";
 import {
@@ -73,9 +73,9 @@ const CHART_SERIES: Record<"climate" | "leak", ChartSeries[]> = {
 };
 const CHART_TITLE = { climate: "Temperature & Humidity Trend", leak: "Status Trend" };
 
-async function fetchZoneTrend(zone: CalloutId, period: Period, signal: AbortSignal): Promise<ZoneTrend> {
+async function fetchZoneTrend(zone: CalloutId, period: Period, signal: AbortSignal, source = "/api/zone-trend"): Promise<ZoneTrend> {
   const res = await fetch(
-    `/api/zone-trend?${new URLSearchParams({ zone, start: String(period.startTime), end: String(period.endTime) })}`,
+    `${source}?${new URLSearchParams({ zone, start: String(period.startTime), end: String(period.endTime) })}`,
     { cache: "no-store", signal },
   );
   const json = await res.json().catch(() => null);
@@ -126,8 +126,21 @@ function valueText(sensor: ZoneSensor, value: number | null | undefined): string
  * picker, which sets the period of the trend chart only; the dashboard's
  * picker neither sets nor follows it, and every pop-up starts from Today.
  */
-export function ZoneDetail({ zone, live, onClose }: { zone: CalloutId; live: boolean; onClose: () => void }) {
-  const config = ZONE_DETAILS[zone];
+export function ZoneDetail({
+  zone,
+  live,
+  onClose,
+  config = ZONE_DETAILS[zone],
+  source,
+}: {
+  zone: CalloutId;
+  live: boolean;
+  onClose: () => void;
+  /** A zone of another floor: its own title and sensors; left out, the 5th floor's zone. */
+  config?: ZoneDetailConfig;
+  /** Where that floor's zone data is read; left out, the 5th floor's. */
+  source?: string;
+}) {
   const series = CHART_SERIES[config.kind];
   // The pop-up's own period: Today, each time it is opened.
   const [selection, setSelection] = useState<TimeSelection>(() => ({
@@ -152,7 +165,7 @@ export function ZoneDetail({ zone, live, onClose }: { zone: CalloutId; live: boo
       // A ready-made range follows the clock ("Today" ends now, not when it was picked).
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
       try {
-        setData(await fetchZoneTrend(zone, period, controller.signal));
+        setData(await fetchZoneTrend(zone, period, controller.signal, source));
         setError("");
       } catch (e) {
         if (!controller.signal.aborted) setError((e as Error)?.message || "Could not read the zone data");
@@ -169,7 +182,7 @@ export function ZoneDetail({ zone, live, onClose }: { zone: CalloutId; live: boo
       clearInterval(timer);
       off();
     };
-  }, [zone, live, preset, startTime, endTime]);
+  }, [zone, live, preset, startTime, endTime, source]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

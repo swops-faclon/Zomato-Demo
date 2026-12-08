@@ -132,7 +132,8 @@ function Callout({ box, data, onClick }: { box: CalloutBox; data: CalloutData | 
 export interface FloorPlanDrawing {
   image: string;
   boxes: CalloutBox[];
-  areas: typeof ZONE_AREAS;
+  /** `outline`: the boundary is not in the picture, so it is drawn over it. */
+  areas: ((typeof ZONE_AREAS)[number] & { outline?: boolean })[];
   name: string;
   /** The zones named over the plan; left out, the 5th floor's. */
   legend?: { label: string; color: string }[];
@@ -200,6 +201,7 @@ export function FloorPlan({
             width={VIEW.width}
             height={VIEW.height}
           />
+          {plan.areas.map((area) => (area.outline ? <path key={`outline-${area.id}`} d={area.d} data-testid={`zone-outline-${area.id}`} fill={area.color} fillOpacity={0.12} stroke={area.color} strokeWidth={1.5} pointerEvents="none" /> : null))}
           {onZoneClick
             ? plan.areas.map((area) => (
                 <path

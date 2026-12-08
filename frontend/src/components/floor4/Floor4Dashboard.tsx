@@ -6,16 +6,18 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { EnergyCard } from "@/components/dashboard/EnergyCard";
 import { FloorPlan } from "@/components/dashboard/FloorPlan";
 import { HvacCard } from "@/components/dashboard/HvacCard";
+import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { TimePicker } from "@/components/dashboard/TimePicker";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
 import { DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
-import type { DashboardData } from "@/services/dashboard/types";
+import type { CalloutId, DashboardData } from "@/services/dashboard/types";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
 import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
 import { Floor4PlanEdit } from "./Floor4PlanEdit";
-import { floor4Boxes, FLOOR4_PLAN } from "./plan";
+import { floor4Areas, floor4Boxes, FLOOR4_PLAN } from "./plan";
 
 const REFRESH_MS = 60_000;
 
@@ -47,10 +49,15 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   const [image, setImage] = useState(initialImage);
   const [arranging, setArranging] = useState(false);
   const [planning, setPlanning] = useState(false);
+  // The zone whose pop-up (readings and trend chart) is open; it has its own period, as on the 5th floor.
+  const [openZone, setOpenZone] = useState<CalloutId | null>(null);
+  const closeZone = useCallback(() => setOpenZone(null), []);
+  const zoneShown = openZone ? layout.zones.find((z) => z.id === openZone) : undefined;
+  const zoneConfig = useMemo(() => (zoneShown ? floor4ZoneConfig(zoneShown, mapping, values) : null), [zoneShown, mapping, values]);
   // The first-drawn zones keep the first-drawn plan as it is; an organisation's own zones give their own boxes and names.
   const plan = useMemo(() => {
     const own = layout.zones !== FLOOR4_LAYOUT.zones && JSON.stringify(layout.zones) !== JSON.stringify(FLOOR4_LAYOUT.zones);
-    return { ...FLOOR4_PLAN, image: image ?? FLOOR4_PLAN.image, ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
+    return { ...FLOOR4_PLAN, image: image ?? FLOOR4_PLAN.image, areas: floor4Areas(layout.zones), ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
   }, [image, layout.zones]);
   const mapped = Object.keys(mapping).length;
   // The range the values on screen were read for; a change of range, or of the mapping, reads at once.
@@ -165,6 +172,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
           <FloorPlan
             callouts={data.callouts}
             plan={plan}
+            onZoneClick={setOpenZone}
             action={
               <button type="button" data-testid="f4-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className={button}>
                 EDIT FLOOR LAYOUT
@@ -181,6 +189,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
         </div>
       </div>
       {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
+      {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
       {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={setImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
