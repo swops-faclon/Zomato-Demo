@@ -1,14 +1,15 @@
 import Link from "next/link";
 
-const FLOOR_PAGES = [
-  { floor: 5, label: "5th Floor", href: "/" },
+/** The pages of the main dashboard, one tab each. A floor added later gets one line here. */
+export const FLOOR_PAGES = [
   { floor: 4, label: "4th Floor", href: "/?floor=4" },
+  { floor: 5, label: "5th Floor", href: "/" },
 ];
 
-/** The two pages of the main dashboard, one tab each: the 5th floor and the 4th floor. */
+/** The tab strip over the main dashboard: a white bar with one tab for each floor's page. */
 export function FloorTabs({ floor }: { floor: number }) {
   return (
-    <nav aria-label="Floor" data-testid="floor-tabs" className="flex shrink-0 gap-[2px] self-stretch max-lg:min-h-[2.25rem]">
+    <nav aria-label="Floor" data-testid="floor-tabs" className="flex shrink-0 gap-[4px] overflow-x-auto rounded-[8px] bg-white px-[12px]">
       {FLOOR_PAGES.map((page) => {
         const on = page.floor === floor;
         return (
@@ -18,7 +19,7 @@ export function FloorTabs({ floor }: { floor: number }) {
             prefetch={false}
             aria-current={on ? "page" : undefined}
             data-testid={`floor-tab-${page.floor}`}
-            className={`flex items-center whitespace-nowrap border-b-2 px-3 text-[14px] outline-none focus-visible:bg-[#F3F4F6] ${on ? "border-[#1F2933] font-semibold text-[#1F2933]" : "border-transparent text-[#98A2B3] hover:text-[#475467]"}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] outline-none focus-visible:bg-[#F3F4F6] ${on ? "border-[#1F2933] font-semibold text-[#1F2933]" : "border-transparent text-[#98A2B3] hover:text-[#475467]"}`}
           >
             {page.label}
           </Link>

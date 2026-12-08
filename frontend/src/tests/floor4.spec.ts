@@ -37,12 +37,26 @@ test("main dashboard: the 4th-floor page shows its layout with no values and ask
   await expect(root).not.toContainText(/\d\s?(kWh|kW|°C|%)/);
   await page.waitForLoadState("networkidle");
   expect(api).toEqual([]);
+  // The tabs are a strip of their own over the top bar, in floor order.
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
+  // The 4th floor has a time picker of its own.
+  await expect(root).toHaveAttribute("data-preset", "currentMonth");
+  await page.getByTestId("time-preset").click();
+  await page.getByTestId("time-option-yesterday").click();
+  await page.getByTestId("time-apply").click();
+  await expect(root).toHaveAttribute("data-preset", "yesterday");
+  await page.waitForLoadState("networkidle");
+  expect(api).toEqual([]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-main.png` });
-  // The other tab is the 5th floor, as it was.
+  // The other tab is the 5th floor, as it was: its own range, not changed by the 4th floor's.
   await page.getByTestId("floor-tab-5").click();
   await expect(page.getByTestId("dashboard")).toBeVisible();
   await expect(page.getByTestId("floor-tab-5")).toHaveAttribute("aria-current", "page");
   await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(11);
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-preset", "currentMonth");
+  // Back on the 4th floor, its own range is still the one picked there.
+  await page.getByTestId("floor-tab-4").click();
+  await expect(page.getByTestId("dashboard-floor4")).toHaveAttribute("data-preset", "yesterday");
   expect(errors).toEqual([]);
 });
 

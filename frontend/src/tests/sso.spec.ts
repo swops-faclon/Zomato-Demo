@@ -450,11 +450,11 @@ test("time picker: default look, options and panel match the design", async ({ p
   const month = presetPeriod("currentMonth", Date.now());
   await expect(page.getByTestId("time-dates")).toHaveText(describePeriod(month));
   const box = (await picker.boundingBox())!;
-  // At the left of the top bar, straight after the two floor tabs.
+  // At the left of the top bar, which is straight under the strip of floor tabs.
   const tabs = (await page.getByTestId("floor-tabs").boundingBox())!;
-  expect(tabs.x).toBeLessThan(40);
-  expect(box.x - (tabs.x + tabs.width)).toBeLessThan(40);
-  expect(box.y).toBeLessThan(40);
+  expect(tabs.y).toBeLessThan(40);
+  expect(box.x).toBeLessThan(40);
+  expect(box.y - (tabs.y + tabs.height)).toBeLessThan(40);
   await picker.screenshot({ path: "test-results/screenshots/time-picker-closed.png" });
 
   await page.getByTestId("time-preset").click();

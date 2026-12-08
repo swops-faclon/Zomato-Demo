@@ -11,7 +11,8 @@ import { FloorPlan } from "./FloorPlan";
 import { HvacCard } from "./HvacCard";
 import { KpiCards } from "./KpiCards";
 import { UpsCard } from "./UpsCard";
-import { TimePicker, type TimeSelection } from "./TimePicker";
+import { TimePicker } from "./TimePicker";
+import { useFloorSelection } from "./useFloorSelection";
 import { UnitDetail } from "./UnitDetail";
 import { VrvCard } from "./VrvCard";
 import { YogaCard } from "./YogaCard";
@@ -44,7 +45,8 @@ export async function fetchDashboard(period: Period, signal: AbortSignal): Promi
 export function Dashboard({ initialData, live }: { initialData: DashboardData; live: boolean }) {
   const [data, setData] = useState(initialData);
   const [error, setError] = useState("");
-  const [selection, setSelection] = useState<TimeSelection>({ preset: DEFAULT_PRESET, period: initialData.period });
+  // The 5th floor's own range: apart from every other floor's page.
+  const [selection, setSelection] = useFloorSelection(5, { preset: DEFAULT_PRESET, period: initialData.period });
   const [loading, setLoading] = useState(false);
   // The zone pop-up that is open; each keeps its own period, apart from the picker above.
   const [openZone, setOpenZone] = useState<CalloutId | null>(null);
