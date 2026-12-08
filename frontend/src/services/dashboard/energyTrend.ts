@@ -22,14 +22,13 @@ export const isEnergyMeter = (devID: string) => ENERGY_METERS.some((m) => m.devI
  * from the generator (DG) in each hour, day or month of the period. One request
  * for one device and one sensor, so the two feeds can never be mixed.
  */
-export async function getEnergyTrend(token: string, devID: string, source: EnergySource, asked: Period): Promise<EnergyTrend> {
+export async function getEnergyTrend(token: string, devID: string, source: EnergySource, asked: Period, /** Another floor's own sensor for this feed; the 5th floor's when not given. */ sensor: string = SENSOR[source]): Promise<EnergyTrend> {
   const now = Date.now();
   const problem = periodProblem(asked, now);
   if (problem) throw new PeriodError(problem);
   // Nothing has been measured after "now".
   const period: Period = { startTime: asked.startTime, endTime: Math.min(asked.endTime, now) };
   const periodicity = periodicityFor(period);
-  const sensor = SENSOR[source];
 
   const widget = await getWidgetData(token, {
     startTime: period.startTime,

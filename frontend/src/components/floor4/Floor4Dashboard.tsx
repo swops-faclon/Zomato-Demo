@@ -5,6 +5,7 @@ import { formatNumber } from "@/components/dashboard/format";
 import { ComparisonCard } from "@/components/dashboard/ConsumptionCard";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { EnergyCard } from "@/components/dashboard/EnergyCard";
+import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "@/components/dashboard/EnergyDetail";
 import { FloorPlan } from "@/components/dashboard/FloorPlan";
 import { HvacCard } from "@/components/dashboard/HvacCard";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
@@ -123,6 +124,10 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   const earlier = useMemo(() => comparisonPeriod(selection.period), [selection.period]);
 
   // The pop-up of a data card or element: its mapped readings and their trend chart, as the 5th floor's pop-ups.
+  const [openSource, setOpenSource] = useState<string | null>(null);
+  const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
+  const closeSource = useCallback(() => setOpenSource(null), []);
+  const sourceRow = layout.energy.rows.find((r) => r.id === openSource);
   const [trendOpen, setTrendOpen] = useState<{ title: string; parts: [id: string, label: string, unit: string][] } | null>(null);
   const closeTrend = useCallback(() => setTrendOpen(null), []);
   const trendLines = useMemo<TrendLine[]>(
@@ -144,8 +149,9 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     setTrendOpen({ title: part.label, parts: [[part.id, part.label, "kWh"]] });
   };
   const openRow = (rowId: string) => {
-    const row = energy.rows.find((r) => r.id === rowId);
-    if (row) setTrendOpen({ title: row.label, parts: [[rowWidget(row.id, "eb"), "EB", "kWh"], [rowWidget(row.id, "dg"), "DG", "kWh"]] });
+    // The same pop-up as the 5th floor's source table; each row remembers its own chart settings.
+    setEnergyPrefs((all) => (all[rowId] ? all : { ...all, [rowId]: defaultEnergyPrefs(Date.now()) }));
+    setOpenSource(rowId);
   };
   const openMeter = (label: string | null) => {
     // The Total is the BTU meters added up: its pop-up draws each meter.
@@ -239,6 +245,20 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
       </div>
       {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
+      {sourceRow && openSource && energyPrefs[openSource] ? (
+        <EnergyDetail
+          key={openSource}
+          label={sourceRow.label}
+          devID={openSource}
+          api="/api/floor4/energy-trend"
+          // A feed with no meter mapped has nothing to read.
+          live={live && mapping[rowWidget(openSource, energyPrefs[openSource].source)]?.mode === "sensor"}
+          prefs={energyPrefs[openSource]}
+          onPrefs={(next) => setEnergyPrefs((all) => ({ ...all, [openSource]: next }))}
+          global={selection}
+          onClose={closeSource}
+        />
+      ) : null}
       {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} onClose={closeTrend} /> : null}
       {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={setImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}

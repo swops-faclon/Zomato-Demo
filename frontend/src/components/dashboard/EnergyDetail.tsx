@@ -39,9 +39,9 @@ export function defaultEnergyPrefs(now: number): EnergyPrefs {
 const SERIES_COLOR: Record<EnergySource, string> = { eb: "#4B4FC6", dg: "#F04E23" };
 const two = (n: number) => String(n).padStart(2, "0");
 
-async function fetchEnergyTrend(devID: string, source: EnergySource, period: Period, signal: AbortSignal): Promise<EnergyTrend> {
+async function fetchEnergyTrend(api: string, devID: string, source: EnergySource, period: Period, signal: AbortSignal): Promise<EnergyTrend> {
   const res = await fetch(
-    `/api/energy-trend?${new URLSearchParams({ meter: devID, source, start: String(period.startTime), end: String(period.endTime) })}`,
+    `${api}?${new URLSearchParams({ meter: devID, source, start: String(period.startTime), end: String(period.endTime) })}`,
     { cache: "no-store", signal },
   );
   const json = await res.json().catch(() => null);
@@ -95,6 +95,8 @@ interface EnergyDetailProps {
   /** The dashboard's own time picker, which a linked chart follows. */
   global: TimeSelection;
   onClose: () => void;
+  /** Where the trend is read from; another floor gives its own (same answer shape). The 5th floor's when not given. */
+  api?: string;
 }
 
 /**
@@ -102,7 +104,7 @@ interface EnergyDetailProps {
  * (EB) or the generator (DG) over time. Each feed's chart keeps its own
  * settings; linked, it follows the dashboard's time picker, otherwise its own.
  */
-export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClose }: EnergyDetailProps) {
+export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClose, api = "/api/energy-trend" }: EnergyDetailProps) {
   const source = prefs.source;
   const chart = prefs.charts[source];
   const selection = chart.linked ? global : chart.selection;
@@ -124,7 +126,7 @@ export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClo
       // A ready-made range follows the clock ("Today" ends now, not when it was picked).
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
       try {
-        const data = await fetchEnergyTrend(devID, source, period, controller.signal);
+        const data = await fetchEnergyTrend(api, devID, source, period, controller.signal);
         setLoaded({ key, data });
         setError("");
       } catch (e) {
@@ -140,7 +142,7 @@ export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClo
       clearInterval(timer);
       off();
     };
-  }, [live, devID, source, preset, startTime, endTime, key]);
+  }, [live, api, devID, source, preset, startTime, endTime, key]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

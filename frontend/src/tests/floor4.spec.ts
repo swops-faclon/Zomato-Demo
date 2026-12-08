@@ -831,15 +831,36 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await page.getByTestId("f4-trend-close").click();
   await expect(dialog).toHaveCount(0);
 
-  // A table row: its info button opens EB and DG; only the mapped one has a card and a line.
+  // A table row: its info button opens the same pop-up as the 5th floor's source table (Source, Parameter, own time picker, settings).
+  const energy = page.getByTestId("energy-dialog");
   await page.getByTestId("energy-info-energy-row-sdb-s1").click();
-  await expect(page.getByTestId("f4-trend-title")).toHaveText("SDB S-1 (Incomer No.1)");
-  await expect(dialog).toHaveAttribute("data-elements", "energy-row-sdb-s1-eb");
-  await expect(page.getByTestId("f4-trend-now-energy-row-sdb-s1-eb")).toContainText("EB");
-  await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
-  await expect(page.getByTestId("f4-trend-error")).toHaveCount(0);
+  await expect(page.getByTestId("energy-title")).toHaveText("SDB S-1 (Incomer No.1)");
+  await expect(page.getByTestId("energy-chart-title")).toHaveText("EB Consumption Trend");
+  await expect(page.getByTestId("energy-source").locator("option")).toHaveText(["EB", "DG"]);
+  await expect(page.getByTestId("energy-parameter")).toHaveValue("consumption");
+  await expect(energy).toHaveAttribute("data-preset", "today");
+  await expect(energy).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  await expect(page.getByTestId("energy-error")).toHaveCount(0);
+  // The mapped device's own sensor is read, and the chart holds what the API gives.
+  await expect(energy).toHaveAttribute("data-sensor", sensor.sensor);
+  const shownPeriod = (await energy.getAttribute("data-period"))!.split("/");
+  const rowQuery = `meter=energy-row-sdb-s1&start=${shownPeriod[0]}&end=${shownPeriod[1]}`;
+  const ebTrend = (await (await page.request.get(`/api/floor4/energy-trend?${rowQuery}&source=eb`)).json()).data as { devID: string; sensor: string; points: unknown[] };
+  expect(ebTrend).toMatchObject({ devID: device.devID, sensor: sensor.sensor });
+  await expect(page.getByTestId("zone-chart")).toHaveAttribute("data-points", String(ebTrend.points.length));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-energy-popup.png` });
+  // DG of this row is not mapped: nothing is read for it, and the API refuses it.
+  const dgReads: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/api/floor4/energy-trend") && r.url().includes("source=dg")) dgReads.push(r.url()); });
+  await page.getByTestId("energy-source").selectOption("dg");
+  await expect(page.getByTestId("energy-chart-title")).toHaveText("DG Consumption Trend");
+  await expect(energy).toHaveAttribute("data-loading", "false");
+  expect(dgReads).toEqual([]);
+  expect((await page.request.get(`/api/floor4/energy-trend?${rowQuery}&source=dg`)).status()).toBe(400);
+  expect((await page.request.get(`/api/floor4/energy-trend?meter=ZMGBMS_T1&start=${shownPeriod[0]}&end=${shownPeriod[1]}&source=eb`)).status()).toBe(400);
+  expect((await request.get(`/api/floor4/energy-trend?${rowQuery}&source=eb`)).status()).toBe(401);
   await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+  await expect(energy).toHaveCount(0);
   // A unit of the floor's own cards, and a today's box.
   await page.getByTestId("f4-vrv-board-room-1").click();
   await expect(page.getByTestId("f4-trend-title")).toHaveText("Board Room Unit 1");
