@@ -57,7 +57,18 @@ function Card({ title, testId, children }: { title: string; testId: string; chil
  * its Normal / Malfunction state, and a demonstration Automation widget. The
  * readings are the dashboard's own latest values, so they follow its refresh.
  */
-export function UnitDetail({ unit, live, onClose }: { unit: VrvUnit; live: boolean; onClose: () => void }) {
+export function UnitDetail({
+  unit,
+  live,
+  onClose,
+  setPoint,
+}: {
+  unit: VrvUnit;
+  live: boolean;
+  onClose: () => void;
+  /** The unit's set point as edited on the page's VRV card (on screen only); the Automation widget shows it. */
+  setPoint?: number;
+}) {
   const dialog = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -124,7 +135,7 @@ export function UnitDetail({ unit, live, onClose }: { unit: VrvUnit; live: boole
           </Card>
         </div>
 
-        {unit.automation ? <AutomationWidget /> : null}
+        {unit.automation ? <AutomationWidget setPoint={setPoint} /> : null}
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ import { KpiCards } from "./KpiCards";
 import { UpsCard } from "./UpsCard";
 import { TimePicker } from "./TimePicker";
 import { useFloorSelection } from "./useFloorSelection";
+import { SET_POINT_DEFAULT } from "./SetPointEditor";
 import { UnitDetail } from "./UnitDetail";
 import { VrvCard } from "./VrvCard";
 import { YogaCard } from "./YogaCard";
@@ -64,6 +65,10 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
   // The VRV unit whose pop-up is open, by its label; it shows the dashboard's own latest readings.
   const [openUnit, setOpenUnit] = useState<string | null>(null);
   const closeUnit = useCallback(() => setOpenUnit(null), []);
+  // The set points edited on the VRV card. They live on this screen only (nothing is sent); the page keeps them so
+  // that a unit's pop-up shows the same value as its tile.
+  const [setPoints, setSetPoints] = useState<Record<string, number>>({});
+  const keepSetPoint = useCallback((key: string, value: number) => setSetPoints((all) => ({ ...all, [key]: value })), []);
   const unit = openUnit ? data.vrv.find((u) => u.label === openUnit) : undefined;
   // The range the values on screen were read for; a change of range reloads at once.
   const shown = useRef(initialData.period);
@@ -159,11 +164,11 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
           <EnergyCard energy={visible.energy} onSourceClick={openEnergy} />
           <HvacCard hvac={visible.hvac} />
-          <VrvCard units={data.vrv} onUnitClick={setOpenUnit} />
+          <VrvCard units={data.vrv} onUnitClick={setOpenUnit} setPoints={setPoints} onSetPoint={keepSetPoint} />
         </div>
       </div>
       {openZone ? <ZoneDetail key={openZone} zone={openZone} live={live} onClose={closeZone} /> : null}
-      {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} /> : null}
+      {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} setPoint={setPoints[unit.label] ?? SET_POINT_DEFAULT} /> : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (
         <EnergyDetail
           key={openSource}

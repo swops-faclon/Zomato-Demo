@@ -53,6 +53,24 @@ test("main dashboard: the 4th-floor page shows its layout with no values and ask
   });
   expect(shown).not.toMatch(/\d\s?(kWh|kW|°C|%)/);
   await expect(page.getByTestId("f4-vrv-card").locator('[data-testid^="vrv-setpoint-"][data-testid$="-edit"]')).toHaveCount(4);
+  // A set point edited on a tile is the one its pop-up shows; another unit keeps the starting 20 °C.
+  await page.getByTestId("vrv-setpoint-board-room-unit-1-edit").click();
+  await page.getByTestId("vrv-setpoint-board-room-unit-1-input").fill("30");
+  await page.getByTestId("vrv-setpoint-board-room-unit-1-save").click();
+  await expect(page.getByTestId("vrv-setpoint-board-room-unit-1")).toHaveAttribute("data-value", "30");
+  await page.getByTestId("setpoint-toast-close").click();
+  await page.getByTestId("vrv-info-board-room-unit-1").click();
+  await expect(page.getByTestId("unit-title")).toHaveText("Board Room Unit 1");
+  await expect(page.getByTestId("unit-automation")).toHaveAttribute("data-set-point", "30");
+  await expect(page.getByTestId("unit-automation")).toContainText("Set temperature to 30 °C");
+  await page.getByTestId("unit-close").click();
+  await page.getByTestId("vrv-info-board-room-unit-2").click();
+  await expect(page.getByTestId("unit-automation")).toContainText("Set temperature to 20 °C");
+  await page.getByTestId("unit-close").click();
+  await page.getByTestId("vrv-setpoint-board-room-unit-1-edit").click();
+  await page.getByTestId("vrv-setpoint-board-room-unit-1-input").fill("20");
+  await page.getByTestId("vrv-setpoint-board-room-unit-1-save").click();
+  await page.getByTestId("setpoint-toast-close").click();
   await page.waitForLoadState("networkidle");
   expect(api).toEqual([]);
   // The tabs are a strip of their own over the top bar, in floor order.

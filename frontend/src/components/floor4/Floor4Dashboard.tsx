@@ -11,6 +11,7 @@ import { FloorPlan } from "@/components/dashboard/FloorPlan";
 import { HvacCard } from "@/components/dashboard/HvacCard";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { TimePicker } from "@/components/dashboard/TimePicker";
+import { SET_POINT_DEFAULT } from "@/components/dashboard/SetPointEditor";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { YogaCard } from "@/components/dashboard/YogaCard";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
@@ -132,6 +133,10 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   const [ahus, setAhus] = useState<{ equipment: Floor4Equipment; runs: Record<string, RunStatusItem>; vrv: Record<string, { power: number | null; devID: string; faultRule: "nonZero" | "zeroOne" }>; yoga: Record<string, YogaLocation> }>({ equipment: {}, runs: {}, vrv: {}, yoga: {} });
   const [openVrvUnit, setOpenVrvUnit] = useState<string | null>(null);
   const closeVrv = useCallback(() => setOpenVrvUnit(null), []);
+  // The set points edited on the VRV card, by the tile's test id (f4-<unit id>). They live on this screen only (nothing is sent); the page keeps them so
+  // that a unit's pop-up shows the same value as its tile.
+  const [setPoints, setSetPoints] = useState<Record<string, number>>({});
+  const keepSetPoint = useCallback((key: string, value: number) => setSetPoints((all) => ({ ...all, [key]: value })), []);
   const [ahuRead, setAhuRead] = useState(0);
   const [openAhuUnit, setOpenAhuUnit] = useState<string | null>(null);
   const closeAhu = useCallback(() => setOpenAhuUnit(null), []);
@@ -288,13 +293,13 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
           <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} />
           <HvacCard hvac={data.hvac} onMeterClick={openMeter} />
           <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} />
-          <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} />
+          <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} />
           {yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi="/api/floor4/yoga-off-history" className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>
       </div>
       {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onEquipment={() => setAhuRead((n) => n + 1)} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
-      {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} /> : null}
+      {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
       {ahuShown ? (
         <AhuDetail key={ahuShown.id} title={ahuShown.label} place="4th Floor" item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi="/api/floor4/ahu-trend" unitId={ahuShown.id} onClose={closeAhu} />
       ) : null}

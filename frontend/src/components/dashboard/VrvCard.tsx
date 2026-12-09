@@ -2,7 +2,7 @@ import type { VrvUnit } from "@/services/dashboard/types";
 import { formatWithUnit } from "./format";
 import { unitSlug } from "@/services/dashboard/vrv";
 import { Panel } from "./Panel";
-import { SetPointEditor } from "./SetPointEditor";
+import { SET_POINT_DEFAULT, SetPointEditor } from "./SetPointEditor";
 
 /**
  * Room temperature of every VRV indoor unit, with a set point temperature
@@ -15,6 +15,8 @@ export function VrvCard({
   testId = "vrv-card",
   className = "lg:flex-[494]",
   tileTestId,
+  setPoints,
+  onSetPoint,
 }: {
   units: VrvUnit[];
   onUnitClick?: (label: string, index: number) => void;
@@ -22,12 +24,19 @@ export function VrvCard({
   testId?: string;
   className?: string;
   tileTestId?: (index: number) => string;
+  /**
+   * The set points edited on this screen, kept by the page so that a unit's pop-up shows the same value. The key
+   * is the tile's test id when one is given, or else the unit's label.
+   */
+  setPoints?: Record<string, number>;
+  onSetPoint?: (key: string, value: number) => void;
 }) {
   return (
     <Panel title="VRV System Status" testId={testId} className={className}>
       <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-3">
         {units.map((unit, index) => {
           const open = onUnitClick ? () => onUnitClick(unit.label, index) : undefined;
+          const key = tileTestId ? tileTestId(index) : unit.label;
           return (
             <div
               key={tileTestId ? tileTestId(index) : unit.label}
@@ -74,7 +83,12 @@ export function VrvCard({
               </div>
               <div className="flex flex-1 items-center justify-between gap-2 rounded bg-white px-2 text-[14px] leading-none">
                 <span className="min-w-0 truncate text-[#646465]" title="Set Point Temperature">Set Point Temperature</span>
-                <SetPointEditor testId={`vrv-setpoint-${unitSlug(unit.label)}`} label={unit.label} />
+                <SetPointEditor
+                  testId={`vrv-setpoint-${unitSlug(unit.label)}`}
+                  label={unit.label}
+                  value={setPoints ? (setPoints[key] ?? SET_POINT_DEFAULT) : undefined}
+                  onChange={onSetPoint ? (value) => onSetPoint(key, value) : undefined}
+                />
               </div>
             </div>
           );

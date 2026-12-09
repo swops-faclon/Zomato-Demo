@@ -921,3 +921,7 @@ Main dashboard, 4th floor only. The 5th floor, the 3D page and every other eleme
   - **VRV card (2026-12-09, by the user's request "exactly like 5th floor")**: the 4th floor's VRV System Status card is the 5th floor's own card (`VrvCard`): room temperature, the info icon, and the Set Point Temperature that is edited on screen (a demonstration, sent to no device). Every unit opens the 5th floor's VRV pop-up (`UnitDetail`): on / off, Room Temperature, Normal / Malfunction, and the sample Automation widget (tied to no unit; nothing is sent). Room temperature and error are the unit's rows of the EDIT table; on / off, and the error rule, are its pop-up settings. A unit without pop-up settings shows on / off as Unknown and reads the error as 0 Normal, any other number Malfunction. No new IOsense request.
   - With settings on a Yoga location, the card is the 5th floor's: ON and OFF counts (ON above 60 mA; a reading older than 5 minutes counts as none), the list of purifiers, and the OFF history pop-up.
   - An AHU, CSU or Yoga location without settings is as before (the plain trend pop-up; a Yoga location's mapped Total).
+
+## VRV set point shown in the unit's pop-up (2026-12-09)
+
+Both floors. The Set Point Temperature edited on a tile of the VRV System Status card is the value in the unit's pop-up: the Automation widget's Action reads "Set temperature to <set point> °C" (20 °C until it is edited). The page keeps the value on screen only; it is saved nowhere and is lost on reload. No IOsense request, and nothing is sent to a device.

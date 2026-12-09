@@ -32,13 +32,29 @@ export function Floor4AhuCard({ layout, values, onOpen }: { layout: Floor4Layout
  * VRV System Status of the 4th floor: the 5th floor's own card (room temperature, the set point that is edited
  * on screen, and the pop-up of each unit), with the units of this floor's layout.
  */
-export function Floor4VrvCard({ layout, units, onOpen }: { layout: Floor4Layout; /** The units in the 5th floor's shape, in the layout's order. */ units: VrvUnit[]; onOpen: (id: string) => void }) {
+export function Floor4VrvCard({
+  layout,
+  units,
+  onOpen,
+  setPoints,
+  onSetPoint,
+}: {
+  layout: Floor4Layout;
+  /** The units in the 5th floor's shape, in the layout's order. */
+  units: VrvUnit[];
+  onOpen: (id: string) => void;
+  /** The set points edited on screen, by the tile's test id, kept by the page for the unit's pop-up. */
+  setPoints: Record<string, number>;
+  onSetPoint: (key: string, value: number) => void;
+}) {
   return (
     <VrvCard
       units={units}
       testId="f4-vrv-card"
       className="lg:flex-[434]"
       tileTestId={(index) => `f4-${layout.vrv[index]?.id ?? index}`}
+      setPoints={setPoints}
+      onSetPoint={onSetPoint}
       onUnitClick={(_, index) => {
         const unit = layout.vrv[index];
         if (unit) onOpen(unit.id);

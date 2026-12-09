@@ -44,8 +44,24 @@ function SavedToast({ onClose }: { onClose: () => void }) {
  * demonstration: it is mapped to no device and no sensor, reads nothing and
  * sends nothing. The edited value lives on this screen only.
  */
-export function SetPointEditor({ testId, label }: { testId: string; label: string }) {
-  const [value, setValue] = useState(SET_POINT_DEFAULT);
+export function SetPointEditor({
+  testId,
+  label,
+  value: held,
+  onChange,
+}: {
+  testId: string;
+  label: string;
+  /** When the page keeps the value (so the unit's pop-up can show it), it gives the value and takes each save. */
+  value?: number;
+  onChange?: (value: number) => void;
+}) {
+  const [own, setOwn] = useState(SET_POINT_DEFAULT);
+  const value = held ?? own;
+  const setValue = (next: number) => {
+    setOwn(next);
+    onChange?.(next);
+  };
   const [draft, setDraft] = useState<string | null>(null);
 
   // The "updated" message, shown for a few seconds after a value is saved.

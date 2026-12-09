@@ -7,15 +7,15 @@ import { useState } from "react";
  * sensor, calls nothing, and its switch only changes its own picture on this
  * screen. Nothing is sent to IOsense or to any equipment.
  */
-export function AutomationWidget() {
+export function AutomationWidget({ setPoint = 22 }: { /** The unit's set point as edited on the page's VRV card; the Action shows it. */ setPoint?: number }) {
   const [enabled, setEnabled] = useState(true);
   const rows = [
     ["Trigger", "Every day, 09:00"],
-    ["Action", "Set temperature to 22 °C"],
+    ["Action", `Set temperature to ${setPoint} °C`],
     ["Ends", "Every day, 18:00"],
   ];
   return (
-    <section data-testid="unit-automation" data-demo="true" className="rounded-md border border-[#E0E0E0] bg-white p-4">
+    <section data-testid="unit-automation" data-demo="true" data-set-point={setPoint} className="rounded-md border border-[#E0E0E0] bg-white p-4">
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <h3 className="text-[16px] font-semibold leading-none text-[#2B2B2B]">Automation</h3>
