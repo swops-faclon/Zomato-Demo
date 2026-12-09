@@ -98,7 +98,9 @@ test("5th floor, signed in: EDIT LAYOUT adds, renames, reorders and removes elem
   expect(after.vrv[0]).toMatchObject({ devID: before.vrv[0].devID, origin: "Server Room Unit 1", title: "Server Room Main Unit" });
   expect(after.vrv[0].roomTemperature).not.toBeNull();
   expect(after.vrv[7]).toMatchObject({ devID: "", roomTemperature: null, power: null, errorCode: null });
-  expect(after.vrv.slice(1, 7)).toEqual(before.vrv.slice(1));
+  // The same units in the same order. Their live readings are left out: a room temperature can change between the two reads.
+  const fixed = (units: object[]) => units.map((u) => ({ ...u, roomTemperature: 0, power: 0, errorCode: 0 }));
+  expect(fixed(after.vrv.slice(1, 7))).toEqual(fixed(before.vrv.slice(1)));
   // The energy rows in their new order, each with its own meter.
   expect(after.energy.rows.map((r) => [r.label, r.devID])).toEqual([before.energy.rows[1], before.energy.rows[0], ...before.energy.rows.slice(2)].map((r) => [r.label, r.devID]));
   expect(after.hvac.meters.map((m) => m.label)).toEqual(["BTU 2", "BTU 3"]);

@@ -12,6 +12,7 @@ import * as mapping from "../../../floor4/mapping/route";
 import * as options from "../../../floor4/options/route";
 import * as places from "../../../floor4/places/route";
 import * as plan from "../../../floor4/plan/route";
+import * as template from "../../../floor4/template/route";
 import * as trend from "../../../floor4/trend/route";
 import * as values from "../../../floor4/values/route";
 import * as yogaOffHistory from "../../../floor4/yoga-off-history/route";
@@ -35,6 +36,7 @@ const ROUTES: Record<string, Partial<Record<"GET" | "PUT" | "POST" | "DELETE", H
   options,
   places,
   plan,
+  template,
   trend,
   values,
   "yoga-off-history": yogaOffHistory,

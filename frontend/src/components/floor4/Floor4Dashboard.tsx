@@ -228,9 +228,30 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const { energy, hvac } = layout;
   // An added floor shows its picture as the layout, and a card only for what the floor has: the headline cards
   // when one is mapped, the energy card when it has a row or a mapped figure, the other cards when they have equipment.
-  const showKpis = !floor || layout.kpis.some((k) => mapping[k.id]);
-  const showEnergy = !floor || energy.rows.length > 0 || !!mapping[energy.ebToday.id] || !!mapping[energy.dgToday.id];
-  const showSide = showEnergy || hvac.meters.length > 0 || layout.ahuCsu.length > 0 || layout.vrv.length > 0 || layout.yoga.length > 0;
+  // Every floor is a whole dashboard: the headline cards, the floor plan and the cards of the right side.
+  const showKpis = true;
+  const showEnergy = true;
+  const showSide = true;
+  // An added floor that is still empty can start from the standard dashboard layout in one press.
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  const startStandard = async () => {
+    if (!window.confirm(`Start ${info.name} with the standard dashboard layout?\n\nIt adds the six zones, the cards' lists and the standard plan drawing, which takes the place of the picture you uploaded. No device or sensor is mapped: you map them with EDIT.`)) return;
+    setStarting(true);
+    setStartError("");
+    try {
+      const res = await fetch(`${api}/template`, { method: "POST", cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) throw new Error(json?.error || "The standard layout could not be saved.");
+      setImage(json.data.image as string);
+      setLayout(json.data.layout as Floor4Layout);
+      announceFloorChange(level);
+    } catch (e) {
+      setStartError((e as Error)?.message || "The standard layout could not be saved.");
+    } finally {
+      setStarting(false);
+    }
+  };
   const openBox = (box: "total" | "eb" | "dg") => {
     // The Total is Today's EB plus Today's DG: its pop-up draws the two.
     if (box === "total") return setTrendOpen({ title: `${energy.title} · ${energy.total.label}`, parts: [[energy.ebToday.id, "EB", "kWh"], [energy.dgToday.id, "DG", "kWh"]] });
@@ -338,14 +359,16 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
               </button>
             }
           />
-          {floor && !showKpis && !showSide ? (
-            <p data-testid="floor-no-equipment" className="shrink-0 rounded bg-white px-4 py-2.5 text-[13px] leading-relaxed text-[#40566D]">
-              {image ? "The picture you uploaded is the layout of this floor." : "This floor has no picture of its layout yet."} Add its zones and the equipment that is installed here with <b>EDIT FLOOR LAYOUT</b>. A card is shown for what the floor has, and the headline cards when a value is mapped to them with <b>EDIT</b>.
-            </p>
-          ) : null}
         </div>
         {!showSide ? null : <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
           {showEnergy ? <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} /> : null}
+          {floor && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0 ? (
+            <div data-testid="floor-no-equipment" className="rounded bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#40566D]">
+              <p>This floor has no zone and no equipment yet. Start with the standard dashboard layout (six zones, the energy, HVAC, AHU / CSU, VRV and Yoga cards and the plan drawing), or add your own with <b>EDIT FLOOR LAYOUT</b> and <b>EDIT LAYOUT</b>. Then map the devices and sensors with <b>EDIT</b>.</p>
+              {live ? <button type="button" data-testid="f4-template" disabled={starting} onClick={startStandard} className="mt-2 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">{starting ? "Starting…" : "Use the standard dashboard layout"}</button> : null}
+              {startError ? <p role="alert" data-testid="f4-template-error" className="mt-2 text-[#B42318]">{startError}</p> : null}
+            </div>
+          ) : null}
           {/* A card is shown for the equipment the floor has. (The 4th floor has at least one of each.) */}
           {hvac.meters.length ? <HvacCard hvac={data.hvac} onMeterClick={openMeter} /> : null}
           {layout.ahuCsu.length ? <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} /> : null}

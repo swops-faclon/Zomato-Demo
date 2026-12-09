@@ -280,6 +280,23 @@ export function saveFloor4Layout(session: { organisation?: string }, sent: unkno
   return applyFloor4Custom(custom, zonesOf(session.organisation));
 }
 
+/**
+ * An added floor that is still empty starts as a complete dashboard: the standard layout (the one
+ * the 4th floor was first drawn with): its zones with their boundaries, the lists of its cards and
+ * its plan drawing. Names and layout only: no device, sensor or mapping is copied, so every element
+ * starts unmapped. Refused once the floor has a zone or equipment of its own.
+ */
+export function startFloorFromStandard(session: { organisation?: string }): { layout: Floor4Layout; image: string } {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the layout cannot be saved. Sign in again with a new SSO token.");
+  if (!added(session.organisation)) throw new LayoutError("Only a floor that was added can start from the standard layout.");
+  const now = readFloor4Layout(session.organisation);
+  if (now.zones.length || floor4EquipmentList(now).length) throw new LayoutError("This floor already has zones or equipment. The standard layout is only for a floor that is still empty.");
+  const drawing = readFileSync(/* turbopackIgnore: true */ path.join(process.cwd(), "public", "dashboard", "floorplan-4.svg"));
+  const image = saveFloor4Image(session, drawing);
+  writeOrg(session.organisation, (old) => ({ ...old, custom: floor4Custom(), zones: FLOOR4_LAYOUT.zones.map((z) => ({ id: z.id, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area })), places: {}, extras: [] }));
+  return { layout: readFloor4Layout(session.organisation), image };
+}
+
 /* The picture of the floor plan. */
 
 export const FLOOR4_IMAGE_MAX = 5 * 1024 * 1024;

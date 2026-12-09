@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import type { Floor4Layout } from "../services/dashboard/floor4";
+import { FLOOR4_LAYOUT as fourFirst, type Floor4Layout } from "../services/dashboard/floor4";
 import type { FloorRecord } from "../services/dashboard/floors";
 
 // Floors added with the + button: each has the 4th floor's whole dashboard, editors and 3D view, with a
@@ -147,13 +147,9 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   expect(served.headers()["content-type"]).toBe("image/png");
   expect(Buffer.compare(await served.body(), png)).toBe(0);
   await expect(page.getByTestId("floor4-note")).toContainText("6th Floor");
-  // The uploaded picture is the layout of the floor: it fills the page, and no card of a fixed dashboard is drawn
-  // round it while the floor has nothing to show in one.
-  await expect(root).toHaveAttribute("data-cards", "false");
+  // The common parts of every floor: time picker, headline cards, floor plan, energy card, the three editors.
+  for (const id of ["kpi-consumption", "kpi-demand", "kpi-temperature", "energy-card", "f4-side", "f4-template"]) await expect(page.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId("floor-plan-title")).toHaveText("Floor Layout · 6th Floor");
-  for (const id of ["kpi-consumption", "kpi-demand", "kpi-temperature", "energy-card", "f4-side"]) await expect(page.getByTestId(id)).toHaveCount(0);
-  const planBox = (await page.getByTestId("floor-plan").boundingBox())!;
-  expect(planBox.width).toBeGreaterThan(1500);
   // The picture is not read by itself on a server with no key for it, and nothing is guessed.
   await expect(page.getByTestId("f4-plan-panel")).toHaveCount(0);
   expect(await json(`${api}/detect`)).toEqual({ configured: false, detected: null });
@@ -342,6 +338,27 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   // The first floor's element ids are not elements of the second: nothing is kept there.
   expect((await page.request.put(`/api/floors/${seven.id}/mapping`, { data: { mapping: { [zoneTemperature]: source } } })).ok()).toBe(true);
   expect(await json(`/api/floors/${seven.id}/mapping`)).toEqual({});
+  // The standard dashboard layout: an empty added floor gets the zones, the lists and the plan drawing, and no mapping.
+  const eighth = ((await (await add("Level 8", 8)).json()).data as { floor: FloorRecord }).floor;
+  expect((await page.request.post("/api/floor4/template")).status()).toBe(400);
+  expect((await page.request.post(`${api}/template`)).status()).toBe(400);
+  const standard = await page.request.post(`/api/floors/${eighth.id}/template`);
+  expect(standard.ok()).toBe(true);
+  const eight = (await json<{ layout: Floor4Layout; image: string }>(`/api/floors/${eighth.id}/layout`));
+  expect(eight.layout.zones.map((z) => [z.id, z.title, z.area.length])).toEqual(fourFirst.zones.map((z) => [z.id, z.title, z.area.length]));
+  expect([eight.layout.energy.rows, eight.layout.hvac.meters, eight.layout.ahuCsu, eight.layout.vrv, eight.layout.yoga].map((l) => l.map((i) => i.label))).toEqual([fourFirst.energy.rows, fourFirst.hvac.meters, fourFirst.ahuCsu, fourFirst.vrv, fourFirst.yoga].map((l) => l.map((i) => i.label)));
+  expect((await page.request.get(`/api/floors/${eighth.id}/image`)).headers()["content-type"]).toBe("image/svg+xml");
+  expect(await json(`/api/floors/${eighth.id}/mapping`)).toEqual({});
+  expect((await page.request.post(`/api/floors/${eighth.id}/template`)).status()).toBe(400);
+  await page.goto(`/?floor=${eighth.id}`);
+  await expect(root).toHaveAttribute("data-floor", "8", { timeout: 30_000 });
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(fourFirst.zones.length);
+  for (const id of ["energy-card", "hvac-card", "f4-ahu-card", "f4-vrv-card", "f4-yoga-card"]) await expect(page.getByTestId(id)).toBeVisible();
+  await expect(page.getByTestId("f4-template")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-standard.png` });
+  expect((await page.request.delete(`/api/floors/${eighth.id}`)).ok()).toBe(true);
+  await page.goto(`/?floor=${six.id}`);
+  await expect(root).toHaveAttribute("data-floor", "6", { timeout: 30_000 });
   // A name or a level that is in use is refused.
   expect((await add("6th floor", 8)).status()).toBe(400);
   expect((await add("Another", 7)).status()).toBe(400);
