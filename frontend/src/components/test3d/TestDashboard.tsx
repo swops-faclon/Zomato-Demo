@@ -12,6 +12,7 @@ import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "@/components
 import { TimePicker, type TimeSelection } from "@/components/dashboard/TimePicker";
 import { markAppReady, resetAppReady } from "@/components/loading/ready";
 import { requestRefresh } from "@/components/dashboard/refresh";
+import { onFloorChange } from "@/components/floorSync";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/components/dashboard/YogaOffHistory";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
@@ -286,6 +287,8 @@ export function TestDashboard({
   // The two reads of this page, kept here so the refresh button and a returning connection can run them.
   const loadDashboard = useRef<(() => Promise<boolean>) | null>(null);
   const loadUps = useRef<(() => Promise<boolean>) | null>(null);
+  /** The read of the 4th floor's saved configuration and values, while that floor is open. */
+  const loadFloor4 = useRef<(() => Promise<boolean>) | null>(null);
   /** How many reads are on their way: the refresh icon turns while this is above 0. */
   const [reading, setReading] = useState(0);
   const [refreshed, setRefreshed] = useState(false);
@@ -374,7 +377,7 @@ export function TestDashboard({
   const refreshAll = useCallback(async () => {
     // The pop-up or UPS dashboard that is open reads its own data again too.
     requestRefresh();
-    const results = await Promise.all([loadDashboard.current?.() ?? false, loadUps.current?.() ?? false, loadMeters.current?.() ?? false]);
+    const results = await Promise.all([loadDashboard.current?.() ?? false, loadUps.current?.() ?? false, loadMeters.current?.() ?? false, loadFloor4.current?.() ?? false]);
     return results[0];
   }, []);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -451,6 +454,7 @@ export function TestDashboard({
   // The 4th floor as its page of the main dashboard has it: the layout (its lists, zones, boundaries and
   // picture) and the values of the elements mapped there. Read when the floor is opened, then every minute,
   // so a change made on the main dashboard is on this page with no other step.
+  const [f4Error, setF4Error] = useState("");
   const [f4, setF4] = useState<{ layout: Floor4Layout; image: string | null; mapping: Floor4Mapping; values: Floor4Values; equipment: Floor4Live }>({ layout: FLOOR4_LAYOUT, image: null, mapping: {}, values: {}, equipment: NO_FLOOR4_LIVE });
   useEffect(() => {
     if (!live || !four) return;
@@ -462,9 +466,15 @@ export function TestDashboard({
       if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the 4th floor");
       return json.data as T;
     };
-    const load = async () => {
-      if (busy) return;
+    // A change saved while a read is on its way is read straight after it, so the newest configuration is never missed.
+    let again = false;
+    const load = async (): Promise<boolean> => {
+      if (busy) {
+        again = true;
+        return false;
+      }
       busy = true;
+      again = false;
       setReading((n) => n + 1);
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
       try {
@@ -481,18 +491,32 @@ export function TestDashboard({
         // With nothing mapped, IOsense is asked for nothing.
         const values = Object.keys(mapping).length ? await read<Floor4Values>(`/api/floor4/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime), rows: "period" })}`) : {};
         setF4({ layout: plan.layout, image: plan.image, mapping, values, equipment });
+        setF4Error("");
+        return true;
       } catch (e) {
-        if (!controller.signal.aborted) console.error("[test3d] 4th floor:", (e as Error)?.message);
+        // The floor stays as it was last read in full: never a part of the new configuration with a part of the old.
+        if (!controller.signal.aborted) {
+          console.error("[test3d] 4th floor:", (e as Error)?.message);
+          setF4Error((e as Error)?.message || "Could not read the 4th floor");
+        }
+        return false;
       } finally {
         busy = false;
         setReading((n) => n - 1);
+        if (again && !controller.signal.aborted) void load();
       }
     };
+    loadFloor4.current = load;
     void load();
     const timer = setInterval(load, REFRESH_MS);
+    // A change saved on the main dashboard (in this tab or another) is read at once, not at the next timed read.
+    const stop = onFloorChange(LAYOUT_FLOOR, () => void load());
     return () => {
       controller.abort();
       clearInterval(timer);
+      stop();
+      loadFloor4.current = null;
+      setF4Error("");
     };
   }, [live, four, preset, startTime, endTime]);
   const f4Mapped = Object.keys(f4.mapping).length + Object.keys(f4.equipment.equipment).length;
@@ -746,6 +770,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⟲ Reset view</button>
       </header>
       {error ? <p role="status" className="t3-error" data-testid="t3-error">Live refresh failed: {error}. Showing the last values received.</p> : null}
+      {!error && four && f4Error ? <p role="status" className="t3-error" data-testid="t3-f4-error">Floor 4 could not be read again: {f4Error}. Showing the last configuration and values received.</p> : null}
       {restricted ? <p role="alert" className="t3-restricted" data-testid="t3-restricted">{RESTRICTED_MESSAGE}</p> : null}
 
       {walking ? null : onFloorLive ? (

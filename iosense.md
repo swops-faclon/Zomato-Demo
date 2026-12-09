@@ -957,3 +957,13 @@ Decoration and wording only; no reading and no API. In the building overview Flo
 ## 3D page, building overview: Floor 4 looks and behaves as Floor 5 (2026-12-09)
 
 Decoration only; no reading and no API. In the overview the 4th floor has the same glass, edges and tag colour as the 5th, the same warm light inside in the evening and at night (lit floor, far walls, ceiling lights), and its glass takes the warm colour together with the 5th floor's, driven by the one time-of-day value. Its people are of the same kind as the 5th floor's, in an arrangement of their own. The opened floors, the other floors, the facade and the surroundings are not changed.
+
+## 3D page follows the main dashboard's saved edits at once (2026-12-09)
+
+- One shared configuration per floor: the main dashboard and the 3D page (`/test`) both read Floor 4 from `/api/floor4/layout`, `/api/floor4/mapping`, `/api/floor4/equipment` and `/api/floor4/values`. No second copy and no new IOsense function.
+- Signal: `frontend/src/components/floorSync.ts`, `announceFloorChange(floor)` and `onFloorChange(floor, listener)`, sent on the browser channel `bms-floor-config` (other tabs) and as a window event (same tab). The message is only the floor number.
+- Sent by `Floor4Dashboard.tsx` after each successful save: mapping, layout or plan, plan picture, pop-up settings.
+- Received by `TestDashboard.tsx`: reads Floor 4 again at once; the refresh button also reads it. A signal for another floor is ignored.
+- If a read fails, the 3D page keeps the last full configuration and shows the line `t3-f4-error`.
+- Checked on the live page without saving: read again 455 ms after the signal; floor 5 signal caused 0 Floor 4 reads; no console errors.
+- Not built yet: Edit buttons on the 5th floor (its configuration is fixed in `src/services/dashboard/config.ts`).

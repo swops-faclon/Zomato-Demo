@@ -13,6 +13,7 @@ import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { TimePicker } from "@/components/dashboard/TimePicker";
 import { SET_POINT_DEFAULT } from "@/components/dashboard/SetPointEditor";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
+import { announceFloorChange } from "@/components/floorSync";
 import { YogaCard } from "@/components/dashboard/YogaCard";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
@@ -100,7 +101,13 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     };
   }, [live, mapped, mapping, preset, startTime, endTime]);
 
+  // Every saved change is announced, so the 3D page of this browser reads the floor again at once.
+  const onImage = useCallback((next: string | null) => {
+    setImage(next);
+    announceFloorChange(4);
+  }, []);
   const onSaved = useCallback((next: Floor4Mapping) => {
+    announceFloorChange(4);
     setMapping(next);
     // Values of elements that are no longer mapped go at once.
     setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => next[id])));
@@ -108,6 +115,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   }, []);
 
   const onLayoutSaved = useCallback((nextLayout: Floor4Layout, nextMapping: Floor4Mapping) => {
+    announceFloorChange(4);
     setLayout(nextLayout);
     setMapping(nextMapping);
     setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
@@ -286,7 +294,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
           {yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi="/api/floor4/yoga-off-history" className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>
       </div>
-      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onEquipment={() => setAhuRead((n) => n + 1)} onClose={() => setEditing(false)} /> : null}
+      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(4); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
       {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
       {ahuShown ? (
@@ -307,7 +315,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
         />
       ) : null}
       {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} onClose={closeTrend} /> : null}
-      {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={setImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
+      {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
   );
