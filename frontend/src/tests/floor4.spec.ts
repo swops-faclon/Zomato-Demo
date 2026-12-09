@@ -111,7 +111,7 @@ test("3D page, signed in: Floor 4 opens its layout with no values; Floor 5 stays
   await page.goto("/test");
   const root = page.getByTestId("t3-page");
   await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
-  await expect(page.getByTestId("t3-floor-4")).toContainText("BMS layout · no data");
+  await expect(page.getByTestId("t3-floor-4")).toContainText("Live BMS");
   await page.getByTestId("t3-floor-4").click();
   await expect(root).toHaveAttribute("data-floor", "4");
   await expect(root).toHaveAttribute("data-moving", "false", { timeout: 20_000 });

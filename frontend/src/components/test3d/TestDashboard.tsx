@@ -147,7 +147,7 @@ type Popup4 = { type: "vrv4"; id: string } | { type: "ahu4"; id: string } | { ty
 type Popup = Popup4 | { type: "zone"; id: CalloutId } | { type: "zone4"; id: string } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
 /** What a floor is, for the floor list. */
-const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "BMS layout · no data", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
+const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "Live BMS", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
 
 /**
  * The 3D test page: the floor in 3D with the main dashboard's live readings around it.

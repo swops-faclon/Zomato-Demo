@@ -99,6 +99,18 @@ export const WALKS: Vec2[][] = [
   [toWorld(935, 520), toWorld(935, 640)],
 ];
 
+/**
+ * The same for the 4th floor: the corridors its own plan picture marks between the rows of
+ * workstations and along the meeting rooms. Decoration only.
+ */
+export const WALKS_4: Vec2[][] = [
+  [toWorld(392, 391.5), toWorld(912, 391.5)],
+  [toWorld(928, 495.5), toWorld(537, 495.5)],
+  [toWorld(310, 639.5), toWorld(918, 639.5)],
+  [toWorld(912, 741), toWorld(445, 741)],
+  [toWorld(934, 694), toWorld(1072, 694)],
+];
+
 export type Kind = "zone" | "room" | "wld" | "vrv" | "ups" | "meter" | "ahu" | "yoga";
 export type SystemId = "overview" | "zones" | "energy" | "vrv" | "hvac" | "ups" | "yoga" | "wld";
 /** Status colours of the page: green normal, red alarm, grey off, orange warning, slate "no status reading". */

@@ -10,7 +10,7 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { DayNight } from "./DayNight";
 import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
-import { ConstructionFloor, FloorShell, FLOORS, floorY, isMonitored, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { FLOOR4_PLAN_IMAGE } from "@/components/floor4/plan";
 import { RoofSign } from "./RoofSign";
 import { RoofVents } from "./RoofVents";
@@ -19,7 +19,7 @@ import { inLobby, type Journey } from "./journey/useJourney";
 import { Walker } from "./journey/Walker";
 import { ReceptionFloor } from "./Reception";
 import { Figure } from "./figures";
-import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, zoneOf, type Item, type SystemId, type Vec2 } from "./model";
+import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, WALKS_4, zoneOf, type Item, type SystemId, type Vec2 } from "./model";
 import { noRaycast, Tag, TagLayer } from "./tags";
 
 /** Camera for one open floor (added to the floor's height), and for the whole building. */
@@ -608,7 +608,7 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
       })}
       {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}
-      {(five ? WALKS : []).flatMap((path, i) =>
+      {(five ? WALKS : planImage ? [] : WALKS_4).flatMap((path, i) =>
         [0, 1].map((k) => (
           <Figure key={`${i}-${k}`} path={path} speed={0.36 + ((i + k) % 3) * 0.08} offset={i * 2.3 + k * 5.1} side={k ? 0.09 : -0.09} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} scale={PERSON_SCALE} />
         )),
@@ -647,6 +647,8 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {floor === null ? <RoofVents /> : null}
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
+          {/* The 4th floor has the same people at its windows as the 5th. */}
+          {floor === null ? <OfficePeople floor={LAYOUT_FLOOR} /> : null}
           {floor !== null && isMonitored(floor) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
           {floor !== null && !isMonitored(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}

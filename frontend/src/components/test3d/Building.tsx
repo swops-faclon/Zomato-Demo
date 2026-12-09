@@ -108,7 +108,7 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
       </lineSegments>
       {overview && !inert ? (
         <group position={[-W / 2 - 2.6, SHELL_HEIGHT / 2, D / 2]}>
-          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === LAYOUT_FLOOR ? "BMS layout · no data mapped" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
+          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live || n === LAYOUT_FLOOR ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
         </group>
       ) : null}
     </group>

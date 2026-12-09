@@ -7,7 +7,7 @@ import { Figure, type FigureProps } from "./figures";
 import type { Vec2 } from "./model";
 
 /**
- * People of the 5th floor as they are seen from outside, in the view of the whole building:
+ * People of a monitored floor (the 5th, and the 4th) as they are seen from outside, in the view of the whole building:
  * office staff walking, standing, talking and working on a tablet. Decoration only: they read
  * no sensor, take no click and change nothing. They stand in the front half of the floor, where
  * the slab of the floor above does not hide them from the overview camera.
@@ -53,7 +53,7 @@ const PEOPLE: Person[] = [
   { activity: "stand", at: [13.6, 2.9], face: -0.9 },
 ];
 
-export function OfficePeople() {
+export function OfficePeople({ floor = LIVE_FLOOR }: { /** The floor the people are seen on; the 5th when not given. */ floor?: number }) {
   const ref = useRef<THREE.Group>(null);
   // Drawn after the glass of the facade, so the glass does not wash them out. Slabs and other
   // solid parts still hide them: the building itself is not changed.
@@ -66,7 +66,7 @@ export function OfficePeople() {
     });
   }, []);
   return (
-    <group ref={ref} position-y={floorY(LIVE_FLOOR)}>
+    <group ref={ref} position-y={floorY(floor)}>
       {PEOPLE.map((p, i) => (
         <Figure
           key={i}
