@@ -597,7 +597,10 @@ export function TestDashboard({
       return;
     }
     const id = target.key.slice(target.key.indexOf(":") + 1);
-    if (target.kind === "zone" || target.kind === "room" || target.kind === "wld") setPopup({ type: "zone", id: id as CalloutId });
+    if (target.kind === "zone" || target.kind === "room" || target.kind === "wld") {
+      // A zone that was added to the plan and is not mapped yet has nothing to open.
+      if (target.mapped !== false) setPopup({ type: "zone", id: id as CalloutId });
+    }
     else if (target.kind === "vrv") setPopup({ type: "vrv", label: id });
     else if (target.kind === "ahu") setPopup({ type: "ahu", index: Number(id) });
     else if (target.kind === "meter") {
@@ -703,9 +706,9 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
   );
 
   return (
-    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt}>
+    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={f4.image ?? undefined} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(four ? f4.image : view.plan?.image) ?? undefined} />
       </div>
 
       <header className="t3-bar">
@@ -944,7 +947,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
 
       {/* The same pop-ups as the main dashboard. */}
       <div className="t3-dark" style={{ position: "relative", zIndex: 100 }}>
-        {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} live={live} onClose={closePopup} /> : null}
+        {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} config={view.zoneDetails?.[popup.id]} live={live} onClose={closePopup} /> : null}
         {zone4 ? <ZoneDetail key={`f4-${zone4.id}`} zone={zone4.id} config={floor4ZoneConfig(zone4, f4.mapping, f4.values)} source="/api/floor4/zone-trend" live={live} onClose={closePopup} /> : null}
         {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
         {/* The 4th floor: the same pop-ups as its page of the main dashboard, reading through the 4th floor's own API. */}
@@ -971,7 +974,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         ) : null}
         {popup?.type === "trend4" ? <Floor4TrendDetail key={popup.parts.map((p) => p[0]).join(",")} title={popup.title} lines={trend4} live={live} onClose={closePopup} /> : null}
         {popup?.type === "ahu" && ahuItem ? (
-          <AhuDetail key={ahuItem.label} title={AHU_POPUP[ahuItem.label]?.title ?? ahuItem.label} place={AHU_POPUP[ahuItem.label]?.place ?? ""} item={ahuItem} run={data.runStatus[popup.index]} live={live} onClose={closePopup} />
+          <AhuDetail key={ahuItem.label} title={AHU_POPUP[ahuItem.label]?.title ?? ahuItem.label} place={AHU_POPUP[ahuItem.origin ?? ahuItem.label]?.place ?? ""} item={ahuItem} run={data.runStatus[popup.index]} live={live} onClose={closePopup} />
         ) : null}
         {popup?.type === "meter" && meterRow && energyPrefs[popup.devID] ? (
           <EnergyDetail key={popup.devID} label={meterRow.label} devID={popup.devID} live={live} prefs={energyPrefs[popup.devID]} onPrefs={(next) => setEnergyPrefs((all) => ({ ...all, [popup.devID]: next }))} global={selection} onClose={closePopup} />

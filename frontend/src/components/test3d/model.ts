@@ -10,6 +10,7 @@ import { floor4VrvUnits, NO_FLOOR4_LIVE, type Floor4Live } from "@/services/dash
 import { alarmState, type UpsDetail } from "@/services/dashboard/ups";
 import { faultStatus, powerStatus } from "@/services/dashboard/vrv";
 import { leakStatus } from "@/services/dashboard/zone";
+import { BUILT_IN_ZONES, FLOOR5_ZONE_BOX, sameArea, type Floor5Zone } from "@/services/dashboard/floor5Plan";
 import type { CalloutId, DashboardData, VrvUnit } from "@/services/dashboard/types";
 
 /** Plan pixels per world unit, and the plan's centre. */
@@ -166,7 +167,8 @@ const onOff = (status: "on" | "off" | null | undefined): Pick<Item, "tone" | "st
   status === "on" ? { tone: "good", state: "ON" } : status === "off" ? { tone: "off", state: "OFF" } : { tone: "none", state: "N/A" };
 
 /** The room a VRV unit is in, from its own name. */
-const vrvRoom = (unit: VrvUnit) => ROOMS.find((r) => unit.label.startsWith(r.label)) ?? null;
+// A unit that EDIT LAYOUT renamed keeps its place: it is found by its built-in name.
+const vrvRoom = (unit: VrvUnit) => ROOMS.find((r) => (unit.origin ?? unit.label).startsWith(r.label)) ?? null;
 
 export function vrvTone(unit: VrvUnit): Pick<Item, "tone" | "state"> {
   if (faultStatus(unit.errorCode, unit.faultRule) === "malfunction") return { tone: "bad", state: "Malfunction" };
@@ -186,40 +188,74 @@ const ST_NOTE = "Drawn in this AHU room on the assumption that ST-1 is the left 
 export function buildItems(data: DashboardData, live: boolean, ups: Record<string, UpsDetail>): Item[] {
   const items: Item[] = [];
   const unknown = { tone: "none" as const, state: "" };
+  // The organisation's own zones (EDIT FLOOR LAYOUT of the main dashboard); null while the plan is the built-in one.
+  const plan = data.plan?.zones ?? null;
+  const own = (id: string) => plan?.find((z) => z.id === id);
+  const gone = (id: string) => !!plan && !own(id);
+  const first = (id: string) => BUILT_IN_ZONES.find((f) => f.id === id);
+  // A zone's own boundary; one without a boundary is drawn as its box of the plan.
+  const cornersOf = (z: Floor5Zone): Vec2[] =>
+    (z.area.length >= 3 ? z.area : ([[z.x, z.y], [z.x + FLOOR5_ZONE_BOX.width, z.y], [z.x + FLOOR5_ZONE_BOX.width, z.y + FLOOR5_ZONE_BOX.height], [z.x, z.y + FLOOR5_ZONE_BOX.height]] as [number, number][])).map(([x, y]) => toWorld(x, y));
+  const climate = (id: string) => {
+    const c = (data.callouts as Record<string, DashboardData["callouts"][CalloutId] | undefined>)[id];
+    return { value: num(c?.temperature?.value, c?.temperature?.unit || "°C"), humidity: c?.humidity ? num(c.humidity.value, c.humidity.unit || "%") : undefined, hydrogen: c?.hydrogen ? num(c.hydrogen.value, c.hydrogen.unit, 2) : undefined };
+  };
   for (const z of ZONES) {
-    const c = data.callouts[z.id];
-    items.push({ key: `zone:${z.id}`, kind: "zone", system: "zones", name: z.label, tone: "none", state: "", value: num(c?.temperature?.value, "°C"), humidity: c?.humidity ? num(c.humidity.value, c.humidity.unit || "%") : undefined, at: z.centre, placed: true, shape: "zone", color: z.color });
+    if (gone(z.id)) continue;
+    const mine = own(z.id);
+    // A changed boundary is drawn as saved; an unchanged one is the drawn one. A changed name or colour is shown.
+    const points = mine && !sameArea(mine.area, first(z.id)?.area) ? cornersOf(mine) : undefined;
+    const { humidity } = climate(z.id);
+    const value = num(data.callouts[z.id]?.temperature?.value, "°C");
+    items.push({ key: `zone:${z.id}`, kind: "zone", system: "zones", name: mine && mine.title !== first(z.id)?.title ? mine.title : z.label, tone: "none", state: "", value, humidity, at: points ? centre(points) : z.centre, placed: true, shape: "zone", color: mine && mine.color !== first(z.id)?.color ? mine.color : z.color, ...(points ? { points } : {}) });
   }
-  for (const r of ROOMS) {
-    const c = data.callouts[r.id];
-    items.push({ key: `room:${r.id}`, kind: "room", system: "zones", name: r.label, tone: "none", state: "", value: num(c?.temperature?.value, c?.temperature?.unit || "°C"), humidity: c?.humidity ? num(c.humidity.value, c.humidity.unit || "%") : undefined, hydrogen: c?.hydrogen ? num(c.hydrogen.value, c.hydrogen.unit, 2) : undefined, at: r.at, size: r.size, placed: true, shape: "room" });
+  // A room stands where the picture draws it; one that was given a boundary stands inside that boundary.
+  const rooms = ROOMS.map((r) => {
+    const mine = own(r.id);
+    if (!mine || mine.area.length < 3) return { ...r, label: mine?.title ?? r.label };
+    const points = cornersOf(mine);
+    const [xs, zs] = [points.map((p) => p[0]), points.map((p) => p[1])];
+    return { ...r, label: mine.title, at: centre(points), size: [Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)] as Vec2 };
+  });
+  for (const r of rooms) {
+    if (gone(r.id)) continue;
+    items.push({ key: `room:${r.id}`, kind: "room", system: "zones", name: r.label, tone: "none", state: "", ...climate(r.id), at: r.at, size: r.size, placed: true, shape: "room" });
   }
   for (const d of DETECTORS) {
+    if (gone(d.id)) continue;
     const status = leakStatus(data.callouts[d.id]?.leakZones?.[0] ?? null);
     const tone: Tone = status === "healthy" ? "good" : status === "alarm" ? "bad" : status === "isolate" || status === "disable" ? "warn" : "none";
     const state = status ? status[0].toUpperCase() + status.slice(1) : "N/A";
-    const r = ROOMS.find((x) => x.id === d.room)!;
+    const r = rooms.find((x) => x.id === d.room)!;
     items.push({
-      key: `wld:${d.id}`, kind: "wld", system: "wld", name: d.label, tone, state, value: "",
+      key: `wld:${d.id}`, kind: "wld", system: "wld", name: own(d.id)?.title ?? d.label, tone, state, value: "",
       at: [r.at[0] - r.size[0] / 2 + 0.22, r.at[1] + r.size[1] / 2 - 0.2], placed: true, shape: "detector", scale: 0.6,
       note: "Drawn in a corner of its room; the detector's exact spot is not on the plan.",
     });
   }
+  // A zone that was added to the plan: its boundary (or its box), its two readings once it is mapped.
+  for (const z of data.plan?.zones ?? []) {
+    if (first(z.id)) continue;
+    const points = cornersOf(z);
+    const { value, humidity } = climate(z.id);
+    items.push({ key: `zone:${z.id}`, kind: "zone", system: "zones", name: z.title, tone: "none", state: "", value, humidity: humidity ?? "-- %", at: centre(points), placed: true, shape: "zone", color: z.color, points, mapped: z.mapped, ...(z.mapped ? {} : { note: "Not mapped to a device yet." }) });
+  }
 
   const inRoom: Record<string, number> = {};
   for (const unit of data.vrv) {
-    const r = vrvRoom(unit);
+    const drawn = vrvRoom(unit);
+    const r = drawn ? rooms.find((x) => x.id === drawn.id)! : null;
     const base = { key: `vrv:${unit.label}`, kind: "vrv" as const, system: "vrv" as const, name: unit.label, ...(live ? vrvTone(unit) : unknown), value: num(unit.roomTemperature, "°C"), shape: "cassette" as const, placed: true };
     if (r) {
       const n = (inRoom[r.id] = (inRoom[r.id] ?? 0) + 1);
       items.push({ ...base, at: [r.at[0] + (n === 1 ? -1 : 1) * r.size[0] * 0.24, r.at[1] - r.size[1] * 0.18], scale: 0.62 });
-    } else if (unit.label === "Meeting Room-13") items.push({ ...base, at: MEETING_ROOM_13, scale: 0.8 });
+    } else if ((unit.origin ?? unit.label) === "Meeting Room-13") items.push({ ...base, at: MEETING_ROOM_13, scale: 0.8 });
     else items.push({ ...base, at: [0, 0], placed: false });
   }
   data.ups.forEach((u, i) => {
     const id = UPS_ID(i);
     const alarms = upsAlarms(ups[id]);
-    const r = ROOMS[1];
+    const r = rooms[1];
     items.push({
       key: `ups:${id}`, kind: "ups", system: "ups", name: u.label,
       ...(alarms.length ? { tone: "bad" as const, state: "Alarm" } : live ? onOff(u.status) : unknown),
@@ -234,12 +270,12 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
       ...(tripped ? { tone: "bad" as const, state: "Trip" } : live ? onOff(run?.status) : unknown),
       value: run?.card ? num(run.card.supplyAirC, "°C") : run?.csu ? num(run.csu.btu.flow.value, run.csu.btu.flow.unit) : "",
     };
-    const ahuRoom = AHU_ROOMS.find((r) => unit.label.includes(r.key.replace("-", "")));
+    const ahuRoom = AHU_ROOMS.find((r) => (unit.origin ?? unit.label).includes(r.key.replace("-", "")));
     if (run?.csu || !ahuRoom) items.push({ ...base, at: CAFETERIA, shape: "csu", scale: 0.8, note: "Drawn in the cafeteria; the CSU's exact spot is not on the plan." });
     else items.push({ ...base, at: [ahuRoom.at[0], ahuRoom.at[1] - ahuRoom.size[1] * 0.25], shape: "ahu", note: ST_NOTE });
   });
   for (const location of data.yoga) {
-    const r = AHU_ROOMS.find((x) => location.label.includes(x.key.replace("-", "")));
+    const r = AHU_ROOMS.find((x) => (location.origin ?? location.label).includes(x.key.replace("-", "")));
     location.purifiers.forEach((p, i) => {
       const base = { key: `yoga:${location.label}:${i}`, kind: "yoga" as const, system: "yoga" as const, name: p.name, ...(live ? onOff(p.status) : unknown), value: num(p.value, p.unit, 0), shape: "purifier" as const };
       if (r) items.push({ ...base, at: [r.at[0] + ((i % 3) - 1) * 0.38, r.at[1] + r.size[1] * (i < 3 ? 0.12 : 0.32)], placed: true, scale: 0.8, note: ST_NOTE });
@@ -248,7 +284,7 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
   }
   // The energy meters: the plan does not show where they are, so they stand on the strip.
   for (const row of data.energy.rows) {
-    items.push({ key: `meter:${row.devID}`, kind: "meter", system: "energy", name: row.label, tone: "none", state: "", value: num(row.ebKwh, "kWh"), at: [0, 0], placed: false, shape: "meter" });
+    items.push({ key: `meter:${row.devID || row.label}`, kind: "meter", system: "energy", name: row.label, tone: "none", state: "", value: num(row.ebKwh, "kWh"), at: [0, 0], placed: false, shape: "meter" });
   }
   const unplaced = items.filter((i) => !i.placed);
   unplaced.forEach((u, i) => (u.at = dock(i, unplaced.length)));

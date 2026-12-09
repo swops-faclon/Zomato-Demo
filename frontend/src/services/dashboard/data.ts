@@ -9,7 +9,7 @@ import {
   type WidgetData,
 } from "@/services/iosense";
 import { SITE_TIMEZONE, SITE_UTC_OFFSET_MS, UPS_STATUS_SENSOR, YOGA_ON_ABOVE, YOGA_REALTIME_MS, ZONE_IDS } from "./config";
-import { BUILT_IN, type Floor5Config } from "./floor5Config";
+import { BUILT_IN, BUILT_IN_LISTS, zoneDetailOf, type Floor5Config, type Floor5Group } from "./floor5Config";
 import { controlMode, deltaT } from "./ahu";
 import { runState, upsState } from "./runStatus";
 import { csuMode, tripState } from "./csu";
@@ -43,8 +43,11 @@ const mean = (values: (number | null)[]): number | null => {
 function latestValuePairs(config: Floor5Config): DeviceSensorPair[] {
   const { CLIMATE_DEVICES, CLIMATE_SENSORS, LEAK_DEVICES, LEAK_SENSOR_OF, HYDROGEN, ENERGY_METERS, YOGA_LOCATIONS, VRV_UNITS, CSU, RUN_STATUS_UNITS, CSU_MONITOR, UPS_UNITS } = config;
   const pairs: DeviceSensorPair[] = [];
+  // A unit that was added in EDIT LAYOUT reads nothing until its device and sensors are mapped.
   const add = (devID: string, ...sensors: string[]) =>
-    sensors.forEach((sensor) => pairs.push({ devID, sensor }));
+    sensors.forEach((sensor) => {
+      if (devID && sensor) pairs.push({ devID, sensor });
+    });
 
   (Object.entries(CLIMATE_DEVICES) as [CalloutId, string][]).forEach(([id, devID]) => add(devID, CLIMATE_SENSORS[id]!.temperature, CLIMATE_SENSORS[id]!.humidity));
   (Object.entries(LEAK_DEVICES) as [CalloutId, string][]).forEach(([id, devID]) => add(devID, LEAK_SENSOR_OF[id]!));
@@ -238,6 +241,11 @@ export async function getDashboardData(
   config: Floor5Config = BUILT_IN,
 ): Promise<DashboardData> {
   const { CLIMATE_DEVICES, CLIMATE_SENSORS, LEAK_DEVICES, LEAK_SENSOR_OF, HYDROGEN, ENERGY_METERS, BTU_METERS, YOGA_LOCATIONS, VRV_UNITS, CSU, RUN_STATUS_UNITS, CSU_MONITOR, UPS_UNITS } = config;
+  // The name an element had before EDIT LAYOUT renamed it: the pages find its place on the plan by it.
+  const renamed = (group: Floor5Group, id: string, label: string): string | undefined => {
+    const first = BUILT_IN_LISTS[group].find((item) => item.id === id)?.label;
+    return first !== undefined && first !== label ? first : undefined;
+  };
   const now = Date.now();
   const asked = requested ?? presetPeriod(DEFAULT_PRESET, now);
   const problem = periodProblem(asked, now);
@@ -248,11 +256,11 @@ export async function getDashboardData(
   const earlier = comparisonPeriod(period);
   // Signed out (token null): no requests, so every box is empty.
   const today = presetPeriod("today", now);
-  const btuSensors = BTU_METERS.filter((m) => m.devID).map((m) => ({ devID: m.devID!, sensor: m.sensor }));
+  const btuSensors = BTU_METERS.filter((m) => m.devID && m.sensor).map((m) => ({ devID: m.devID!, sensor: m.sensor }));
   const tableSensors = ENERGY_METERS.flatMap((m) => [
     { devID: m.devID, sensor: m.eb },
     { devID: m.devID, sensor: m.dg },
-  ]);
+  ]).filter((pair) => pair.devID && pair.sensor);
   const yesterday = presetPeriod("yesterday", now);
   // The clusters of the signed-in user's own organisation (clusters.ts); a cluster it does not have gives no figure.
   // A cluster the organisation chose takes the place of the built-in one.
@@ -312,7 +320,8 @@ export async function getDashboardData(
   for (const [id, devID] of Object.entries(CLIMATE_DEVICES) as [CalloutId, string][]) {
     callouts[id] = { temperature: read(devID, CLIMATE_SENSORS[id]!.temperature), humidity: read(devID, CLIMATE_SENSORS[id]!.humidity) };
   }
-  callouts.batteryRoom.hydrogen = read(HYDROGEN.devID, HYDROGEN.sensor);
+  // The room can be taken off the plan in EDIT FLOOR LAYOUT.
+  if (callouts.batteryRoom) callouts.batteryRoom.hydrogen = read(HYDROGEN.devID, HYDROGEN.sensor);
   for (const [id, devID] of Object.entries(LEAK_DEVICES) as [CalloutId, string][]) {
     callouts[id] = { leakZones: [read(devID, LEAK_SENSOR_OF[id]!).value] };
   }
@@ -350,13 +359,14 @@ export async function getDashboardData(
     faultRule: u.faultRule,
     temperatureLabel: u.temperatureLabel,
     automation: u.automation === true,
+    ...(renamed("vrv", u.id, u.label) ? { origin: renamed("vrv", u.id, u.label) } : {}),
   }));
 
   // Yoga air purifiers
   // A location with mapped purifiers is counted from their latest readings; one without
   // shows its fixed placeholder counts (dummy data). Signed out, both stay empty.
   const yoga = YOGA_LOCATIONS.map((location) => {
-    const empty = { label: location.label, devID: location.devID, total: null, on: null, off: null, missing: 0, purifiers: [], lastReading: null, stale: false };
+    const empty = { label: location.label, ...(renamed("yoga", location.id, location.label) ? { origin: renamed("yoga", location.id, location.label) } : {}), devID: location.devID, total: null, on: null, off: null, missing: 0, purifiers: [], lastReading: null, stale: false };
     if (!token) return empty;
     if (location.purifiers) {
       const readings = location.purifiers.map((p) => ({ ...p, reading: read(location.devID, p.sensor) }));
@@ -387,6 +397,7 @@ export async function getDashboardData(
   const csu = (sensor: string) => read(CSU.devID, sensor).value;
   const mode = (auto: number | null, manual: number | null): StatusItem["state"] =>
     auto === 1 ? "Auto" : manual === 1 ? "Manual" : auto === null && manual === null ? null : "Off";
+  const ownMode = (m: "AUTO" | "MANUAL" | null): StatusItem["state"] => (m === "AUTO" ? "Auto" : m === "MANUAL" ? "Manual" : null);
   const csuState: StatusItem =
     csu(CSU.trip) === 1
       ? { label: "Cafeteria Csu", state: "Trip", tone: "bad" }
@@ -395,16 +406,26 @@ export async function getDashboardData(
         : csu(CSU.off) === 1 || csu(CSU.on) === 0
           ? { label: "Cafeteria Csu", state: "Off", tone: "neutral" }
           : { label: "Cafeteria Csu", state: null, tone: "neutral" };
-  const ahuCsu: StatusItem[] = [
-    { label: "AHU(ST1)", state: mode(csu(CSU.st1Auto), csu(CSU.st1Manual)), tone: "neutral" },
-    { label: "AHU(ST3)", state: mode(csu(CSU.st3Auto), csu(CSU.st3Manual)), tone: "neutral" },
-    csuState,
-  ];
+  // One box for each unit, in the order of the units. A unit that was added shows its own control mode.
+  const ahuCsu: StatusItem[] = RUN_STATUS_UNITS.map((u): StatusItem => {
+    const { label, kind } = u.status;
+    const origin = renamed("ahuCsu", u.id, label);
+    const box: StatusItem =
+      kind === "st1"
+        ? { label, state: mode(csu(CSU.st1Auto), csu(CSU.st1Manual)), tone: "neutral" }
+        : kind === "st3"
+          ? { label, state: mode(csu(CSU.st3Auto), csu(CSU.st3Manual)), tone: "neutral" }
+          : kind === "csu"
+            ? { ...csuState, label }
+            : { label, state: ownMode(u.card?.mode ? controlMode(read(u.devID, u.card.mode).value) : null), tone: "neutral" };
+    return origin ? { ...box, origin } : box;
+  });
 
   // Run status of AHU ST-1, AHU ST-3 and the CSU: each from its own sensor, 1 ON and 0 OFF.
   const runStatus = RUN_STATUS_UNITS.map((u) => {
     const reading = read(u.devID, u.sensor);
-    const { card: sensors, parameters: mapped, ...unit } = u;
+    const { card: sensors, parameters: mapped, status: box } = u;
+    const unit = { label: u.label, devID: u.devID, sensor: u.sensor };
     const item: RunStatusItem = { ...unit, value: reading.value, status: runState(reading.value), time: reading.time };
     if (sensors) {
       const returnAirC = read(u.devID, sensors.returnAir).value;
@@ -417,7 +438,7 @@ export async function getDashboardData(
         Object.entries(mapped).map(([key, sensor]) => [key, { sensor, value: read(u.devID, sensor).value }]),
       ) as NonNullable<RunStatusItem["parameters"]>;
     }
-    if (u.label === "CSU") {
+    if (box.kind === "csu") {
       // The CSU's pop-up: every value from its own sensor, in the same one request. Nothing is written to a device.
       const { devID, btu } = CSU_MONITOR;
       const one = (dev: string, sensor: string) => {
@@ -480,5 +501,14 @@ export async function getDashboardData(
     ahuCsu,
     runStatus,
     ups,
+    ...(config.PLAN
+      ? {
+          zoneDetails: Object.fromEntries([...Object.keys(CLIMATE_DEVICES), ...Object.keys(LEAK_DEVICES)].map((id) => [id, zoneDetailOf(config, id as CalloutId)])),
+          plan: {
+            image: config.PLAN.image,
+            zones: config.PLAN.zones?.map((z) => ({ ...z, mapped: !!((CLIMATE_DEVICES as Record<string, string>)[z.id] || (LEAK_DEVICES as Record<string, string>)[z.id]) })) ?? null,
+          },
+        }
+      : {}),
   };
 }

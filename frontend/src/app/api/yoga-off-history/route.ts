@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const location = params.get("location") ?? "";
   const config = floor5ConfigFor(session.organisation);
   if (!yogaLocation(location, config)) {
-    return NextResponse.json({ success: false, error: "Unknown location." }, { status: 400 });
+    return NextResponse.json({ success: false, error: "Unknown location, or its device and sensors are not mapped yet." }, { status: 400 });
   }
   const start = params.get("start");
   const end = params.get("end");

@@ -90,7 +90,7 @@ export function AhuCsuCard({ items, runStatus, live }: { items: StatusItem[]; ru
         <AhuDetail
           key={shown.label}
           title={POPUP[shown.label]?.title ?? shown.label}
-          place={POPUP[shown.label]?.place ?? ""}
+          place={POPUP[shown.origin ?? shown.label]?.place ?? ""}
           item={shown}
           run={runStatus[open]}
           live={live}

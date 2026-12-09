@@ -1,5 +1,7 @@
 import type { CsuMonitor } from "./csu";
 import type { AhuParameter } from "./ahu";
+import type { Floor5Zone } from "./floor5Plan";
+import type { ZoneDetailConfig } from "./config";
 // Shapes shared by the server (which builds them from IOsense) and the browser.
 
 export interface Reading {
@@ -40,6 +42,8 @@ export interface NamedValue {
 
 export interface VrvUnit {
   label: string;
+  /** The built-in name of a unit that EDIT LAYOUT renamed; absent otherwise. */
+  origin?: string;
   roomTemperature: number | null;
   setPoint: number | null;
   /** Unit error code; 0 means no error. */
@@ -57,6 +61,8 @@ export interface VrvUnit {
 
 export interface YogaLocation {
   label: string;
+  /** The built-in name of a location that EDIT LAYOUT renamed; absent otherwise. */
+  origin?: string;
   /** Number of devices at the location, and how many are on and off; null when signed out. */
   total: number | null;
   on: number | null;
@@ -83,6 +89,8 @@ export interface YogaPurifier {
 
 export interface StatusItem {
   label: string;
+  /** The built-in name of a box that EDIT LAYOUT renamed; absent otherwise. */
+  origin?: string;
   /** Short state text, or null when it is not known. */
   state: string | null;
   tone: "good" | "warn" | "bad" | "neutral";
@@ -160,4 +168,14 @@ export interface DashboardData {
   runStatus: RunStatusItem[];
   /** ON / OFF of each UPS from its Network Strength reading (1 or more is ON); status is null when signed out. */
   ups: RunStatusItem[];
+  /**
+   * The organisation's own floor plan (EDIT FLOOR LAYOUT); absent while it has the built-in one.
+   * `zones` null: the built-in zones (only the picture is its own). `mapped`: the zone reads a device.
+   */
+  plan?: { zones: (Floor5Zone & { mapped: boolean })[] | null; image: string | null };
+  /**
+   * The pop-up of each zone (its name, device and sensors) as the organisation's saved changes
+   * make it; absent while nothing is saved (the built-in ones are used).
+   */
+  zoneDetails?: Record<string, ZoneDetailConfig>;
 }

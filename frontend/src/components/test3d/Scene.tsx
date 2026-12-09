@@ -592,7 +592,7 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
   const select = (key: string) => onSelect(key);
   return (
     <group position-y={floorY(floor)}>
-      <FloorSlab src={five ? "/dashboard/floorplan-base.svg" : (planImage ?? FLOOR4_PLAN_IMAGE)} />
+      <FloorSlab src={planImage ?? (five ? "/dashboard/floorplan-base.svg" : FLOOR4_PLAN_IMAGE)} />
       <Dock count={unplaced} />
       {(five ? AHU_ROOMS : []).map((r) => (
         <group key={r.key} position={[r.at[0], 0, r.at[1]]}>
@@ -608,14 +608,14 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
         return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
       })}
       {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}
-      {(five ? WALKS : planImage ? [] : WALKS_4).flatMap((path, i) =>
+      {(planImage ? [] : five ? WALKS : WALKS_4).flatMap((path, i) =>
         [0, 1].map((k) => (
           <Figure key={`${i}-${k}`} path={path} speed={0.36 + ((i + k) % 3) * 0.08} offset={i * 2.3 + k * 5.1} side={k ? 0.09 : -0.09} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} scale={PERSON_SCALE} />
         )),
       )}
       {/* Furniture and people of the zones, where the plan draws tables and chairs. */}
-      {/* The 4th floor's furniture stands where its first plan picture draws it; with a picture of the user's own, none is drawn. */}
-      {five ? <Floor5Life /> : planImage ? null : <Floor4Life />}
+      {/* A floor's furniture and people stand where its first plan picture draws them; with a picture of the user's own, none are drawn. */}
+      {planImage ? null : five ? <Floor5Life /> : <Floor4Life />}
     </group>
   );
 }

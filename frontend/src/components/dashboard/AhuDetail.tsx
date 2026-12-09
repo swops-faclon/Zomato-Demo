@@ -182,7 +182,8 @@ export function AhuDetail({ title, place, item, run, live, onClose, trendApi = "
   const running = status === "on";
 
   // The chart: read for a unit that has two temperatures to chart (an AHU's supply and return air, the CSU's BTU temperatures), over the pop-up's own period.
-  const unit = run && (run.card || run.csu) ? (unitId ?? runSlug(run.label)) : null;
+  // A unit that was added in EDIT LAYOUT and has no device mapped yet has nothing to chart.
+  const unit = run && (run.card || run.csu) && run.devID ? (unitId ?? runSlug(run.label)) : null;
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
   const [picked, setPicked] = useState("temperature");

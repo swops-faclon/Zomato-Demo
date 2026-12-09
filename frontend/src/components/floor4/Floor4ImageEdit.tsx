@@ -11,7 +11,7 @@ const TYPES = /\.(png|jpe?g|svg)$/i;
  * plan. A PNG, JPG or SVG can be given; it is shown before it is saved, and the first-drawn picture
  * can be brought back. It changes the picture only: no mapping and no other floor.
  */
-export function Floor4ImageEdit({ image, onSaved, onClose }: { image: string | null; onSaved: (image: string | null) => void; onClose: () => void }) {
+export function Floor4ImageEdit({ image, onSaved, onClose, floor }: { image: string | null; onSaved: (image: string | null) => void; onClose: () => void; /** Another floor that uses this window: its name, its picture API and its built-in picture. Left out, the 4th floor. */ floor?: { name: string; imageApi: string; firstImage: string } }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
@@ -49,7 +49,7 @@ export function Floor4ImageEdit({ image, onSaved, onClose }: { image: string | n
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/floor4/image", { cache: "no-store", ...init });
+      const res = await fetch(floor?.imageApi ?? "/api/floor4/image", { cache: "no-store", ...init });
       const json = await res.json().catch(() => null);
       if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then change the image.");
       if (!res.ok || !json?.success) throw new Error(json?.error || fallback);
@@ -72,7 +72,7 @@ export function Floor4ImageEdit({ image, onSaved, onClose }: { image: string | n
       <section role="dialog" aria-modal="true" aria-labelledby="f4-image-title" data-testid="f4-image-panel" data-own={!!image} className="flex max-h-full w-full max-w-[1060px] flex-col overflow-auto rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
-            <h2 id="f4-image-title" className="text-[17px] font-semibold leading-tight">Layout image · 4th Floor</h2>
+            <h2 id="f4-image-title" className="text-[17px] font-semibold leading-tight">Layout image · {floor?.name ?? "4th Floor"}</h2>
             <p className="text-[12.5px] text-[#646465]">The picture behind the zones of the floor plan.</p>
           </div>
           <button type="button" aria-label="Close" data-testid="f4-image-close" onClick={onClose} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
@@ -82,7 +82,7 @@ export function Floor4ImageEdit({ image, onSaved, onClose }: { image: string | n
             <p className="mb-2 text-[12.5px] font-semibold text-[#646465]">{file ? "PREVIEW OF THE NEW IMAGE" : "CURRENT IMAGE"}</p>
             <div className="flex h-[300px] items-center justify-center overflow-hidden rounded-lg border border-[#E5E5E5] bg-white">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img data-testid="f4-image-shown" data-new={!!file} src={file ? preview || undefined : (image ?? FLOOR4_PLAN_IMAGE)} alt={file ? "The new layout image" : "The layout image in use"} className="max-h-full max-w-full object-contain" />
+              <img data-testid="f4-image-shown" data-new={!!file} src={file ? preview || undefined : (image ?? floor?.firstImage ?? FLOOR4_PLAN_IMAGE)} alt={file ? "The new layout image" : "The layout image in use"} className="max-h-full max-w-full object-contain" />
             </div>
             <div className="mt-3 flex items-center gap-2.5 text-[13px] text-[#646465]">
               <button type="button" data-testid="f4-image-reset" disabled={busy || !image} onClick={() => void send({ method: "DELETE" }, "The image could not be changed.")} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50">
@@ -111,7 +111,7 @@ export function Floor4ImageEdit({ image, onSaved, onClose }: { image: string | n
             <ul className="mt-3.5 list-disc pl-5 text-[13px] leading-relaxed text-[#40566D]">
               <li>The image is fitted to the plan area; the zone boxes stay on top, where they are now.</li>
               <li>A preview is shown before it is saved.</li>
-              <li>Only the 4th floor’s image changes.</li>
+              <li>Only the {floor ? floor.name.toLowerCase() : "4th floor"}’s image changes.</li>
             </ul>
           </div>
         </div>

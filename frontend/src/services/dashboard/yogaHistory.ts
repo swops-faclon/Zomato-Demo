@@ -13,7 +13,13 @@ const PARALLEL = 4;
 /** How far back the reading before the period is looked for. */
 const LOOK_BACK_MS = 60 * 60 * 1000;
 
-export const yogaLocation = (slug: string, { YOGA_LOCATIONS }: Floor5Config = BUILT_IN) => YOGA_LOCATIONS.find((l) => yogaSlug(l.label) === slug && l.purifiers);
+/** The location of that name, with the air purifiers that have a sensor. One that was added in EDIT LAYOUT and is not mapped yet is no location here. */
+export const yogaLocation = (slug: string, { YOGA_LOCATIONS }: Floor5Config = BUILT_IN) => {
+  const location = YOGA_LOCATIONS.find((l) => yogaSlug(l.label) === slug && l.purifiers);
+  if (!location?.devID) return undefined;
+  const purifiers = location.purifiers!.filter((p) => p.sensor);
+  return purifiers.length ? { ...location, purifiers } : undefined;
+};
 
 /** Site midnight at the start of the month that holds the instant. */
 function monthStart(time: number): number {

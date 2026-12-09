@@ -981,3 +981,29 @@ Decoration only; no reading and no API. In the overview the 4th floor has the sa
 - UI: `frontend/src/components/floor5/Floor5Edit.tsx`, opened by the EDIT button of the 5th-floor page (signed in only). "Changed · put back" returns a unit to the built-in values.
 - IOsense functions: no new one. Nothing is sent to a device.
 - Test: `frontend/src/tests/floor5Edit.spec.ts` (test server, own file). Zone-A temperature pointed at sensor HMD of BMSINT_PP6, read by `/api/dashboard` and `/api/zone-trend`, 3D page read again within 15 s, then put back; refused: unknown device, unknown sensor, unknown cluster.
+
+## 5th floor: EDIT LAYOUT, lists of the cards as saved changes over the built-in lists (2026-12-09)
+
+- Lists that can be changed: energy meter rows (max 6), BTU meters (max 6), AHU / CSU units (max 8), VRV units (max 8), Yoga locations (max 4). Each list keeps at least one element. Add, rename, reorder, remove.
+- Saved in the same file as the mapping changes (`frontend/data/floor5-mapping.json`, key `layout`, per organisation). A list equal to the built-in list is not kept. With nothing saved the floor is the built-in configuration itself.
+- API: `GET /api/floor5/layout` (the lists now), `PUT /api/floor5/layout { layout }` (all five lists). 401 when not signed in; 400 with a message for an empty list, too many elements, an empty or repeated name, or a name too much like another unit's (AHU / CSU and UPS share one name space for the trend API, Yoga locations another).
+- A built-in element keeps its id (`meter-1`…, `btu-1`…, `run-1`…, `vrv-1`…, `yoga-1`…), its device and sensors, and its place on the 3D plan when it is renamed (the data carries its built-in name as `origin`).
+- An added element gets a new id and reads nothing: no device, no sensor, no value. It is listed in EDIT (`/api/floor5/mapping`) and shows values after a real device and sensors are mapped there. An added Yoga location starts with 6 purifier places; an added AHU / CSU unit is an AHU whose box shows its own control mode.
+- Removing an element also removes its saved mapping change. Sending the built-in lists puts everything back.
+- No request is made to IOsense for an unmapped reading (`getLastDPsofDevicesAndSensorCalibrated` and `getWidgetData` get only pairs with a device and a sensor). `/api/ahu-trend`, `/api/yoga-off-history` and `/api/energy-trend` answer 400 for a unit that is not mapped.
+- The 3D page draws Floor 5 from the same data lists: an added element stands on the strip of unplaced items until it has a place on the plan.
+- UI: `frontend/src/components/floor5/Floor5LayoutEdit.tsx`, opened by EDIT LAYOUT on the 5th-floor page (signed in only). After a save the `bms-floor-config` signal (floor 5) makes both pages read again.
+- Not in these lists: the three headline cards and the UPS units. The zones and the plan picture are in EDIT FLOOR LAYOUT (next section).
+- Test: `frontend/src/tests/floor5Layout.spec.ts` (test server, own file).
+
+## 5th floor: EDIT FLOOR LAYOUT, zones and picture of the plan as saved changes over the built-in plan (2026-12-09)
+
+- The same window as the 4th floor's (`Floor4PlanEdit` with a `floor` setting), opened by EDIT FLOOR LAYOUT on the 5th-floor plan (signed in only). Zones, rooms and leak detectors can be moved, renamed, given another colour, given a boundary, removed, or added (max 16). The picture can be replaced by a PNG, JPG or SVG of at most 5 MB, and put back.
+- Saved in the same file as the other 5th-floor changes (`frontend/data/floor5-mapping.json`, keys `zones` and `image`, per organisation); the picture file is in `frontend/data/floor5-images/`. Zones equal to the built-in zones are not kept. With nothing saved the plan is the built-in drawing itself (`frontend/src/services/dashboard/floor5Plan.ts`).
+- API: `GET /api/floor5/plan`, `PUT /api/floor5/plan { zones }`, `GET | POST | DELETE /api/floor5/image`. 401 when not signed in; 400 with a message for zones or a file that cannot be used. The picture is served with a sandbox content security policy and only ever drawn as an image.
+- A built-in zone keeps its id, and so its device and sensors, when it is moved or renamed. A removed zone is not read any more (no IOsense request for it) and its saved mapping change is removed. An added zone gets a new id (`zx…`) and reads nothing until a real device and its temperature and humidity sensors are mapped in EDIT (`/api/floor5/mapping`, unit `zone-<id>`).
+- `/api/dashboard` adds `plan` (zones with `mapped`, picture address) and `zoneDetails` (each zone's pop-up: name, device, sensors) only when the organisation has saved changes. `/api/zone-trend` answers 400 for a removed zone and for a zone that is not mapped.
+- No new IOsense function: the same `getLastDPsofDevicesAndSensorCalibrated` and `getWidgetData` calls, for the mapped pairs only.
+- 3D page, Floor 5: zones, rooms and leak detectors come from the same `plan`. A removed one is not drawn, a renamed one has its new name, a changed or added boundary is drawn as saved (an added zone without a boundary as its box). With a picture of the organisation's own, that picture is the floor and the built-in furniture and people are not drawn. Equipment keeps its built-in place, because the picture does not say where it stands.
+- After a save the `bms-floor-config` signal (floor 5) makes the main page and the 3D page read again at once.
+- Test: `frontend/src/tests/floor5Plan.spec.ts` (test server, own file).

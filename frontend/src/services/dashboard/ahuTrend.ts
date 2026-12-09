@@ -31,9 +31,11 @@ export function trendUnit(slug: string, { CSU_MONITOR, RUN_STATUS_UNITS, UPS_UNI
       metrics.co2 = { co2: unit.parameters.co2 };
       metrics.valve = { chilledWater: unit.parameters.chilledWater, freshAirDamper: unit.parameters.freshAirDamper };
     }
-    return { devID: unit.devID, metrics };
+    // A unit that was added in EDIT LAYOUT has no chart until its device and sensors are mapped.
+    const mapped = Object.fromEntries(Object.entries(metrics).filter(([, sensors]) => Object.values(sensors).every((sensor) => sensor)));
+    return unit.devID && Object.keys(mapped).length ? { devID: unit.devID, metrics: mapped } : undefined;
   }
-  if (unit?.label === "CSU") {
+  if (unit?.status.kind === "csu") {
     const { btu } = CSU_MONITOR;
     return { devID: btu.devID, metrics: { temperature: { supply: btu.temp1, return: btu.temp2 }, flow: { flow: btu.flow } } };
   }

@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const meter = params.get("meter") ?? "";
   const source = params.get("source") ?? "";
   const config = floor5ConfigFor(session.organisation);
-  if (!config.ENERGY_METERS.some((m) => m.devID === meter)) {
+  if (!meter || !config.ENERGY_METERS.some((m) => m.devID === meter)) {
     return NextResponse.json({ success: false, error: "Unknown energy source." }, { status: 400 });
   }
   if (!isEnergySource(source)) {

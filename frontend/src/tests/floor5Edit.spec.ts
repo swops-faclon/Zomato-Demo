@@ -35,7 +35,7 @@ test("5th floor, signed in: a saved mapping change is read by the main dashboard
   expect((await put({ units: {}, clusters: {} })).ok()).toBe(true);
   const start = await view();
   expect(start.changed).toBe(0);
-  const builtIn = floor5Units(BUILT_IN);
+  const builtIn = floor5Units(BUILT_IN, BUILT_IN);
   expect(start.units.map((u) => [u.id, u.devID, ...u.fields.map((f) => f.sensor)])).toEqual(builtIn.map((u) => [u.id, u.builtInDevID, ...u.fields.map((f) => f.builtIn)]));
   expect(start.clusters.every((c) => c.id === c.builtIn.id)).toBe(true);
   const before = await zoneA();

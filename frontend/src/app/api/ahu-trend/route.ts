@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const config = floor5ConfigFor(session.organisation);
   const known = trendUnit(unit, config);
   if (!known) {
-    return NextResponse.json({ success: false, error: "Unknown unit." }, { status: 400 });
+    return NextResponse.json({ success: false, error: "Unknown unit, or its device and sensors are not mapped yet." }, { status: 400 });
   }
   const metric = params.get("metric") || "temperature";
   if (!known.metrics[metric]) {

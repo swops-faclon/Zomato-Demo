@@ -29,7 +29,7 @@ export async function getEnergyMeters(token: string, asked: Period, { ENERGY_MET
   const sensors = ENERGY_METERS.flatMap((m) => [
     { devID: m.devID, sensor: m.eb },
     { devID: m.devID, sensor: m.dg },
-  ]);
+  ]).filter((pair) => pair.devID && pair.sensor);
   const table = await periodConsumption(token, period, sensors);
   const rows = ENERGY_METERS.map((m) => ({
     label: m.label,

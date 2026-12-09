@@ -1,7 +1,7 @@
 import "server-only";
 import { getLastDataPoints, getWidgetData, type LastDataPoint } from "@/services/iosense";
 import { SITE_TIMEZONE, ZONE_DETAILS, type ZoneDetailConfig } from "./config";
-import { BUILT_IN, zoneDetailOf, type Floor5Config } from "./floor5Config";
+import { BUILT_IN, isFloor5Zone, zoneDetailOf, type Floor5Config } from "./floor5Config";
 import { PeriodError } from "./data";
 import { periodProblem, type Period } from "./period";
 import type { CalloutId } from "./types";
@@ -22,7 +22,9 @@ const reading = (point: LastDataPoint | undefined): ZoneReading => {
   };
 };
 
-export const isZoneId = (id: string): id is CalloutId => Object.hasOwn(ZONE_DETAILS, id);
+/** A zone, room or leak detector of the organisation's plan that reads a device. */
+export const isZoneId = (id: string, config: Floor5Config = BUILT_IN): id is CalloutId =>
+  (config === BUILT_IN ? Object.hasOwn(ZONE_DETAILS, id) : isFloor5Zone(config, id)) && zoneDetailOf(config, id as CalloutId).sensors.every((s) => s.devID && s.sensor);
 
 /**
  * A zone pop-up's data from IOsense: the latest reading of each of the zone's

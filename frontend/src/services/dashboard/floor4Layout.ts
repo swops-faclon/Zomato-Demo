@@ -190,18 +190,19 @@ export function saveFloor4Layout(session: { organisation?: string }, sent: unkno
 
 export const FLOOR4_IMAGE_MAX = 5 * 1024 * 1024;
 
-const KINDS = [
+/** The kinds of picture a floor plan can be; also used for the 5th floor's own picture. */
+export const PLAN_IMAGE_KINDS = [
   { ext: "png", type: "image/png" },
   { ext: "jpg", type: "image/jpeg" },
   { ext: "svg", type: "image/svg+xml" },
 ];
 
 /** What the bytes are, whatever the file was called: PNG, JPG or SVG; else nothing. */
-function kindOf(bytes: Buffer) {
-  if (bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return KINDS[0];
-  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return KINDS[1];
+export function planImageKind(bytes: Buffer) {
+  if (bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return PLAN_IMAGE_KINDS[0];
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return PLAN_IMAGE_KINDS[1];
   const head = bytes.subarray(0, 4096).toString("utf8").replace(/^﻿/, "").trimStart();
-  if (/^(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(head)) return KINDS[2];
+  if (/^(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(head)) return PLAN_IMAGE_KINDS[2];
   return null;
 }
 
@@ -230,7 +231,7 @@ export function saveFloor4Image(session: { organisation?: string }, bytes: Buffe
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the image cannot be saved. Sign in again with a new SSO token.");
   if (bytes.length === 0) throw new LayoutError("The file is empty.");
   if (bytes.length > FLOOR4_IMAGE_MAX) throw new LayoutError("The image is larger than 5 MB.");
-  const kind = kindOf(bytes);
+  const kind = planImageKind(bytes);
   if (!kind) throw new LayoutError("Use a PNG, JPG or SVG image.");
   const stem = createHash("sha256").update(session.organisation).digest("hex").slice(0, 32);
   const dir = imageDir();
@@ -240,7 +241,7 @@ export function saveFloor4Image(session: { organisation?: string }, bytes: Buffe
   writeFileSync(/* turbopackIgnore: true */ draft, bytes, { mode: 0o600 });
   renameSync(/* turbopackIgnore: true */ draft, path.join(dir, name));
   // An earlier picture of another kind is not kept.
-  for (const other of KINDS) if (other.ext !== kind.ext) rmSync(/* turbopackIgnore: true */ path.join(dir, `${stem}.${other.ext}`), { force: true });
+  for (const other of PLAN_IMAGE_KINDS) if (other.ext !== kind.ext) rmSync(/* turbopackIgnore: true */ path.join(dir, `${stem}.${other.ext}`), { force: true });
   writeOrg(session.organisation, (old) => ({ ...old, image: { file: name, type: kind.type, at: Date.now() } }));
   return floor4ImageUrl(session.organisation) as string;
 }

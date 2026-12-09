@@ -19,7 +19,9 @@ interface Draft {
 
 const within = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const place = (x: number, y: number) => ({ x: Math.round(within(x, VIEW.x, VIEW.x + VIEW.width - BOX.width)), y: Math.round(within(y, VIEW.y, VIEW.y + VIEW.height - BOX.height)) });
-const draftsOf = (zones: Floor4Layout["zones"]): Draft[] => zones.map((z) => ({ key: z.id, id: z.id, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area.map((p) => [p[0], p[1]]) }));
+/** A zone as the window reads it (any floor's). */
+export type PlanEditZone = Omit<Draft, "key">;
+const draftsOf = (zones: PlanEditZone[]): Draft[] => zones.map((z) => ({ key: z.id, id: z.id, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area.map((p) => [p[0], p[1]]) }));
 /** A corner of a boundary, kept inside the drawing. */
 const corner = (x: number, y: number): [number, number] => [Math.round(within(x, VIEW.x, VIEW.x + VIEW.width)), Math.round(within(y, VIEW.y, VIEW.y + VIEW.height))];
 
@@ -29,7 +31,18 @@ const corner = (x: number, y: number): [number, number] => [Math.round(within(x,
  * added or removed. The boundary of a zone can be set by hand: drawn corner by corner, and then
  * each corner dragged, a corner added on a side, or a corner taken away. A zone that stays keeps its id, and so the mapping of its two readings.
  */
-export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose }: { layout: Floor4Layout; image: string | null; onImage: (image: string | null) => void; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void }) {
+export interface PlanEditFloor {
+  name: string;
+  planApi: string;
+  imageApi: string;
+  /** The built-in picture and zones of that floor (Reset brings the zones back). */
+  firstImage: string;
+  firstZones: PlanEditZone[];
+  maxZones: number;
+}
+
+export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor }: { layout: { zones: PlanEditZone[] }; image: string | null; onImage: (image: string | null) => void; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void; /** Another floor that uses this window. Left out, the 4th floor. */ floor?: PlanEditFloor }) {
+  const maxZones = floor?.maxZones ?? FLOOR4_ZONE_MAX;
   const [zones, setZones] = useState<Draft[]>(() => draftsOf(layout.zones));
   const [selected, setSelected] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -126,7 +139,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose }: { l
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/floor4/plan", { method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zones: zones.map((z) => ({ id: z.id || undefined, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area })) }) });
+      const res = await fetch(floor?.planApi ?? "/api/floor4/plan", { method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zones: zones.map((z) => ({ id: z.id || undefined, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area })) }) });
       const json = await res.json().catch(() => null);
       if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then edit the floor plan.");
       if (!res.ok || !json?.success) throw new Error(json?.error || "The floor plan could not be saved.");
@@ -143,16 +156,16 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose }: { l
       <section role="dialog" aria-modal="true" aria-labelledby="f4-plan-title" data-testid="f4-plan-panel" data-zones={zones.length} className="flex max-h-full w-full max-w-[1500px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
-            <h2 id="f4-plan-title" className="text-[17px] font-semibold leading-tight">Edit floor layout · 4th Floor</h2>
+            <h2 id="f4-plan-title" className="text-[17px] font-semibold leading-tight">Edit floor layout · {floor?.name ?? "4th Floor"}</h2>
             <p className="text-[12.5px] text-[#646465]">Change the picture, drag each zone’s box to its place, set each zone’s boundary, and add, rename or remove zones.</p>
           </div>
           <button type="button" data-testid="f4-plan-image" aria-haspopup="dialog" onClick={() => setPicture(true)} className="ml-auto shrink-0 cursor-pointer rounded border border-[#2F55D4] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF]">Change image</button>
           <button type="button" aria-label="Close" data-testid="f4-plan-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-auto p-5 lg:grid-cols-[1fr_340px]">
-          <div className="min-w-0 self-start rounded-lg border border-[#E5E5E5] bg-white p-2">
+          <div className="min-w-0 self-start rounded-lg border border-[#E5E5E5] bg-white p-2 lg:sticky lg:top-0">
             <svg ref={svg} viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid meet" data-testid="f4-plan-canvas" data-drawing={drawing ?? ""} className={`block w-full touch-none select-none ${drawing ? "cursor-crosshair" : ""}`} role="group" aria-label="The floor plan with the box of each zone" onPointerDown={press} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-              <image href={image ?? FLOOR4_PLAN_IMAGE} x={VIEW.x} y={VIEW.y} width={VIEW.width} height={VIEW.height} />
+              <image href={image ?? floor?.firstImage ?? FLOOR4_PLAN_IMAGE} x={VIEW.x} y={VIEW.y} width={VIEW.width} height={VIEW.height} />
               {zones.map((z) =>
                 z.area.length === 0 ? null : drawing === z.key ? (
                   <polyline key={`area-${z.key}`} data-testid={`f4-plan-area-${z.key}`} data-corners={z.area.length} points={z.area.map((p) => p.join(",")).join(" ")} fill="none" stroke={z.color} strokeWidth={2.5} strokeDasharray="6 4" pointerEvents="none" />
@@ -226,8 +239,8 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose }: { l
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold">
               <span>Zones</span>
-              <small className="font-medium text-[#646465]">{zones.length} of {FLOOR4_ZONE_MAX}</small>
-              <button type="button" data-testid="f4-plan-add" disabled={zones.length >= FLOOR4_ZONE_MAX} onClick={add} className="ml-auto cursor-pointer rounded border border-[#2F55D4] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40">+ Add zone</button>
+              <small className="font-medium text-[#646465]">{zones.length} of {maxZones}</small>
+              <button type="button" data-testid="f4-plan-add" disabled={zones.length >= maxZones} onClick={add} className="ml-auto cursor-pointer rounded border border-[#2F55D4] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40">+ Add zone</button>
             </div>
             {zones.map((z, i) => (
               <div key={z.key} data-testid={`f4-plan-zone-${i}`} data-key={z.key} onFocus={() => setSelected(z.key)} className={`rounded-lg border px-2.5 py-2 ${selected === z.key ? "border-[#2F55D4] bg-[#F7F9FF]" : "border-[#E5E5E5]"}`}>
@@ -254,7 +267,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose }: { l
                 </div>
               </div>
             ))}
-            <button type="button" data-testid="f4-plan-reset" onClick={() => { setError(""); setDrawing(null); setZones(draftsOf(FLOOR4_LAYOUT.zones)); }} className="mt-1 cursor-pointer self-start rounded border border-[#CFD3D8] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Back to the first zones</button>
+            <button type="button" data-testid="f4-plan-reset" onClick={() => { setError(""); setDrawing(null); setZones(draftsOf(floor?.firstZones ?? FLOOR4_LAYOUT.zones)); }} className="mt-1 cursor-pointer self-start rounded border border-[#CFD3D8] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Back to the first zones</button>
           </div>
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
@@ -265,7 +278,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose }: { l
           </button>
         </footer>
       </section>
-      {picture ? <Floor4ImageEdit image={image} onSaved={(next) => { onImage(next); setPicture(false); }} onClose={() => setPicture(false)} /> : null}
+      {picture ? <Floor4ImageEdit image={image} floor={floor} onSaved={(next) => { onImage(next); setPicture(false); }} onClose={() => setPicture(false)} /> : null}
     </div>
   );
 }
