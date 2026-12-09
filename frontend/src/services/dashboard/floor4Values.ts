@@ -15,7 +15,13 @@ import { comparisonPeriod, periodProblem, presetPeriod, type Period } from "./pe
  * floor's cards do: the equivalent earlier range for the picked range, the whole of yesterday for today.
  * An element that is not mapped has no entry; a read that fails leaves its element with no value.
  */
-export async function getFloor4Values(session: { token: string; organisation?: string }, period: Period, mapping: Floor4Mapping = readFloor4Mapping(session.organisation)): Promise<Floor4Values> {
+export async function getFloor4Values(session: { token: string; organisation?: string }, period: Period, mapping: Floor4Mapping = readFloor4Mapping(session.organisation),
+  /**
+   * What a row of the energy table reads when it is mapped to a meter: what the meter used today (the main
+   * dashboard), or over the asked range (the 3D page, whose energy meters follow its time picker).
+   */
+  rows: "today" | "period" = "today",
+): Promise<Floor4Values> {
   const now = Date.now();
   const problem = periodProblem(period, now);
   if (problem) throw new PeriodError(problem);
@@ -25,25 +31,31 @@ export async function getFloor4Values(session: { token: string; organisation?: s
     const source = mapping[w.id];
     return source.mode === "sensor" && !floor4Daily(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
   });
-  const meters = widgets.flatMap((w) => {
-    const source = mapping[w.id];
-    return source.mode === "sensor" && floor4Daily(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
-  });
+  /** A table row that reads the asked range in place of today. */
+  const ranged = (w: (typeof widgets)[number]) => rows === "period" && w.type === "Table row";
+  const metersOf = (pick: (w: (typeof widgets)[number]) => boolean) =>
+    widgets.flatMap((w) => {
+      const source = mapping[w.id];
+      return source.mode === "sensor" && floor4Daily(w) && pick(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
+    });
+  const meters = metersOf((w) => !ranged(w));
+  const rangeMeters = metersOf(ranged);
   const rangeOf = { period, today: presetPeriod("today", now) };
   const earlierOf = { period: comparisonPeriod(period).period, today: presetPeriod("yesterday", now) };
-  const consumed = (times: Period) =>
-    periodConsumption(session.token, times, meters).catch((e) => {
+  const consumed = (times: Period, of = meters) =>
+    periodConsumption(session.token, times, of).catch((e) => {
       if ((e as { isAuthError?: boolean })?.isAuthError) throw e;
       console.error("[floor4] daily consumption:", (e as Error)?.message);
       return null;
     });
   // Yesterday is asked for only when a card (not a table row) is compared with it.
   const compared = widgets.some((w) => mapping[w.id].mode === "sensor" && floor4Daily(w) && w.type !== "Table row");
-  const [latest, used, usedBefore] = await Promise.all([
+  const [latest, used, usedBefore, usedInRange] = await Promise.all([
     pairs.length ? getLastDataPoints(session.token, pairs) : Promise.resolve([]),
     // A read that fails leaves the rows with no value; the rest of the page is still shown.
     meters.length ? consumed(rangeOf.today) : Promise.resolve(null),
     compared ? consumed(earlierOf.today) : Promise.resolve(null),
+    rangeMeters.length ? consumed(rangeOf.period, rangeMeters) : Promise.resolve(null),
     ...widgets.map(async (w) => {
       const source = mapping[w.id];
       if (source.mode !== "cluster" || !w.cluster) return;
@@ -70,6 +82,10 @@ export async function getFloor4Values(session: { token: string; organisation?: s
     if (source.mode !== "sensor") continue;
     if (floor4Daily(w)) {
       const key = `${source.devID}/${source.sensor}`;
+      if (ranged(w)) {
+        values[w.id] = { value: usedInRange?.get(key) ?? null, unit: "kWh", time: null };
+        continue;
+      }
       // A card is compared with the whole of yesterday, as when it reads a cluster.
       values[w.id] = { value: used?.get(key) ?? null, unit: "kWh", time: null, ...(w.type === "Table row" ? {} : { previous: usedBefore?.get(key) ?? null }) };
       continue;

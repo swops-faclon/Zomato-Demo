@@ -4,7 +4,11 @@ import { PeriodError } from "@/services/dashboard/data";
 import { getFloor4Values } from "@/services/dashboard/floor4Values";
 import { IOsenseError } from "@/services/iosense";
 
-/** GET /api/floor4/values?start=<epoch ms>&end=<epoch ms>: the live values of the 4th floor's mapped elements. */
+/**
+ * GET /api/floor4/values?start=<epoch ms>&end=<epoch ms>[&rows=period]: the live values of the 4th floor's mapped elements.
+ * With rows=period (the 3D page), a row of the energy table that is mapped to a meter gives the energy used over the
+ * asked range; without it (the main dashboard), what the meter used today.
+ */
 export async function GET(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
@@ -13,7 +17,7 @@ export async function GET(request: Request) {
   const end = params.get("end");
   if (!start || !end) return NextResponse.json({ success: false, error: "Send both start and end." }, { status: 400 });
   try {
-    const data = await getFloor4Values(session, { startTime: Number(start), endTime: Number(end) });
+    const data = await getFloor4Values(session, { startTime: Number(start), endTime: Number(end) }, undefined, params.get("rows") === "period" ? "period" : "today");
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });

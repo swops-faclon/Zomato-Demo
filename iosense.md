@@ -948,3 +948,8 @@ By the user's specification "4th Floor – Complete 3D BMS Dashboard Implementat
 ## 3D page: walking people on Floor 4 and its label (2026-12-09)
 
 Decoration and wording only; no reading and no API. In the building overview Floor 4 has the same people at its windows as Floor 5. With Floor 4 open, two people walk each of the five corridors its plan picture marks (as on Floor 5). Floor 4's label in the overview is "Live BMS monitoring" and in the floor list "Live BMS", in place of "BMS layout · no data mapped".
+
+## 3D page: Floor 4's energy meters follow the time picker; no note line on the cards (2026-12-09)
+
+- `GET /api/floor4/values?start=&end=&rows=period`: with `rows=period`, a row of the 4th floor's energy table that is mapped to a meter gives the energy used over the asked range (`getWidgetData`, operator `consumption`, the same read as before with another range). The 3D page sends it, so Floor 4's energy meters (the "Energy by incomer" list, the meter's card and its tag) follow the page's time picker, as Floor 5's do. Without the parameter (the main dashboard's 4th-floor page) a row still gives what the meter used today. Today's EB / DG cards are not changed.
+- The yellow note line of a selected thing's card is removed on both floors of the 3D page.
