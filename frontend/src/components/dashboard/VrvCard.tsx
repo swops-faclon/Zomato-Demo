@@ -9,16 +9,29 @@ import { SetPointEditor } from "./SetPointEditor";
  * that can be edited on screen (demonstration, mapped to no device). Pressing a
  * unit opens its pop-up.
  */
-export function VrvCard({ units, onUnitClick }: { units: VrvUnit[]; onUnitClick?: (label: string) => void }) {
+export function VrvCard({
+  units,
+  onUnitClick,
+  testId = "vrv-card",
+  className = "lg:flex-[494]",
+  tileTestId,
+}: {
+  units: VrvUnit[];
+  onUnitClick?: (label: string, index: number) => void;
+  /** Another floor's card gives its own test id, share of the column and tile test ids; the 5th floor leaves them out. */
+  testId?: string;
+  className?: string;
+  tileTestId?: (index: number) => string;
+}) {
   return (
-    <Panel title="VRV System Status" testId="vrv-card" className="lg:flex-[494]">
+    <Panel title="VRV System Status" testId={testId} className={className}>
       <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-3">
-        {units.map((unit) => {
-          const open = onUnitClick ? () => onUnitClick(unit.label) : undefined;
+        {units.map((unit, index) => {
+          const open = onUnitClick ? () => onUnitClick(unit.label, index) : undefined;
           return (
             <div
-              key={unit.label}
-              data-testid={`vrv-unit-${unitSlug(unit.label)}`}
+              key={tileTestId ? tileTestId(index) : unit.label}
+              data-testid={tileTestId ? tileTestId(index) : `vrv-unit-${unitSlug(unit.label)}`}
               {...(open
                 ? {
                     role: "button",

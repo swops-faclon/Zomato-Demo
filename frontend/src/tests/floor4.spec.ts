@@ -44,7 +44,15 @@ test("main dashboard: the 4th-floor page shows its layout with no values and ask
   await expect(page.getByTestId("f4-ahu-card")).toContainText("Cafeteria Csu");
   await expect(page.getByTestId("f4-vrv-card")).toContainText("Board Room Unit 3");
   await expect(page.getByTestId("f4-yoga-card")).toContainText("ST3 Location");
-  await expect(root).not.toContainText(/\d\s?(kWh|kW|°C|%)/);
+  // No reading is shown. The VRV card's Set Point Temperature is not a reading: it is the 5th floor's on-screen
+  // set point, which starts at 20 °C, so it is left out of the check.
+  const shown = await root.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[data-testid^="vrv-setpoint-"]').forEach((n) => n.remove());
+    return copy.textContent ?? "";
+  });
+  expect(shown).not.toMatch(/\d\s?(kWh|kW|°C|%)/);
+  await expect(page.getByTestId("f4-vrv-card").locator('[data-testid^="vrv-setpoint-"][data-testid$="-edit"]')).toHaveCount(4);
   await page.waitForLoadState("networkidle");
   expect(api).toEqual([]);
   // The tabs are a strip of their own over the top bar, in floor order.
@@ -864,9 +872,9 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await page.keyboard.press("Escape");
   await expect(energy).toHaveCount(0);
   // A unit of the floor's own cards, and a today's box.
-  await page.getByTestId("f4-vrv-board-room-1").click();
-  await expect(page.getByTestId("f4-trend-title")).toHaveText("Board Room Unit 1");
-  await expect(dialog).toHaveAttribute("data-elements", "vrv-board-room-1-temperature");
+  await page.getByTestId("f4-ahu-st1").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("AHU(ST1)");
+  await expect(dialog).toHaveAttribute("data-elements", "ahu-st1");
   await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-trend-vrv.png` });
   await page.getByTestId("f4-trend-close").click();
@@ -1175,21 +1183,26 @@ test("main dashboard, signed in: the CSU, a VRV unit and a Yoga location get the
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-csu-popup.png` });
   await page.getByTestId("ahu-close").click();
 
-  // The VRV unit opens the 5th floor's VRV pop-up, read only (no automation widget).
+  // The VRV card is the 5th floor's: each unit has the info icon and the set point that is edited on screen.
+  await expect(page.locator('[data-testid^="vrv-info-"]')).toHaveCount(4);
+  await expect(page.getByTestId("f4-vrv-card").locator('[data-testid^="vrv-setpoint-"][data-testid$="-edit"]')).toHaveCount(4);
+  // The VRV unit opens the 5th floor's VRV pop-up, with its sample Automation widget.
   await page.getByTestId("f4-vrv-board-room-1").click();
   await expect(page.getByTestId("unit-dialog")).toHaveAttribute("data-device", device.devID);
   await expect(page.getByTestId("unit-title")).toHaveText("Board Room Unit 1");
   const power = read.vrv["vrv-board-room-1"].power;
   await expect(page.getByTestId("unit-power")).toHaveAttribute("data-status", /^(on|off|unknown)$/);
   if (power === 1 || power === 0) await expect(page.getByTestId("unit-power")).toHaveAttribute("data-status", power === 1 ? "on" : "off");
-  await expect(page.getByTestId("unit-automation")).toHaveCount(0);
-  await expect(page.getByTestId("unit-dialog").getByRole("button")).toHaveCount(1);
+  await expect(page.getByTestId("unit-automation")).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-vrv-popup.png` });
   await page.getByTestId("unit-close").click();
-  // A VRV unit without settings is as before.
+  // A VRV unit without settings opens the same pop-up; its on / off is not known, and no device is named.
   await page.getByTestId("f4-vrv-board-room-2").click();
-  await expect(page.getByTestId("f4-trend-dialog")).toBeVisible();
-  await page.getByTestId("f4-trend-close").click();
+  await expect(page.getByTestId("unit-title")).toHaveText("Board Room Unit 2");
+  await expect(page.getByTestId("unit-dialog")).toHaveAttribute("data-device", "");
+  await expect(page.getByTestId("unit-power")).toHaveAttribute("data-status", "unknown");
+  await expect(page.getByTestId("unit-automation")).toBeVisible();
+  await page.getByTestId("unit-close").click();
 
   // The Yoga card is now the 5th floor's: ST1 with its six purifiers; ST3, without settings, has no counts.
   await expect(page.getByTestId("f4-yoga-card")).toHaveCount(0);

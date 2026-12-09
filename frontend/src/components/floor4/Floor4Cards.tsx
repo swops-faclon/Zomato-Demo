@@ -1,8 +1,10 @@
 import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
-import { formatNumber, formatWithUnit } from "@/components/dashboard/format";
+import { formatNumber } from "@/components/dashboard/format";
 import { Panel } from "@/components/dashboard/Panel";
 import { pressable } from "@/components/dashboard/pressable";
-import { vrvWidget, yogaWidget, type Floor4Layout, type Floor4Values } from "@/services/dashboard/floor4";
+import { VrvCard } from "@/components/dashboard/VrvCard";
+import { yogaWidget, type Floor4Layout, type Floor4Values } from "@/services/dashboard/floor4";
+import type { VrvUnit } from "@/services/dashboard/types";
 
 /**
  * AHU / CSU Status of the 4th floor: each unit of the layout. A mapped unit shows the ON or OFF
@@ -26,29 +28,22 @@ export function Floor4AhuCard({ layout, values, onOpen }: { layout: Floor4Layout
   );
 }
 
-/** VRV System Status of the 4th floor: each unit's name with its room temperature and its error reading. */
-export function Floor4VrvCard({ layout, values, onOpen }: { layout: Floor4Layout; values: Floor4Values; /** A press on a unit opens its trend pop-up. */ onOpen: (id: string) => void }) {
+/**
+ * VRV System Status of the 4th floor: the 5th floor's own card (room temperature, the set point that is edited
+ * on screen, and the pop-up of each unit), with the units of this floor's layout.
+ */
+export function Floor4VrvCard({ layout, units, onOpen }: { layout: Floor4Layout; /** The units in the 5th floor's shape, in the layout's order. */ units: VrvUnit[]; onOpen: (id: string) => void }) {
   return (
-    <Panel title="VRV System Status" testId="f4-vrv-card" className="lg:flex-[434]">
-      <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-3">
-        {layout.vrv.map((unit) => {
-          const temperature = values[vrvWidget(unit.id, "temperature")];
-          const error = values[vrvWidget(unit.id, "error")];
-          return (
-            <div key={unit.id} data-testid={`f4-${unit.id}`} {...pressable(() => onOpen(unit.id), `${unit.label}: view trend`)} className="flex min-h-[4.25rem] min-w-0 flex-col rounded bg-[#F3F4F5] p-2">
-              <div className="flex flex-1 items-center justify-between gap-1 px-0.5 text-[14px] leading-none">
-                <span className="truncate text-[#646465]" title={unit.label}>{unit.label}</span>
-                <span className="shrink-0 font-semibold text-[#2B2B2B]">{temperature ? formatWithUnit(temperature.value, temperature.unit || "°C") : ""}</span>
-              </div>
-              <div className="flex flex-1 items-center justify-between gap-2 rounded bg-white px-2 text-[14px] leading-none">
-                <span className="text-[#646465]">Error</span>
-                <span className="shrink-0 font-semibold text-[#2B2B2B]">{error ? formatNumber(error.value, 0) : ""}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </Panel>
+    <VrvCard
+      units={units}
+      testId="f4-vrv-card"
+      className="lg:flex-[434]"
+      tileTestId={(index) => `f4-${layout.vrv[index]?.id ?? index}`}
+      onUnitClick={(_, index) => {
+        const unit = layout.vrv[index];
+        if (unit) onOpen(unit.id);
+      }}
+    />
   );
 }
 

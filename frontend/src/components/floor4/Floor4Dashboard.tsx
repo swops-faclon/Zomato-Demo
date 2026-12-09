@@ -192,23 +192,29 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     if (unit && ahus.equipment[unit.id]) return setOpenAhuUnit(unit.id);
     if (unit) setTrendOpen({ title: unit.label, parts: [[unit.id, "Run status (1 ON, 0 OFF)", ""]] });
   };
-  const openVrv = (id: string) => {
-    const unit = layout.vrv.find((u) => u.id === id);
-    // A unit with pop-up settings opens the same pop-up as the 5th floor's VRV units.
-    if (unit && ahus.vrv[unit.id]) return setOpenVrvUnit(unit.id);
-    if (unit) setTrendOpen({ title: unit.label, parts: [[vrvWidget(unit.id, "temperature"), "Room temperature", "°C"], [vrvWidget(unit.id, "error"), "Error", ""]] });
-  };
+  const openVrv = (id: string) => setOpenVrvUnit(id);
   const openYoga = (id: string) => {
     const location = layout.yoga.find((l) => l.id === id);
     if (location) setTrendOpen({ title: `YOGA · ${location.label}`, parts: [[yogaWidget(location.id), "Total", ""]] });
   };
 
-  // The VRV unit whose pop-up is open, in the 5th floor's shape: on / off from its pop-up settings, room
-  // temperature and error from its own rows of the EDIT table. Read only: no automation widget, no set point.
-  const vrvOpen = layout.vrv.find((u) => u.id === openVrvUnit && ahus.vrv[u.id]);
-  const vrvShown: VrvUnit | null = vrvOpen
-    ? { label: vrvOpen.label, title: vrvOpen.label, roomTemperature: values[vrvWidget(vrvOpen.id, "temperature")]?.value ?? null, setPoint: null, errorCode: values[vrvWidget(vrvOpen.id, "error")]?.value ?? null, power: ahus.vrv[vrvOpen.id].power, devID: ahus.vrv[vrvOpen.id].devID, faultRule: ahus.vrv[vrvOpen.id].faultRule, temperatureLabel: "Room Temperature", automation: false }
-    : null;
+  // The VRV units in the 5th floor's shape, for the 5th floor's own card and pop-up: room temperature and error from
+  // the unit's rows of the EDIT table; on / off, the device and the error rule from its pop-up settings, when it has
+  // them (without them on / off is not known). The Automation widget is the 5th floor's sample, tied to no unit.
+  const vrvUnits: VrvUnit[] = layout.vrv.map((u) => ({
+    label: u.label,
+    title: u.label,
+    roomTemperature: values[vrvWidget(u.id, "temperature")]?.value ?? null,
+    setPoint: null,
+    errorCode: values[vrvWidget(u.id, "error")]?.value ?? null,
+    power: ahus.vrv[u.id]?.power ?? null,
+    devID: ahus.vrv[u.id]?.devID ?? "",
+    faultRule: ahus.vrv[u.id]?.faultRule ?? "nonZero",
+    temperatureLabel: "Room Temperature",
+    automation: true,
+  }));
+  const vrvIndex = layout.vrv.findIndex((u) => u.id === openVrvUnit);
+  const vrvShown: VrvUnit | null = vrvIndex >= 0 ? vrvUnits[vrvIndex] : null;
   // With pop-up settings on a Yoga location, the card is the 5th floor's (ON and OFF counts, purifier list, OFF
   // history). A location without settings keeps its mapped Total and has no counts.
   const yogaShown: YogaLocation[] | null = layout.yoga.some((l) => ahus.yoga[l.id])
@@ -282,13 +288,13 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
           <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} />
           <HvacCard hvac={data.hvac} onMeterClick={openMeter} />
           <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} />
-          <Floor4VrvCard layout={layout} values={values} onOpen={openVrv} />
+          <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} />
           {yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi="/api/floor4/yoga-off-history" className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>
       </div>
       {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={setImage} onSaved={onSaved} onEquipment={() => setAhuRead((n) => n + 1)} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
-      {vrvShown ? <UnitDetail key={vrvShown.label} unit={vrvShown} live={live} onClose={closeVrv} /> : null}
+      {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} /> : null}
       {ahuShown ? (
         <AhuDetail key={ahuShown.id} title={ahuShown.label} place="4th Floor" item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi="/api/floor4/ahu-trend" unitId={ahuShown.id} onClose={closeAhu} />
       ) : null}
