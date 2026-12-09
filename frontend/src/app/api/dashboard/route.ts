@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { getDashboardData, PeriodError } from "@/services/dashboard/data";
 import { IOsenseError } from "@/services/iosense";
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Enter a valid start and end." }, { status: 400 });
   }
   try {
-    const data = await getDashboardData(session.token, period);
+    const data = await getDashboardData(session.token, period, floor5ConfigFor(session.organisation));
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { getUpsDetail, upsUnit } from "@/services/dashboard/upsData";
 import { IOsenseError } from "@/services/iosense";
@@ -13,11 +14,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   }
   const unit = new URL(request.url).searchParams.get("unit") ?? "";
-  if (!upsUnit(unit)) {
+  const config = floor5ConfigFor(session.organisation);
+  if (!upsUnit(unit, config)) {
     return NextResponse.json({ success: false, error: "Unknown unit." }, { status: 400 });
   }
   try {
-    const data = await getUpsDetail(session.token, unit);
+    const data = await getUpsDetail(session.token, unit, config);
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof IOsenseError && e.isAuthError) {

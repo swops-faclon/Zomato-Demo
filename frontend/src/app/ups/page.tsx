@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { UpsTabs } from "@/components/ups/UpsTabs";
 import { UPS_UNITS } from "@/services/dashboard/config";
@@ -19,7 +20,7 @@ async function TabsLoader({ searchParams }: { searchParams: Promise<{ unit?: str
   let live: UpsDetail | null = null;
   if (session) {
     try {
-      live = await getUpsDetail(session.token, asked);
+      live = await getUpsDetail(session.token, asked, floor5ConfigFor(session.organisation));
     } catch (e) {
       if (e instanceof IOsenseError && e.isAuthError) endExpiredSession();
       console.error("[ups] could not load live data:", (e as Error)?.message);

@@ -18,6 +18,8 @@ import { UnitDetail } from "./UnitDetail";
 import { VrvCard } from "./VrvCard";
 import { YogaCard } from "./YogaCard";
 import { ZoneDetail } from "./ZoneDetail";
+import { Floor5Edit } from "@/components/floor5/Floor5Edit";
+import { announceFloorChange, onFloorChange } from "@/components/floorSync";
 
 const REFRESH_MS = 60_000;
 
@@ -72,6 +74,12 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
   const unit = openUnit ? data.vrv.find((u) => u.label === openUnit) : undefined;
   // The range the values on screen were read for; a change of range reloads at once.
   const shown = useRef(initialData.period);
+  // The EDIT table of the floor's data mapping. A saved change (here or in another tab) is counted, and the values are read again at once.
+  const [editing, setEditing] = useState(false);
+  const closeEdit = useCallback(() => setEditing(false), []);
+  const [mappingVersion, setMappingVersion] = useState(0);
+  const readVersion = useRef(0);
+  useEffect(() => onFloorChange(5, () => setMappingVersion((n) => n + 1)), []);
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
 
@@ -93,7 +101,8 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
         if (!controller.signal.aborted) setLoading(false);
       }
     };
-    if (shown.current.startTime !== startTime || shown.current.endTime !== endTime) {
+    if (shown.current.startTime !== startTime || shown.current.endTime !== endTime || readVersion.current !== mappingVersion) {
+      readVersion.current = mappingVersion;
       setLoading(true);
       void load();
     }
@@ -102,7 +111,7 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
       controller.abort();
       clearInterval(timer);
     };
-  }, [live, preset, startTime, endTime]);
+  }, [live, preset, startTime, endTime, mappingVersion]);
 
 
   // While a newly picked range is being read, the figures of the old range are
@@ -132,7 +141,15 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
       data-total-kwh={visible.kpis.totalConsumptionKwh ?? ""}
       className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden"
     >
-      <DashboardHeader>
+      <DashboardHeader
+        actions={
+          live ? (
+            <button type="button" data-testid="f5-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">
+              EDIT
+            </button>
+          ) : null
+        }
+      >
         <TimePicker selection={selection} loading={loading} onChange={setSelection} />
         {live ? null : (
           <p
@@ -167,6 +184,7 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
           <VrvCard units={data.vrv} onUnitClick={setOpenUnit} setPoints={setPoints} onSetPoint={keepSetPoint} />
         </div>
       </div>
+      {editing ? <Floor5Edit onSaved={() => announceFloorChange(5)} onClose={closeEdit} /> : null}
       {openZone ? <ZoneDetail key={openZone} zone={openZone} live={live} onClose={closeZone} /> : null}
       {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} setPoint={setPoints[unit.label] ?? SET_POINT_DEFAULT} /> : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (

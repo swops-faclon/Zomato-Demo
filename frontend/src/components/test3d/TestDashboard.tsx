@@ -285,7 +285,7 @@ export function TestDashboard({
   const { startTime, endTime } = selection.period;
 
   // The two reads of this page, kept here so the refresh button and a returning connection can run them.
-  const loadDashboard = useRef<(() => Promise<boolean>) | null>(null);
+  const loadDashboard = useRef<((queue?: boolean) => Promise<boolean>) | null>(null);
   const loadUps = useRef<(() => Promise<boolean>) | null>(null);
   /** The read of the 4th floor's saved configuration and values, while that floor is open. */
   const loadFloor4 = useRef<(() => Promise<boolean>) | null>(null);
@@ -299,8 +299,13 @@ export function TestDashboard({
     const controller = new AbortController();
     // One read at a time: a timed read is skipped while another is still on its way.
     let busy = false;
-    const load = async () => {
-      if (busy) return false;
+    // A saved change of the floor's mapping that arrives during a read: one more read follows it, so the change is not missed.
+    let again = false;
+    const load = async (queue = false): Promise<boolean> => {
+      if (busy) {
+        if (queue) again = true;
+        return false;
+      }
       busy = true;
       setReading((n) => n + 1);
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
@@ -323,6 +328,10 @@ export function TestDashboard({
         busy = false;
         setReading((n) => n - 1);
         if (!controller.signal.aborted) setLoading(false);
+        if (again && !controller.signal.aborted) {
+          again = false;
+          void load();
+        }
       }
     };
     loadDashboard.current = load;
@@ -330,7 +339,7 @@ export function TestDashboard({
       setLoading(true);
       void load();
     }
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(() => void load(), REFRESH_MS);
     return () => {
       controller.abort();
       clearInterval(timer);
@@ -374,10 +383,10 @@ export function TestDashboard({
   }, [live, preset, startTime, endTime]);
 
   /** Reads everything on the page again, with the same requests as the timed refresh. Nothing else changes. */
-  const refreshAll = useCallback(async () => {
+  const refreshAll = useCallback(async (queue = false) => {
     // The pop-up or UPS dashboard that is open reads its own data again too.
     requestRefresh();
-    const results = await Promise.all([loadDashboard.current?.() ?? false, loadUps.current?.() ?? false, loadMeters.current?.() ?? false, loadFloor4.current?.() ?? false]);
+    const results = await Promise.all([loadDashboard.current?.(queue) ?? false, loadUps.current?.() ?? false, loadMeters.current?.() ?? false, loadFloor4.current?.() ?? false]);
     return results[0];
   }, []);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -400,6 +409,11 @@ export function TestDashboard({
       doneTimer.current = setTimeout(() => setRefreshed(false), 2000);
     }
   };
+  // A change of the 5th floor's data mapping saved on the main dashboard: its readings are read again at once.
+  useEffect(() => {
+    if (!live) return;
+    return onFloorChange(LIVE_FLOOR, () => void refreshAll(true));
+  }, [live, refreshAll]);
   // When the connection comes back, or the tab is looked at again, the page catches up at once.
   useEffect(() => {
     if (!live) return;

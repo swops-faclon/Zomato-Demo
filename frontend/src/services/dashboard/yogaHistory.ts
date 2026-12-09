@@ -1,6 +1,7 @@
 import "server-only";
 import { getDataByTimeRange } from "@/services/iosense";
-import { YOGA_LOCATIONS, YOGA_ON_ABOVE } from "./config";
+import { YOGA_ON_ABOVE } from "./config";
+import { BUILT_IN, type Floor5Config } from "./floor5Config";
 import { PeriodError } from "./data";
 import { DAY_MS, periodProblem, siteParts, siteTime, type Period } from "./period";
 import { purifierStatus, yogaSlug, type PurifierState, type YogaOffBar, type YogaOffHistory, type YogaOffMonth } from "./yoga";
@@ -12,7 +13,7 @@ const PARALLEL = 4;
 /** How far back the reading before the period is looked for. */
 const LOOK_BACK_MS = 60 * 60 * 1000;
 
-export const yogaLocation = (slug: string) => YOGA_LOCATIONS.find((l) => yogaSlug(l.label) === slug && l.purifiers);
+export const yogaLocation = (slug: string, { YOGA_LOCATIONS }: Floor5Config = BUILT_IN) => YOGA_LOCATIONS.find((l) => yogaSlug(l.label) === slug && l.purifiers);
 
 /** Site midnight at the start of the month that holds the instant. */
 function monthStart(time: number): number {
@@ -85,8 +86,8 @@ async function offEvents(token: string, devID: string, sensor: string, period: P
  * that purifier alone, month by month. Read from the purifier's own device and
  * sensor; nothing is filled in when there are no readings.
  */
-export async function getYogaOffHistory(token: string, slug: string, asked: Period, sensor?: string): Promise<YogaOffHistory> {
-  return getLocationOffHistory(token, yogaLocation(slug), asked, sensor);
+export async function getYogaOffHistory(token: string, slug: string, asked: Period, sensor?: string, config: Floor5Config = BUILT_IN): Promise<YogaOffHistory> {
+  return getLocationOffHistory(token, yogaLocation(slug, config), asked, sensor);
 }
 
 /** The same history for a location whose device and purifiers are given by the caller (another floor's own settings). */

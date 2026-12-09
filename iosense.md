@@ -967,3 +967,17 @@ Decoration only; no reading and no API. In the overview the 4th floor has the sa
 - If a read fails, the 3D page keeps the last full configuration and shows the line `t3-f4-error`.
 - Checked on the live page without saving: read again 455 ms after the signal; floor 5 signal caused 0 Floor 4 reads; no console errors.
 - Not built yet: Edit buttons on the 5th floor (its configuration is fixed in `src/services/dashboard/config.ts`).
+
+## 5th floor: EDIT data mapping, as saved changes over the built-in configuration (2026-12-09)
+
+- The built-in 5th-floor configuration (`frontend/src/services/dashboard/config.ts`) is not changed. `floor5Config.ts` puts an organisation's saved changes over it. With nothing saved, the services read the built-in configuration itself, so every device, sensor and cluster is the same as before.
+- Saved file: `frontend/data/floor5-mapping.json` (out of git; `FLOOR5_MAPPING_FILE` sets another path). One entry per organisation; only what differs from the built-in configuration is kept. A user whose organisation is not known has no changes and cannot save.
+- API: `GET /api/floor5/mapping` (40 units with their device and sensors now, 4 clusters, number changed), `PUT /api/floor5/mapping { mapping: { units, clusters } }`. Sign-in needed (401 without); Security Mode rules apply as for every `/api/` path.
+- Validation on save: a changed device, sensor or cluster must be in the user's own IOsense lists (`findUserDevices`, cluster list: the same lists as the 4th floor's EDIT, `/api/floor4/options`). A new device must carry every reading of the unit. Anything else is refused with 400 and nothing is kept.
+- Units (40): 9 zones (temperature, humidity), Battery Room hydrogen, 2 water-leak detectors, 6 energy meters (EB, DG, power), 3 BTU meters, 7 VRV units (on/off, room, set point, error), 2 Yoga locations (6 purifiers each), AHU & CSU status card (7), AHU ST-1 and ST-3 (run, mode, return air, supply air, 9 parameters), CSU run status, CSU pop-up (3), CSU pop-up BTU (3), 4 UPS (device). Clusters (4): Total Consumption, DG Consumption, Peak Demand, Average Temperature.
+- Not editable yet: the UPS page's sensor list (one list for all four UPS), names, and the 5th floor's layout and plan picture.
+- Readers of the configuration (all take the signed-in user's organisation): `/api/dashboard`, `/api/energy-meters`, `/api/energy-trend`, `/api/zone-trend`, `/api/ahu-trend`, `/api/yoga-off-history`, `/api/ups`, the main page, `/test` and the UPS pages. The main dashboard and the 3D page use these same APIs, so one saved change shows on both.
+- Sync: after a save the page sends the `bms-floor-config` signal with floor 5; the main dashboard and the 3D page read the floor again at once.
+- UI: `frontend/src/components/floor5/Floor5Edit.tsx`, opened by the EDIT button of the 5th-floor page (signed in only). "Changed · put back" returns a unit to the built-in values.
+- IOsense functions: no new one. Nothing is sent to a device.
+- Test: `frontend/src/tests/floor5Edit.spec.ts` (test server, own file). Zone-A temperature pointed at sensor HMD of BMSINT_PP6, read by `/api/dashboard` and `/api/zone-trend`, 3D page read again within 15 s, then put back; refused: unknown device, unknown sensor, unknown cluster.

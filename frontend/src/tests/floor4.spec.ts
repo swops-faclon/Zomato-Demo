@@ -788,13 +788,13 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   const device = options.devices.find((d) => d.sensors.length > 0)!;
   const sensor = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
   const cluster = { mode: "cluster", clusterID: options.clusters[0].id };
-  const mapped = { "kpi-consumption": cluster, "energy-eb-today": cluster, "kpi-demand": sensor, "energy-row-sdb-s1-eb": sensor, "vrv-board-room-1-temperature": sensor, "energy-dg-today": sensor, "hvac-btu-1": sensor, "hvac-btu-2": sensor };
+  const mapped = { "kpi-consumption": cluster, "energy-eb-today": cluster, "kpi-demand": sensor, "energy-row-sdb-s1-eb": sensor, "vrv-board-room-1-temperature": sensor, "energy-dg-today": sensor, "hvac-btu-1": sensor, "hvac-btu-2": sensor, "ahu-st3": sensor };
   // The two Totals are calculated, so they cannot be mapped.
   expect((await (await page.request.get("/api/floor4/mapping")).json()).data).not.toHaveProperty("energy-total");
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: mapped } })).ok()).toBe(true);
   await page.goto("/?floor=4");
   const root = page.getByTestId("dashboard-floor4");
-  await expect(root).toHaveAttribute("data-mapped-count", "8");
+  await expect(root).toHaveAttribute("data-mapped-count", "9");
   await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
   await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-state", "ready", { timeout: 90_000 });
 
@@ -890,9 +890,9 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await page.keyboard.press("Escape");
   await expect(energy).toHaveCount(0);
   // A unit of the floor's own cards, and a today's box.
-  await page.getByTestId("f4-ahu-st1").click();
-  await expect(page.getByTestId("f4-trend-title")).toHaveText("AHU(ST1)");
-  await expect(dialog).toHaveAttribute("data-elements", "ahu-st1");
+  await page.getByTestId("f4-ahu-st3").click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("AHU(ST3)");
+  await expect(dialog).toHaveAttribute("data-elements", "ahu-st3");
   await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-trend-vrv.png` });
   await page.getByTestId("f4-trend-close").click();

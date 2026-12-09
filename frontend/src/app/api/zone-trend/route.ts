@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { PeriodError } from "@/services/dashboard/data";
 import { getZoneTrend, isZoneId } from "@/services/dashboard/zoneTrend";
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Send both start and end." }, { status: 400 });
   }
   try {
-    const data = await getZoneTrend(session.token, zone, { startTime: Number(start), endTime: Number(end) });
+    const data = await getZoneTrend(session.token, zone, { startTime: Number(start), endTime: Number(end) }, floor5ConfigFor(session.organisation));
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) {

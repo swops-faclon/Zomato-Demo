@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { UpsDashboard } from "@/components/ups/UpsDashboard";
 import { getUpsDetail, upsUnit } from "@/services/dashboard/upsData";
@@ -21,7 +22,7 @@ async function UpsLoader({ params }: { params: Promise<{ unit: string }> }) {
   let live: UpsDetail | null = null;
   if (session) {
     try {
-      live = await getUpsDetail(session.token, id);
+      live = await getUpsDetail(session.token, id, floor5ConfigFor(session.organisation));
     } catch (e) {
       if (e instanceof IOsenseError && e.isAuthError) endExpiredSession();
       console.error("[ups] could not load live data:", (e as Error)?.message);

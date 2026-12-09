@@ -1,6 +1,7 @@
 import "server-only";
 import { getLastDataPoints, getWidgetData, type LastDataPoint } from "@/services/iosense";
 import { SITE_TIMEZONE, ZONE_DETAILS, type ZoneDetailConfig } from "./config";
+import { BUILT_IN, zoneDetailOf, type Floor5Config } from "./floor5Config";
 import { PeriodError } from "./data";
 import { periodProblem, type Period } from "./period";
 import type { CalloutId } from "./types";
@@ -29,8 +30,8 @@ export const isZoneId = (id: string): id is CalloutId => Object.hasOwn(ZONE_DETA
  * Temperature and humidity are means; a leak status is the last one of each stretch.
  * Two requests in parallel; every series is kept apart by its device and sensor.
  */
-export function getZoneTrend(token: string, zone: CalloutId, asked: Period): Promise<ZoneTrend> {
-  return sensorTrend(token, zone, ZONE_DETAILS[zone], asked);
+export function getZoneTrend(token: string, zone: CalloutId, asked: Period, config: Floor5Config = BUILT_IN): Promise<ZoneTrend> {
+  return sensorTrend(token, zone, zoneDetailOf(config, zone), asked);
 }
 
 /** The same read for the sensors given (the 4th floor's zones take theirs from the saved mapping). */

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { PeriodError } from "@/services/dashboard/data";
 import { isEnergySource } from "@/services/dashboard/energy";
-import { getEnergyTrend, isEnergyMeter } from "@/services/dashboard/energyTrend";
+import { energyMeterSensor, getEnergyTrend } from "@/services/dashboard/energyTrend";
 import { IOsenseError } from "@/services/iosense";
 
 /**
@@ -17,7 +18,8 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const meter = params.get("meter") ?? "";
   const source = params.get("source") ?? "";
-  if (!isEnergyMeter(meter)) {
+  const config = floor5ConfigFor(session.organisation);
+  if (!config.ENERGY_METERS.some((m) => m.devID === meter)) {
     return NextResponse.json({ success: false, error: "Unknown energy source." }, { status: 400 });
   }
   if (!isEnergySource(source)) {
@@ -30,7 +32,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Send both start and end." }, { status: 400 });
   }
   try {
-    const data = await getEnergyTrend(session.token, meter, source, { startTime: Number(start), endTime: Number(end) });
+    const data = await getEnergyTrend(session.token, meter, source, { startTime: Number(start), endTime: Number(end) }, energyMeterSensor(meter, source, config));
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) {

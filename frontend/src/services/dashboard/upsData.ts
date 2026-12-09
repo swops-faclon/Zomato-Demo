@@ -1,10 +1,11 @@
 import "server-only";
 import { getLastDataPoints, type DeviceSensorPair, type LastDataPoint } from "@/services/iosense";
-import { UPS_PAGE, UPS_STATUS_SENSOR, UPS_UNITS } from "./config";
+import { UPS_PAGE, UPS_STATUS_SENSOR } from "./config";
+import { BUILT_IN, type Floor5Config } from "./floor5Config";
 import { upsState } from "./runStatus";
 import type { UpsDetail, UpsPhaseRow, UpsReading } from "./ups";
 
-export const upsUnit = (id: string) => UPS_UNITS.find((u) => u.id === id);
+export const upsUnit = (id: string, { UPS_UNITS }: Floor5Config = BUILT_IN) => UPS_UNITS.find((u) => u.id === id);
 
 /** Every sensor of a UPS's page. */
 const PAGE_SENSORS = [UPS_STATUS_SENSOR, ...UPS_PAGE.phases.flatMap((row) => row.sensors), ...Object.values(UPS_PAGE.battery), ...UPS_PAGE.alarms.map((x) => x.sensor)];
@@ -13,8 +14,8 @@ const PAGE_SENSORS = [UPS_STATUS_SENSOR, ...UPS_PAGE.phases.flatMap((row) => row
  * The readings of one UPS's page, in one IOsense request. Without a token
  * (signed out) the same shape comes back with no values.
  */
-export async function getUpsDetail(token: string | null, id: string): Promise<UpsDetail | null> {
-  const unit = upsUnit(id);
+export async function getUpsDetail(token: string | null, id: string, config: Floor5Config = BUILT_IN): Promise<UpsDetail | null> {
+  const unit = upsUnit(id, config);
   if (!unit) return null;
   const pairs: DeviceSensorPair[] = PAGE_SENSORS.map((sensor) => ({ devID: unit.devID, sensor }));
   const points = token ? await getLastDataPoints(token, pairs) : [];

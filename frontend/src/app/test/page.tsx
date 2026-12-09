@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { endExpiredSession } from "@/auth/dal";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
@@ -25,7 +26,7 @@ async function TestLoader() {
   let live: DashboardData | null = null;
   if (session && !locked) {
     try {
-      live = await getDashboardData(session.token);
+      live = await getDashboardData(session.token, undefined, floor5ConfigFor(session.organisation));
     } catch (e) {
       if (e instanceof IOsenseError && e.isAuthError) endExpiredSession();
       console.error("[test3d] could not load live data:", (e as Error)?.message);

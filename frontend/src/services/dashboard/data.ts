@@ -8,30 +8,8 @@ import {
   type WidgetConfig,
   type WidgetData,
 } from "@/services/iosense";
-import {
-  BTU_ENERGY_SENSOR,
-  BTU_METERS,
-  CLIMATE_DEVICES,
-  CSU,
-  CSU_MONITOR,
-  ENERGY_METERS,
-  ENERGY_SENSOR,
-  DG_ENERGY_SENSOR,
-  HYDROGEN,
-  LEAK_DEVICES,
-  LEAK_SENSORS,
-  POWER_SENSOR,
-  SITE_TIMEZONE,
-  SITE_UTC_OFFSET_MS,
-  UPS_STATUS_SENSOR,
-  UPS_UNITS,
-  VRV_UNITS,
-  RUN_STATUS_UNITS,
-  YOGA_LOCATIONS,
-  YOGA_ON_ABOVE,
-  YOGA_REALTIME_MS,
-  ZONE_IDS,
-} from "./config";
+import { SITE_TIMEZONE, SITE_UTC_OFFSET_MS, UPS_STATUS_SENSOR, YOGA_ON_ABOVE, YOGA_REALTIME_MS, ZONE_IDS } from "./config";
+import { BUILT_IN, type Floor5Config } from "./floor5Config";
 import { controlMode, deltaT } from "./ahu";
 import { runState, upsState } from "./runStatus";
 import { csuMode, tripState } from "./csu";
@@ -62,15 +40,16 @@ const mean = (values: (number | null)[]): number | null => {
 };
 
 /** Every device/sensor pair the dashboard shows as a "latest value". */
-function latestValuePairs(): DeviceSensorPair[] {
+function latestValuePairs(config: Floor5Config): DeviceSensorPair[] {
+  const { CLIMATE_DEVICES, CLIMATE_SENSORS, LEAK_DEVICES, LEAK_SENSOR_OF, HYDROGEN, ENERGY_METERS, YOGA_LOCATIONS, VRV_UNITS, CSU, RUN_STATUS_UNITS, CSU_MONITOR, UPS_UNITS } = config;
   const pairs: DeviceSensorPair[] = [];
   const add = (devID: string, ...sensors: string[]) =>
     sensors.forEach((sensor) => pairs.push({ devID, sensor }));
 
-  Object.values(CLIMATE_DEVICES).forEach((devID) => add(devID, "TEMP", "HMD"));
-  Object.values(LEAK_DEVICES).forEach((devID) => add(devID, ...LEAK_SENSORS));
+  (Object.entries(CLIMATE_DEVICES) as [CalloutId, string][]).forEach(([id, devID]) => add(devID, CLIMATE_SENSORS[id]!.temperature, CLIMATE_SENSORS[id]!.humidity));
+  (Object.entries(LEAK_DEVICES) as [CalloutId, string][]).forEach(([id, devID]) => add(devID, LEAK_SENSOR_OF[id]!));
   add(HYDROGEN.devID, HYDROGEN.sensor);
-  ENERGY_METERS.forEach((m) => add(m.devID, POWER_SENSOR));
+  ENERGY_METERS.forEach((m) => add(m.devID, m.power));
   YOGA_LOCATIONS.forEach((y) => add(y.devID, ...(y.purifiers ?? []).map((p) => p.sensor)));
   VRV_UNITS.forEach((u) => add(u.devID, u.room, u.setPoint, u.error, u.power));
   add(CSU.devID, CSU.on, CSU.off, CSU.trip, CSU.st1Auto, CSU.st1Manual, CSU.st3Auto, CSU.st3Manual);
@@ -255,7 +234,10 @@ export async function clusterValue(
 export async function getDashboardData(
   token: string | null,
   requested?: Period,
+  /** The floor's configuration for the user's organisation (floor5Store); left out, the built-in one. */
+  config: Floor5Config = BUILT_IN,
 ): Promise<DashboardData> {
+  const { CLIMATE_DEVICES, CLIMATE_SENSORS, LEAK_DEVICES, LEAK_SENSOR_OF, HYDROGEN, ENERGY_METERS, BTU_METERS, YOGA_LOCATIONS, VRV_UNITS, CSU, RUN_STATUS_UNITS, CSU_MONITOR, UPS_UNITS } = config;
   const now = Date.now();
   const asked = requested ?? presetPeriod(DEFAULT_PRESET, now);
   const problem = periodProblem(asked, now);
@@ -266,18 +248,19 @@ export async function getDashboardData(
   const earlier = comparisonPeriod(period);
   // Signed out (token null): no requests, so every box is empty.
   const today = presetPeriod("today", now);
-  const btuSensors = BTU_METERS.filter((m) => m.devID).map((m) => ({ devID: m.devID!, sensor: BTU_ENERGY_SENSOR }));
+  const btuSensors = BTU_METERS.filter((m) => m.devID).map((m) => ({ devID: m.devID!, sensor: m.sensor }));
   const tableSensors = ENERGY_METERS.flatMap((m) => [
-    { devID: m.devID, sensor: ENERGY_SENSOR },
-    { devID: m.devID, sensor: DG_ENERGY_SENSOR },
+    { devID: m.devID, sensor: m.eb },
+    { devID: m.devID, sensor: m.dg },
   ]);
   const yesterday = presetPeriod("yesterday", now);
   // The clusters of the signed-in user's own organisation (clusters.ts); a cluster it does not have gives no figure.
-  const clusters = token ? await clusterIdsFor(token) : null;
+  // A cluster the organisation chose takes the place of the built-in one.
+  const clusters = token ? { ...(await clusterIdsFor(token)), ...config.CLUSTER_IDS } : null;
   const clusterFigure = (id: string | null | undefined, ...rest: [Period, ClusterReading, ("noData" | "value")?]) =>
     token && id ? clusterValue(token, rest[0], id, rest[1], rest[2]) : Promise.resolve(null);
   const [latestResult, consumptionResult, tableResult, currentTotal, currentPeak, currentTemperature, previousTotal, previousPeak, previousTemperature, ebToday, ebYesterday, dgToday, dgYesterday] = await Promise.allSettled([
-    token ? getLastDataPoints(token, latestValuePairs()) : Promise.resolve<LastDataPoint[]>([]),
+    token ? getLastDataPoints(token, latestValuePairs(config)) : Promise.resolve<LastDataPoint[]>([]),
     // The BTU boxes: cooling energy today (00:00 to now), whatever range is picked.
     token ? periodConsumption(token, today, btuSensors) : Promise.resolve(new Map<string, number>()),
     // The source table: grid (D30) and generator (D66) energy of each incomer today (00:00 to now).
@@ -327,11 +310,11 @@ export async function getDashboardData(
   // Floor plan callouts
   const callouts = {} as Record<CalloutId, CalloutData>;
   for (const [id, devID] of Object.entries(CLIMATE_DEVICES) as [CalloutId, string][]) {
-    callouts[id] = { temperature: read(devID, "TEMP"), humidity: read(devID, "HMD") };
+    callouts[id] = { temperature: read(devID, CLIMATE_SENSORS[id]!.temperature), humidity: read(devID, CLIMATE_SENSORS[id]!.humidity) };
   }
   callouts.batteryRoom.hydrogen = read(HYDROGEN.devID, HYDROGEN.sensor);
   for (const [id, devID] of Object.entries(LEAK_DEVICES) as [CalloutId, string][]) {
-    callouts[id] = { leakZones: LEAK_SENSORS.map((sensor) => read(devID, sensor).value) };
+    callouts[id] = { leakZones: [read(devID, LEAK_SENSOR_OF[id]!).value] };
   }
 
   // Energy
@@ -339,19 +322,19 @@ export async function getDashboardData(
   const energyRows = ENERGY_METERS.map((m) => ({
     label: m.label,
     devID: m.devID,
-    ebKwh: table.get(`${m.devID}/${ENERGY_SENSOR}`) ?? null,
+    ebKwh: table.get(`${m.devID}/${m.eb}`) ?? null,
     // A meter with no generator reading today shows 0, once IOsense has answered.
-    dgKwh: table.get(`${m.devID}/${DG_ENERGY_SENSOR}`) ?? (tableAnswered ? 0 : null),
+    dgKwh: table.get(`${m.devID}/${m.dg}`) ?? (tableAnswered ? 0 : null),
   }));
   const ebKwh = sum(energyRows.map((r) => r.ebKwh));
   const dgKwh = sum(energyRows.map((r) => r.dgKwh));
-  const demandKw = sum(ENERGY_METERS.map((m) => read(m.devID, POWER_SENSOR).value));
+  const demandKw = sum(ENERGY_METERS.map((m) => read(m.devID, m.power).value));
 
   // HVAC (BTU meters)
   const btuMeters = BTU_METERS.map((m) => ({
     label: m.label,
     // No device yet: the placeholder figure from config (dummy data), only when signed in.
-    value: m.devID ? used(m.devID, BTU_ENERGY_SENSOR) : token ? (m.placeholderKwh ?? null) : null,
+    value: m.devID ? used(m.devID, m.sensor) : token ? (m.placeholderKwh ?? null) : null,
     unit: "kWh",
   }));
 

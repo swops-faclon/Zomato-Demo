@@ -1,6 +1,7 @@
 import "server-only";
 import { getWidgetData } from "@/services/iosense";
-import { DG_ENERGY_SENSOR, ENERGY_METERS, ENERGY_SENSOR, SITE_TIMEZONE } from "./config";
+import { DG_ENERGY_SENSOR, ENERGY_SENSOR, SITE_TIMEZONE } from "./config";
+import { BUILT_IN, type Floor5Config } from "./floor5Config";
 import { PeriodError } from "./data";
 import type { EnergySource, EnergyTrend } from "./energy";
 import { periodProblem, type Period } from "./period";
@@ -15,7 +16,8 @@ const TIME_BUCKET: Record<Periodicity, string[]> = {
 /** The sensor behind each feed: the same two the source table reads. */
 const SENSOR: Record<EnergySource, string> = { eb: ENERGY_SENSOR, dg: DG_ENERGY_SENSOR };
 
-export const isEnergyMeter = (devID: string) => ENERGY_METERS.some((m) => m.devID === devID);
+/** The sensor of the asked feed on the 5th floor's incomer of this device; undefined when the device is no incomer of the floor. */
+export const energyMeterSensor = (devID: string, source: EnergySource, { ENERGY_METERS }: Floor5Config = BUILT_IN): string | undefined => ENERGY_METERS.find((m) => m.devID === devID)?.[source];
 
 /**
  * An energy source's pop-up: the energy one incomer drew from the grid (EB) or

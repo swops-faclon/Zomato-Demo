@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { PeriodError } from "@/services/dashboard/data";
 import { getYogaOffHistory, yogaLocation } from "@/services/dashboard/yogaHistory";
@@ -17,7 +18,8 @@ export async function GET(request: Request) {
   }
   const params = new URL(request.url).searchParams;
   const location = params.get("location") ?? "";
-  if (!yogaLocation(location)) {
+  const config = floor5ConfigFor(session.organisation);
+  if (!yogaLocation(location, config)) {
     return NextResponse.json({ success: false, error: "Unknown location." }, { status: 400 });
   }
   const start = params.get("start");
@@ -27,7 +29,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Send both start and end." }, { status: 400 });
   }
   try {
-    const data = await getYogaOffHistory(session.token, location, { startTime: Number(start), endTime: Number(end) }, params.get("sensor") || undefined);
+    const data = await getYogaOffHistory(session.token, location, { startTime: Number(start), endTime: Number(end) }, params.get("sensor") || undefined, config);
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) {

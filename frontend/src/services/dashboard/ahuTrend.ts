@@ -1,7 +1,8 @@
 import "server-only";
 import { getWidgetData } from "@/services/iosense";
 import type { AhuTrend } from "./ahu";
-import { CSU_MONITOR, RUN_STATUS_UNITS, SITE_TIMEZONE, UPS_PAGE, UPS_UNITS } from "./config";
+import { SITE_TIMEZONE, UPS_PAGE } from "./config";
+import { BUILT_IN, type Floor5Config } from "./floor5Config";
 import { PeriodError } from "./data";
 import { periodProblem, type Period } from "./period";
 import { runSlug } from "./runStatus";
@@ -22,7 +23,7 @@ const TIME_BUCKET: Record<Periodicity, string[]> = {
  * line per phase (r, y, b), and battery (positive and negative battery voltage).
  * Undefined for a unit that has no chart.
  */
-export function trendUnit(slug: string): { devID: string; metrics: Record<string, Record<string, string>> } | undefined {
+export function trendUnit(slug: string, { CSU_MONITOR, RUN_STATUS_UNITS, UPS_UNITS }: Floor5Config = BUILT_IN): { devID: string; metrics: Record<string, Record<string, string>> } | undefined {
   const unit = RUN_STATUS_UNITS.find((u) => runSlug(u.label) === slug);
   if (unit?.card) {
     const metrics: Record<string, Record<string, string>> = { temperature: { supply: unit.card.supplyAir, return: unit.card.returnAir } };
@@ -57,8 +58,8 @@ export function trendUnit(slug: string): { devID: string; metrics: Record<string
  * hour, day or month of the period. One request; each line is found by its
  * own device and sensor, so two lines cannot swap.
  */
-export async function getAhuTrend(token: string, slug: string, asked: Period, metric = "temperature"): Promise<AhuTrend> {
-  const unit = trendUnit(slug);
+export async function getAhuTrend(token: string, slug: string, asked: Period, metric = "temperature", config: Floor5Config = BUILT_IN): Promise<AhuTrend> {
+  const unit = trendUnit(slug, config);
   if (!unit) throw new PeriodError("Unknown unit.");
   return getUnitTrend(token, slug, unit, asked, metric);
 }
