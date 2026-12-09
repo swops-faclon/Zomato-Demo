@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FLOOR_LEVELS, FLOOR_NAME_MAX, levelInName, type FloorRecord } from "@/services/dashboard/floors";
 
-const TYPES = /\.(png|jpe?g)$/i;
+const TYPES = /\.(png|jpe?g|svg)$/i;
 const MAX = 5 * 1024 * 1024;
 const BUILT_IN_NAMES = ["4th floor", "5th floor"];
 const field = "w-full rounded border border-[#CBD5E2] bg-white px-3 py-2 text-[14px] text-[#192839] outline-none focus:border-[#2F55D4] focus:shadow-[0_0_0_3px_rgba(47,85,212,0.15)]";
@@ -42,7 +42,7 @@ export function AddFloorDialog({ floors, onAdded, onClose }: { floors: FloorReco
 
   const choose = (chosen: File | undefined) => {
     if (!chosen) return;
-    if (!TYPES.test(chosen.name)) return setError("Use a PNG, JPG or JPEG image.");
+    if (!TYPES.test(chosen.name)) return setError("Use a PNG, JPG, JPEG or SVG image.");
     if (chosen.size > MAX) return setError("The image is larger than 5 MB.");
     setError("");
     URL.revokeObjectURL(made.current);
@@ -111,8 +111,8 @@ export function AddFloorDialog({ floors, onAdded, onClose }: { floors: FloorReco
                 <button type="button" data-testid="floor-add-choose" onClick={() => input.current?.click()} className="cursor-pointer rounded border border-[#2F55D4] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2F55D4] hover:bg-[#E6EBFA]">
                   {file ? "Choose another file" : "Choose file"}
                 </button>
-                <span className="text-[12px]">PNG, JPG or JPEG · up to 5 MB</span>
-                <input ref={input} type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" data-testid="floor-add-file" className="hidden" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} />
+                <span className="text-[12px]">PNG, JPG, JPEG or SVG · up to 5 MB</span>
+                <input ref={input} type="file" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" data-testid="floor-add-file" className="hidden" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} />
               </div>
             </div>
           </div>

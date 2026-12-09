@@ -54,6 +54,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   const json = async <T,>(url: string) => (await (await page.request.get(url)).json()).data as T;
   const floors = async () => (await json<{ floors: FloorRecord[] }>("/api/floors")).floors;
   const png = planPng();
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500"><rect width="1200" height="500" fill="#EAF0FF" stroke="#40566D" stroke-width="12"/><path d="M600 0V500M0 250H600" stroke="#40566D" stroke-width="12"/></svg>');
   const add = (name: string, number: number | string, image: Buffer | null = png, file = "plan.png") =>
     page.request.post("/api/floors", { multipart: { name, number: String(number), ...(image ? { image: { name: file, mimeType: "image/png", buffer: image } } : {}) } });
 
@@ -104,11 +105,17 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   await page.getByTestId("floor-add-save").click();
   await expect(page.getByTestId("floor-add-error")).toHaveText("Upload the picture of the floor’s layout.");
   await page.getByTestId("floor-add-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
-  await expect(page.getByTestId("floor-add-error")).toHaveText("Use a PNG, JPG or JPEG image.");
+  await expect(page.getByTestId("floor-add-error")).toHaveText("Use a PNG, JPG, JPEG or SVG image.");
   await expect(page.getByTestId("floor-add-preview")).toHaveCount(0);
   await page.getByTestId("floor-add-file").setInputFiles({ name: "sixth-floor.png", mimeType: "image/png", buffer: png });
   await expect(page.getByTestId("floor-add-preview")).toHaveAttribute("src", /^blob:/);
   await expect(page.getByTestId("floor-add-error")).toHaveCount(0);
+  // An SVG picture is taken too.
+  await page.getByTestId("floor-add-file").setInputFiles({ name: "sixth-floor.svg", mimeType: "image/svg+xml", buffer: svg });
+  await expect(page.getByTestId("floor-add-preview")).toHaveAttribute("src", /^blob:/);
+  await expect(page.getByTestId("floor-add-error")).toHaveCount(0);
+  await expect(page.getByTestId("floor-add-drop")).toContainText("sixth-floor.svg");
+  await page.getByTestId("floor-add-file").setInputFiles({ name: "sixth-floor.png", mimeType: "image/png", buffer: png });
   // Cancel keeps nothing.
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-add.png` });
   await page.getByTestId("floor-add-cancel").click();
@@ -256,12 +263,16 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   if (SHOTS) await three.screenshot({ path: `${SHOTS}/floors-3d-overview.png` });
 
   // A second floor has nothing of the first.
-  const second = await add("Level 7 Labs", 7);
+  const second = await add("Level 7 Labs", 7, svg, "plan.svg");
   expect(second.ok()).toBe(true);
   const seven = ((await second.json()).data as { floor: FloorRecord }).floor;
   expect((await floors()).map((f) => [f.number, f.name])).toEqual([[6, "6th Floor"], [7, "Level 7 Labs"]]);
   const sevenLayout = await json<{ layout: Floor4Layout }>(`/api/floors/${seven.id}/layout`);
   expect(sevenLayout.layout.zones).toEqual([]);
+  // Its picture was given as an SVG, and is served as one that cannot run anything.
+  const sevenImage = await page.request.get(`/api/floors/${seven.id}/image`);
+  expect(sevenImage.headers()["content-type"]).toBe("image/svg+xml");
+  expect(sevenImage.headers()["content-security-policy"]).toContain("sandbox");
   expect(sevenLayout.layout.vrv).toEqual([]);
   expect(await json(`/api/floors/${seven.id}/mapping`)).toEqual({});
   // The first floor's element ids are not elements of the second: nothing is kept there.
