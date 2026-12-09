@@ -50,7 +50,8 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
     return g;
   }, []);
 
-  const live = n === LIVE_FLOOR;
+  // The 4th and the 5th floor are the two floors at work: the same glass, edges and light inside.
+  const live = isMonitored(n);
   const glass = hover && overview ? "#5EF2E4" : live ? "#2BB8B0" : "#1B6B70";
   useFrame((_, dt) => {
     const g = group.current;
@@ -108,7 +109,7 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
       </lineSegments>
       {overview && !inert ? (
         <group position={[-W / 2 - 2.6, SHELL_HEIGHT / 2, D / 2]}>
-          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live || n === LAYOUT_FLOOR ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
+          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
         </group>
       ) : null}
     </group>

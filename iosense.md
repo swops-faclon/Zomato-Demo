@@ -953,3 +953,7 @@ Decoration and wording only; no reading and no API. In the building overview Flo
 
 - `GET /api/floor4/values?start=&end=&rows=period`: with `rows=period`, a row of the 4th floor's energy table that is mapped to a meter gives the energy used over the asked range (`getWidgetData`, operator `consumption`, the same read as before with another range). The 3D page sends it, so Floor 4's energy meters (the "Energy by incomer" list, the meter's card and its tag) follow the page's time picker, as Floor 5's do. Without the parameter (the main dashboard's 4th-floor page) a row still gives what the meter used today. Today's EB / DG cards are not changed.
 - The yellow note line of a selected thing's card is removed on both floors of the 3D page.
+
+## 3D page, building overview: Floor 4 looks and behaves as Floor 5 (2026-12-09)
+
+Decoration only; no reading and no API. In the overview the 4th floor has the same glass, edges and tag colour as the 5th, the same warm light inside in the evening and at night (lit floor, far walls, ceiling lights), and its glass takes the warm colour together with the 5th floor's, driven by the one time-of-day value. Its people are of the same kind as the 5th floor's, in an arrangement of their own. The opened floors, the other floors, the facade and the surroundings are not changed.

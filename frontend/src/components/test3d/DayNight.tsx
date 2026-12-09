@@ -3,7 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { FLOOR_GAP, floorY, LIVE_FLOOR } from "./Building";
+import { FLOOR_GAP, floorY, LAYOUT_FLOOR, LIVE_FLOOR } from "./Building";
 import { LAND_COLOUR } from "./CampusLife";
 import { DAY_MODES, type DayMode } from "./daytime";
 import { FLOOR } from "./model";
@@ -259,22 +259,24 @@ export function DayNight({ mode, overview, lit, groundY }: { mode: DayMode; over
           ))}
         </group>
       </group>
-      {/* The 5th floor, the one floor at work, lit from inside with warm white light: the lit floor, the far walls, and rows of ceiling lights. */}
-      <group ref={glow} visible={false} position-y={floorY(LIVE_FLOOR)}>
-        <mesh position-y={0.03} rotation-x={-Math.PI / 2} raycast={noRaycast} userData={{ share: 0.8 }}>
-          <planeGeometry args={[W - 0.6, D - 0.6]} />
-          <meshBasicMaterial color="#FFE6BC" transparent opacity={0} depthWrite={false} toneMapped={false} />
-        </mesh>
-        <mesh position-y={(FLOOR_GAP - 0.5) / 2} raycast={noRaycast} userData={{ share: 0.3 }}>
-          <boxGeometry args={[W - 0.4, FLOOR_GAP - 0.7, D - 0.4]} />
-          <meshBasicMaterial color="#FFDFAE" side={THREE.BackSide} transparent opacity={0} depthWrite={false} toneMapped={false} />
-        </mesh>
-        {CEILING_LIGHTS.map(([x, z]) => (
-          <mesh key={`${x}/${z}`} position={[x, FLOOR_GAP - 0.72, z]} raycast={noRaycast} userData={{ share: 0.95 }}>
-            <boxGeometry args={[1.5, 0.05, 0.16]} />
-            <meshBasicMaterial color="#FFF6E4" transparent opacity={0} depthWrite={false} toneMapped={false} />
-          </mesh>
-        ))}
+      {/* The two floors at work (the 5th and the 4th), each lit from inside with the same warm white light: the lit floor, the far walls, and rows of ceiling lights. */}
+      <group ref={glow} visible={false}>
+        {[LIVE_FLOOR, LAYOUT_FLOOR].flatMap((n) => [
+          <mesh key={`floor-${n}`} position-y={floorY(n) + 0.03} rotation-x={-Math.PI / 2} raycast={noRaycast} userData={{ share: 0.8 }}>
+            <planeGeometry args={[W - 0.6, D - 0.6]} />
+            <meshBasicMaterial color="#FFE6BC" transparent opacity={0} depthWrite={false} toneMapped={false} />
+          </mesh>,
+          <mesh key={`walls-${n}`} position-y={floorY(n) + (FLOOR_GAP - 0.5) / 2} raycast={noRaycast} userData={{ share: 0.3 }}>
+            <boxGeometry args={[W - 0.4, FLOOR_GAP - 0.7, D - 0.4]} />
+            <meshBasicMaterial color="#FFDFAE" side={THREE.BackSide} transparent opacity={0} depthWrite={false} toneMapped={false} />
+          </mesh>,
+          ...CEILING_LIGHTS.map(([x, z]) => (
+            <mesh key={`${n}/${x}/${z}`} position={[x, floorY(n) + FLOOR_GAP - 0.72, z]} raycast={noRaycast} userData={{ share: 0.95 }}>
+              <boxGeometry args={[1.5, 0.05, 0.16]} />
+              <meshBasicMaterial color="#FFF6E4" transparent opacity={0} depthWrite={false} toneMapped={false} />
+            </mesh>
+          )),
+        ])}
       </group>
     </>
   );

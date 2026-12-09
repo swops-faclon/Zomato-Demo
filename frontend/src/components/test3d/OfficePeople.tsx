@@ -53,7 +53,18 @@ const PEOPLE: Person[] = [
   { activity: "stand", at: [13.6, 2.9], face: -0.9 },
 ];
 
+/** The same people on the other side of the floor, at another moment of their walks: a floor of its own, not a copy. */
+const OTHER: Person[] = PEOPLE.map((p) => ({
+  ...p,
+  at: p.at ? [-p.at[0], p.at[1]] : undefined,
+  path: p.path?.map(([x, z]): Vec2 => [-x, z]),
+  face: p.face === undefined ? undefined : -p.face,
+}));
+
 export function OfficePeople({ floor = LIVE_FLOOR }: { /** The floor the people are seen on; the 5th when not given. */ floor?: number }) {
+  // The 5th floor is as it always was; another floor has its own arrangement of the same kind of people.
+  const own = floor !== LIVE_FLOOR;
+  const people = own ? OTHER : PEOPLE;
   const ref = useRef<THREE.Group>(null);
   // Drawn after the glass of the facade, so the glass does not wash them out. Slabs and other
   // solid parts still hide them: the building itself is not changed.
@@ -67,13 +78,13 @@ export function OfficePeople({ floor = LIVE_FLOOR }: { /** The floor the people 
   }, []);
   return (
     <group ref={ref} position-y={floorY(floor)}>
-      {PEOPLE.map((p, i) => (
+      {people.map((p, i) => (
         <Figure
           key={i}
           {...p}
-          offset={i * 3.7}
+          offset={i * 3.7 + (own ? 11.3 : 0)}
           scale={SCALE}
-          shirt={SHIRTS[i % SHIRTS.length]}
+          shirt={SHIRTS[(i + (own ? 3 : 0)) % SHIRTS.length]}
           trousers={TROUSERS[(i * 3) % TROUSERS.length]}
           hair={HAIR[(i * 2) % HAIR.length]}
           skin={SKINS[(i * 5) % SKINS.length]}
