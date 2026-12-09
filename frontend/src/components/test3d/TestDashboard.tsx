@@ -652,7 +652,8 @@ export function TestDashboard({
           <div key={name} className="t3-row"><span>{name}</span><b>{value}</b></div>
         ))}
       </div>
-      {!item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
+      {/* The 4th floor's card has no note line (user's request, 2026-12-09). */}
+      {four ? null : !item.placed ? <p className="t3-note">Its place is not on the floor plan, so it stands on the strip in front of the floor.</p> : item.note ? <p className="t3-note">{item.note}</p> : null}
       {four ? (
 item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>{item.kind === "yoga" && item.popup ? "Open OFF history" : "Open details and charts"}</button> : null
       ) : item.kind === "ups" ? (
