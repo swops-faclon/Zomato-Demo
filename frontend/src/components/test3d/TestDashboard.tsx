@@ -512,7 +512,10 @@ export function TestDashboard({
   /** What the cards of the open floor show: the live data, or the 4th floor's empty values. */
   const fd = four ? blank : data;
   const fLive = live && (!four || f4Mapped > 0);
-  const items = useMemo(() => (four ? buildFloor4Items(f4.layout, f4.values, f4.mapping, f4.equipment) : buildItems(view, live, ups)), [four, view, live, ups, f4]);
+  // The 4th floor has zones, energy meters (EB and DG), AHU, CSU, VRV and Yoga air purifiers only:
+  // no UPS and no water leak detection is listed, counted or drawn for it.
+  const systems = four ? SYSTEMS.filter((s) => s.id !== "ups" && s.id !== "wld") : SYSTEMS;
+  const items = useMemo(() => (four ? buildFloor4Items(f4.layout, f4.values, f4.mapping, f4.equipment, !f4.image) : buildItems(view, live, ups)), [four, view, live, ups, f4]);
   const item = selected ? items.find((i) => i.key === selected) : undefined;
   const select = useCallback((key: string | null) => setSelected(key), []);
   // A visitor looks at the floor only: a click on a zone or a piece of equipment selects nothing.
@@ -582,7 +585,7 @@ export function TestDashboard({
     ...alarms.filter((i) => i.kind !== "ups").map((i) => ({ key: i.key, text: `${i.name}: ${i.state}`, tone: i.tone })),
     ...upsAlarmLines.map((a) => ({ ...a, tone: "bad" as const })),
   ];
-  const health = (["hvac", "vrv", "ups", "yoga"] as const).map((id) => {
+  const health = (["hvac", "vrv", "ups", "yoga"] as const).filter((id) => !four || id !== "ups").map((id) => {
     const group = bySystem(id);
     return { id, label: SYSTEMS.find((s) => s.id === id)!.label, total: group.length, on: group.filter((i) => i.state === "ON").length, off: group.filter((i) => i.state === "OFF").length, fault: group.filter((i) => i.tone === "bad").length };
   });
@@ -749,7 +752,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
       {walking ? null : onFloorLive ? (
       <aside className="t3-panel t3-left">
         <div className="t3-h"><span>Systems</span></div>
-        {SYSTEMS.map((s) => (
+        {systems.map((s) => (
           <button
             key={s.id}
             type="button"
@@ -810,14 +813,16 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
             <span data-testid="t3-day-yesterday">Yesterday: {fmt(dayBefore, "kWh")}</span><b data-testid="t3-day-change" title={dayChange ? `${fmt(dayChange.difference, "kWh")} ${dayChange.direction === "up" ? "more" : dayChange.direction === "down" ? "less" : "difference"} than the whole of yesterday` : undefined}>{dayText}</b>
           </div>
         </button>
-        <button type="button" className="t3-card" data-testid="t3-card-electrical" onClick={() => { setSystem("ups"); setSelected(null); }}>
+        <button type="button" className="t3-card" data-testid="t3-card-electrical" onClick={() => { setSystem(four ? "energy" : "ups"); setSelected(null); }}>
           <div className="t3-card-top"><span>Building Electrical Monitoring</span><span className="t3-card-status" data-state={status}>{status}</span></div>
           <div className="t3-card-value">{loading ? "--" : fmt(peakShown, "", 2)} <small>kW peak demand</small></div>
           <div className="t3-sub">{loading ? "" : changeText(c.peakKw.current, c.peakKw.previous, c.previousLabel)}</div>
-          <div className="t3-card-rows">
-            <span>UPS output power (sum)</span><b>{upsKw.length ? fmt(upsKw.reduce((a, b) => a + b, 0), "kW") : "--"}</b>
-            <span>UPS ON</span><b>{fLive && !four ? `${fd.ups.filter((u) => u.status === "on").length} of ${fd.ups.length}` : "--"}</b>
-          </div>
+          {four ? null : (
+            <div className="t3-card-rows">
+              <span>UPS output power (sum)</span><b>{upsKw.length ? fmt(upsKw.reduce((a, b) => a + b, 0), "kW") : "--"}</b>
+              <span>UPS ON</span><b>{fLive ? `${fd.ups.filter((u) => u.status === "on").length} of ${fd.ups.length}` : "--"}</b>
+            </div>
+          )}
         </button>
         <button type="button" className="t3-card" data-testid="t3-card-hvac" onClick={() => { setSystem("hvac"); setSelected(null); }}>
           <div className="t3-card-top"><span>HVAC / Utility Monitoring</span><span className="t3-card-status" data-state={status}>{status}</span></div>
@@ -860,7 +865,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
       {onFloorLive ? (
       <>
       <section className="t3-panel t3-bottom" data-testid="t3-bottom">
-        {(["hvac", "vrv", "yoga", "ups", "energy"] as const).map((id) => (
+        {(["hvac", "vrv", "yoga", "ups", "energy"] as const).filter((id) => !four || id !== "ups").map((id) => (
           <div key={id} className="t3-group" style={{ flex: id === "yoga" ? 1.5 : 1 }}>
             <div className="t3-group-title">{SYSTEMS.find((s) => s.id === id)?.label}</div>
             <div className="t3-chips">

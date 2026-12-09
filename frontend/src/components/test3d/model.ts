@@ -244,6 +244,45 @@ export function buildItems(data: DashboardData, live: boolean, ups: Record<strin
 }
 
 /**
+ * Where the 4th floor's equipment is drawn, from its own name and the rooms the first plan picture
+ * (public/dashboard/floorplan-4.svg) names: the cafeteria, the meeting rooms (MR 01 … MR 21), the
+ * board room (MR 6) and the two staircase cores. As on the 5th floor, ST-1 is taken as the left
+ * staircase and ST-3 as the right one. A name that gives no room has no place here.
+ */
+const K4 = 1229 / 2540;
+/** A point of the 4th-floor picture (its own pixels) as world [x, z]. */
+const px4 = (x: number, y: number): Vec2 => toWorld(9 + x * K4, 319 + y * K4);
+const MR4: Record<number, Vec2> = {
+  1: px4(915, 745), 2: px4(1222, 745), 3: px4(1617, 570), 4: px4(1708, 570), 5: px4(2038, 690), 6: px4(2385, 810), 7: px4(1982, 260),
+  8: px4(1835, 522), 9: px4(1835, 430), 10: px4(1717, 455), 11: px4(1390, 297), 12: px4(1262, 297), 13: px4(670, 112), 14: px4(670, 200),
+  15: px4(670, 290), 16: px4(778, 455), 17: px4(657, 450), 18: px4(805, 575), 20: px4(133, 775), 21: px4(133, 890),
+};
+const stair = (label: string): "left" | "right" | null => (/ST[-\s]?0?1(?!\d)/i.test(label) ? "left" : /ST[-\s]?0?3(?!\d)/i.test(label) ? "right" : null);
+const place4 = {
+  room(label: string): { key: string; name: string; at: Vec2 } | null {
+    if (/board\s*room/i.test(label)) return { key: "board", name: "the board room (MR 6)", at: MR4[6] };
+    const m = label.match(/(?:meeting\s*room|MR)[-\s]*0?(\d+)/i);
+    const at = m ? MR4[Number(m[1])] : undefined;
+    return m && at ? { key: `mr${Number(m[1])}`, name: `meeting room MR ${m[1]}`, at } : null;
+  },
+  ahu(label: string): Vec2 | null {
+    if (/cafeteria/i.test(label)) return px4(112, 252);
+    const side = stair(label);
+    return side === "left" ? px4(462, 428) : side === "right" ? px4(2035, 595) : null;
+  },
+  /** Air purifiers of a staircase location: in a row along the corridor beside that staircase. */
+  purifier(label: string, index: number): Vec2 | null {
+    const side = stair(label);
+    if (!side) return null;
+    return px4((side === "left" ? 575 : 1925) - Math.floor(index / 8) * 22, 410 + (index % 8) * 30);
+  },
+  why(label: string): string {
+    if (/cafeteria/i.test(label)) return "Drawn in the cafeteria; its exact spot is not on the plan.";
+    return stair(label) ? "Drawn beside this staircase on the assumption that ST-1 is the left staircase and ST-3 the right one. Please confirm." : "";
+  },
+};
+
+/**
  * Every thing of the 4th floor that can be selected, from the layout of the main dashboard's
  * 4th-floor page (its zones with their boundaries, and the elements of its cards) and the values
  * of the elements mapped there. An element that is not mapped has no status and no value. The
@@ -255,7 +294,11 @@ export function buildFloor4Items(
   mapping: Floor4Mapping = {},
   /** The pop-up settings made in the main dashboard's EDIT, and the readings of the units that have them. */
   equipment: Floor4Live = NO_FLOOR4_LIVE,
+  /** True while the floor shows its first plan picture: equipment is then drawn in the room its name gives. */
+  drawn = true,
 ): Item[] {
+  /** The place of a thing on the plan, when its name gives a room of the first picture; else it stands on the strip. */
+  const spot = (at: Vec2 | null, why: string, scale = 0.7): Partial<Item> => (drawn && at ? { at, placed: true, scale, note: why } : {});
   const NOT_MAPPED: [string, string][] = [["Status", "No data mapped"]];
   const text = (id: string, unit: string, d = 1) => (mapping[id] && values[id] ? num(values[id].value, values[id].unit || unit, d) : "");
   /** The card rows of a thing: one for each of its mapped readings. */
@@ -296,13 +339,19 @@ export function buildFloor4Items(
     }
     const mapped = !!mapping[u.id] || !!set;
     const value = set?.card ? num(set.card.supplyAirC, "°C") : set?.csu ? num(set.csu.btu.flow.value, set.csu.btu.flow.unit) : "";
-    items.push({ ...none, ...status, key: `ahu:${F4}${u.label}`, ref: u.id, popup: !!set, kind: "ahu", system: "hvac", name: u.label, value, shape: set?.csu || (!set && /csu/i.test(u.label)) ? "csu" : "ahu", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped) });
+    items.push({ ...none, ...status, key: `ahu:${F4}${u.label}`, ref: u.id, popup: !!set, kind: "ahu", system: "hvac", name: u.label, value, shape: set?.csu || (!set && /csu/i.test(u.label)) ? "csu" : "ahu", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped), ...spot(place4.ahu(u.label), mapped ? place4.why(u.label) : `Not mapped to a device yet. ${place4.why(u.label)}`, 0.8) });
   });
   // VRV, as on the 5th floor: Malfunction from the error row, or else ON or OFF from the pop-up settings.
   const units = floor4VrvUnits(layout, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id])), equipment.vrv);
+  const inRoom: Record<string, number> = {};
   layout.vrv.forEach((u, i) => {
     const [t, e] = [vrvWidget(u.id, "temperature"), vrvWidget(u.id, "error")];
     const set = equipment.vrv[u.id];
+    const room = place4.room(u.label);
+    // Units of one room stand in a row along it.
+    const nth = room ? (inRoom[room.key] = (inRoom[room.key] ?? 0) + 1) - 1 : 0;
+    const among = room ? layout.vrv.filter((o) => place4.room(o.label)?.key === room.key).length : 1;
+    const vrvAt: Vec2 | null = room ? [room.at[0], room.at[1] + (nth - (among - 1) / 2) * 0.72] : null;
     const mapped = !!mapping[t] || !!mapping[e] || !!set;
     const unit = units[i];
     const fault = faultStatus(unit.errorCode, unit.faultRule);
@@ -310,7 +359,7 @@ export function buildFloor4Items(
     if (set) info.push(["Device", set.devID], ["Power", unit.power === 1 ? "ON" : unit.power === 0 ? "OFF" : "N/A"]);
     if (mapping[t]) info.push(["Room temperature", text(t, "°C") || "No data"]);
     if (mapping[e]) info.push(["Fault", fault === "normal" ? "Normal" : fault === "malfunction" ? "Malfunction" : "Unknown"]);
-    items.push({ ...none, ...(mapped ? vrvTone(unit) : {}), key: `vrv:${F4}${u.label}`, ref: u.id, popup: mapped, kind: "vrv", system: "vrv", name: u.label, value: text(t, "°C"), shape: "cassette", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped) });
+    items.push({ ...none, ...(mapped ? vrvTone(unit) : {}), key: `vrv:${F4}${u.label}`, ref: u.id, popup: mapped, kind: "vrv", system: "vrv", name: u.label, value: text(t, "°C"), shape: "cassette", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped), ...spot(vrvAt, `${mapped ? "" : "Not mapped to a device yet. "}Drawn in ${room?.name ?? "its room"}; the unit's exact spot is not on the plan.`, 0.5) });
   });
   // Yoga, as on the 5th floor: with pop-up settings, each air purifier of the location is a thing of its own
   // (ON or OFF from its current). A location without settings is one thing with its mapped Total.
@@ -318,7 +367,7 @@ export function buildFloor4Items(
     const set = equipment.yoga[l.id];
     if (set && set.purifiers.length) {
       set.purifiers.forEach((p, i) => {
-        items.push({ ...none, ...onOff(p.status), key: `yoga:${F4}${l.label}:${i}`, ref: l.id, popup: true, kind: "yoga", system: "yoga", name: p.name, value: num(p.value, p.unit, 0), shape: "purifier", mapped: true, info: [["Location", l.label], ["Device", `${set.devID} · ${p.sensor}`], ["Reading", num(p.value, p.unit, 0) || "--"], ["Status", p.status ? p.status.toUpperCase() : "N/A"]] });
+        items.push({ ...none, ...onOff(p.status), key: `yoga:${F4}${l.label}:${i}`, ref: l.id, popup: true, kind: "yoga", system: "yoga", name: p.name, value: num(p.value, p.unit, 0), shape: "purifier", mapped: true, info: [["Location", l.label], ["Device", `${set.devID} · ${p.sensor}`], ["Reading", num(p.value, p.unit, 0) || "--"], ["Status", p.status ? p.status.toUpperCase() : "N/A"]], ...spot(place4.purifier(l.label, i), place4.why(l.label), 0.8) });
       });
       return;
     }

@@ -66,7 +66,23 @@ const beside = (x: number, z: number, face: number, right: number, forward: numb
 const turnTo = (from: Vec2, to: Vec2) => Math.atan2(to[0] - from[0], to[1] - from[1]);
 const narrow = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-function layout() {
+/** What a floor has, as its plan picture draws it. */
+export interface LifeSpec {
+  /** [zone, x, z, width, depth, kind, round (1) or not (0)] */
+  tables: readonly (readonly [string, number, number, number, number, 0 | 1 | 2, 0 | 1])[];
+  /** [index of its table, x, z, direction it faces] */
+  seats: readonly (readonly [number, number, number, number])[];
+  /** Serving counters: [x, z, width, depth]. With two, people fetch refreshments at them. */
+  counters: readonly (readonly [number, number, number, number])[];
+  /** Aisles walked by a few more people. */
+  aisles: Vec2[][];
+  /** A zone whose open tables hold team meetings (the 5th floor's Zone E). */
+  meetingZone?: string;
+  /** False where the meeting tables stand in small rooms: no screen and no presenter is put beyond a table's end. */
+  screens?: boolean;
+}
+
+function layout({ tables: TABLES, seats: SEATS, counters: COUNTERS, meetingZone, screens = true }: LifeSpec) {
   const blocks: Block[] = [];
   const glow: Block[] = [];
   const rounds: Block[] = [];
@@ -78,7 +94,7 @@ function layout() {
     const style = kind === 0 ? "desk" : kind === 1 ? "meeting" : "cafe";
     const seats = SEATS.map((s, i) => ({ s, i })).filter(({ s }) => s[0] === t);
     // Zone E is the meeting zone: its open tables hold team meetings, with laptops in place of desktop screens.
-    const meeting = kind === 1 || zone === "zoneE";
+    const meeting = kind === 1 || (meetingZone !== undefined && zone === meetingZone);
     if (round) {
       rounds.push({ at: [x, TABLE_TOP - 0.008, z], size: [w / 2, 0.016, w / 2], color: WOOD[style] });
       rounds.push({ at: [x, TABLE_TOP / 2 - 0.008, z], size: [0.025, TABLE_TOP - 0.016, 0.025], color: "#59636D" });
@@ -90,7 +106,7 @@ function layout() {
 
     // A meeting table with room for it has a screen beyond one end, and sometimes someone presenting at it.
     let focus: Vec2 | null = null;
-    if (kind === 1 && !round && seats.length >= 6) {
+    if (screens && kind === 1 && !round && seats.length >= 6) {
       const long = d > w;
       const end: Vec2 = long ? [x, z - d / 2 - 0.25] : [x - w / 2 - 0.25, z];
       const turn = long ? 0 : Math.PI / 2;
@@ -183,6 +199,7 @@ function layout() {
       blocks.push({ at: [x + (long ? 0 : along), 0.232 + (c === 0 ? 0.045 : 0.02), z + (long ? along : 0)], size: c === 0 ? [0.08, 0.09, 0.08] : [0.11, 0.04, 0.06], color: c === 0 ? pick(["#22282E", "#B9C0C6"], k, 5) : pick(["#C7CDD2", "#E1C58A", "#B9C0C6"], k, 5) });
     }
   });
+  if (COUNTERS.length < 2) return { blocks, glow, rounds, people };
   const [wall, serving] = COUNTERS;
   person(3000, { x: wall[0] + wall[2] / 2 + 0.1, z: wall[1] - 0.35, face: -Math.PI / 2, seated: false, act: "serve" });
   person(3001, { x: serving[0] - 0.25, z: serving[1] - serving[3] / 2 - 0.1, face: 0, seated: false, act: "serve" });
@@ -383,8 +400,16 @@ function People({ people }: { people: Person[] }) {
   );
 }
 
+/** The 5th floor: what its plan picture draws. */
+const FLOOR5: LifeSpec = { tables: TABLES, seats: SEATS, counters: COUNTERS, aisles: AISLES, meetingZone: "zoneE" };
+
 export function Floor5Life() {
-  const made = useMemo(() => layout(), []);
+  return <FloorLife spec={FLOOR5} />;
+}
+
+/** Furniture and people of a floor, from the tables and chairs of its plan picture. Decoration only. */
+export function FloorLife({ spec }: { spec: LifeSpec }) {
+  const made = useMemo(() => layout(spec), [spec]);
   const shapes = useMemo(() => ({ box: new THREE.BoxGeometry(1, 1, 1), drum: new THREE.CylinderGeometry(1, 1, 1, 18) }), []);
   return (
     <group>
@@ -392,7 +417,7 @@ export function Floor5Life() {
       <Blocks items={made.rounds} geometry={shapes.drum} />
       <Blocks items={made.glow} geometry={shapes.box} lit />
       <People people={made.people} />
-      {AISLES.map((path, i) => (
+      {spec.aisles.map((path, i) => (
         <Figure key={i} path={path} speed={0.34 + i * 0.05} offset={i * 7.3} side={0.07} scale={PERSON_SCALE} shirt={SHIRTS[(i * 3 + 2) % SHIRTS.length]} trousers={TROUSERS[i % TROUSERS.length]} hair={HAIR[(i + 1) % HAIR.length]} skin={SKINS[i % SKINS.length]} />
       ))}
     </group>

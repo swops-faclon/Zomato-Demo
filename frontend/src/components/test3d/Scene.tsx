@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { Campus } from "./Campus";
+import { Floor4Life } from "./Floor4Life";
 import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { DayNight } from "./DayNight";
 import type { DayMode } from "./daytime";
@@ -613,7 +614,8 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
         )),
       )}
       {/* Furniture and people of the zones, where the plan draws tables and chairs. */}
-      {five ? <Floor5Life /> : null}
+      {/* The 4th floor's furniture stands where its first plan picture draws it; with a picture of the user's own, none is drawn. */}
+      {five ? <Floor5Life /> : planImage ? null : <Floor4Life />}
     </group>
   );
 }
