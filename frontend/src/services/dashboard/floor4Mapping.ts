@@ -136,3 +136,14 @@ export function pruneFloor4Mapping(organisation: string): Floor4Mapping {
   if (Object.keys(readAll()[organisation] ?? {}).length !== Object.keys(mapping).length) write(organisation, mapping);
   return mapping;
 }
+
+/** Takes away the mapping kept under a key (an added floor that is removed). */
+export function forgetFloor4Mapping(key: string) {
+  const all = readAll();
+  if (!(key in all)) return;
+  delete all[key];
+  const target = file();
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: all }, null, 1), { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, target);
+}

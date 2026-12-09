@@ -14,8 +14,19 @@ export const FLOORS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 export const LIVE_FLOOR = 5;
 /** The 4th floor: its BMS layout is drawn, with no values until its devices are mapped. */
 export const LAYOUT_FLOOR = 4;
-/** A floor with a BMS view: the live 5th floor and the 4th floor's layout. */
-export const isMonitored = (n: number | null) => n === LIVE_FLOOR || n === LAYOUT_FLOOR;
+/**
+ * The floors added from the main dashboard (the + button), by their level in the building. The page
+ * sets them from the saved list of floors before the scene is drawn; an added floor is then a floor
+ * with a BMS view, drawn and lit as the 4th floor is. The building itself is not changed.
+ */
+let addedLevels: number[] = [];
+export const setAddedLevels = (levels: number[]) => {
+  addedLevels = levels.filter((n) => FLOORS.includes(n) && n !== LIVE_FLOOR && n !== LAYOUT_FLOOR && n !== 1);
+};
+/** A floor whose BMS view is drawn from its saved layout: the 4th floor and every added floor. */
+export const isLayoutFloor = (n: number | null) => n === LAYOUT_FLOOR || (n !== null && addedLevels.includes(n));
+/** A floor with a BMS view: the live 5th floor, the 4th floor's layout and the added floors. */
+export const isMonitored = (n: number | null) => n === LIVE_FLOOR || isLayoutFloor(n);
 /** The ground floor: reception, visitor lounge and security desk (Reception.tsx). */
 export const RECEPTION_FLOOR = 1;
 export const floorY = (n: number) => (n - LIVE_FLOOR) * FLOOR_GAP;

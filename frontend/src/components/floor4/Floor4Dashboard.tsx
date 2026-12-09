@@ -26,14 +26,16 @@ import { Floor4Edit } from "./Floor4Edit";
 import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
 import { Floor4PlanEdit } from "./Floor4PlanEdit";
 import { Floor4TrendDetail, type TrendLine } from "./Floor4TrendDetail";
+import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
+import type { FloorRecord } from "@/services/dashboard/floors";
 import { floor4Areas, floor4Boxes, FLOOR4_PLAN } from "./plan";
 
 const REFRESH_MS = 60_000;
 
-async function fetchValues(period: { startTime: number; endTime: number }, signal: AbortSignal): Promise<Floor4Values> {
-  const res = await fetch(`/api/floor4/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
+async function fetchValues(api: string, period: { startTime: number; endTime: number }, signal: AbortSignal): Promise<Floor4Values> {
+  const res = await fetch(`${api}/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
   const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the 4th floor's values");
+  if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the floor's values");
   return json.data as Floor4Values;
 }
 
@@ -46,9 +48,12 @@ async function fetchValues(period: { startTime: number; endTime: number }, signa
 const KPI_COLUMNS = ["sm:grid-cols-1", "sm:grid-cols-1", "sm:grid-cols-2", "sm:grid-cols-3", "sm:grid-cols-4"];
 const button = "shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]";
 
-export function Floor4Dashboard({ base, live, initialLayout, initialImage, initialMapping, initialValues }: { base: DashboardData; live: boolean; initialLayout: Floor4Layout; initialImage: string | null; initialMapping: Floor4Mapping; initialValues: Floor4Values }) {
+export function Floor4Dashboard({ base, live, initialLayout, initialImage, initialMapping, initialValues, floor }: { /** A floor added from the main dashboard; left out, the 4th floor. */ floor?: FloorRecord; base: DashboardData; live: boolean; initialLayout: Floor4Layout; initialImage: string | null; initialMapping: Floor4Mapping; initialValues: Floor4Values }) {
   // The 4th floor's own range: apart from every other floor's page.
-  const [selection, setSelection] = useFloorSelection(4, { preset: DEFAULT_PRESET, period: base.period });
+  // The floor this page is for: where its data is, its level and its name.
+  const info = useMemo(() => floorInfo(floor), [floor]);
+  const { api, number: level } = info;
+  const [selection, setSelection] = useFloorSelection(level, { preset: DEFAULT_PRESET, period: base.period });
   const [mapping, setMapping] = useState(initialMapping);
   const [values, setValues] = useState(initialValues);
   const [loading, setLoading] = useState(false);
@@ -65,9 +70,10 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   const zoneConfig = useMemo(() => (zoneShown ? floor4ZoneConfig(zoneShown, mapping, values) : null), [zoneShown, mapping, values]);
   // The first-drawn zones keep the first-drawn plan as it is; an organisation's own zones give their own boxes and names.
   const plan = useMemo(() => {
-    const own = layout.zones !== FLOOR4_LAYOUT.zones && JSON.stringify(layout.zones) !== JSON.stringify(FLOOR4_LAYOUT.zones);
-    return { ...FLOOR4_PLAN, image: image ?? FLOOR4_PLAN.image, areas: floor4Areas(layout.zones), ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
-  }, [image, layout.zones]);
+    // An added floor has no first-drawn plan: always its own picture, boxes and names.
+    const own = !!floor || (layout.zones !== FLOOR4_LAYOUT.zones && JSON.stringify(layout.zones) !== JSON.stringify(FLOOR4_LAYOUT.zones));
+    return { ...FLOOR4_PLAN, name: info.name, image: image ?? (floor ? "" : FLOOR4_PLAN.image), areas: floor4Areas(layout.zones), ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
+  }, [image, layout.zones, floor, info.name]);
   const mapped = Object.keys(mapping).length;
   // The range the values on screen were read for; a change of range, or of the mapping, reads at once.
   const shown = useRef<{ startTime: number; endTime: number; mapping: Floor4Mapping }>({ ...base.period, mapping: initialMapping });
@@ -80,7 +86,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     const load = async () => {
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
       try {
-        const next = await fetchValues(period, controller.signal);
+        const next = await fetchValues(api, period, controller.signal);
         shown.current = { startTime, endTime, mapping };
         setValues(next);
         setError("");
@@ -99,29 +105,29 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
       controller.abort();
       clearInterval(timer);
     };
-  }, [live, mapped, mapping, preset, startTime, endTime]);
+  }, [live, mapped, mapping, preset, startTime, endTime, api]);
 
   // Every saved change is announced, so the 3D page of this browser reads the floor again at once.
   const onImage = useCallback((next: string | null) => {
     setImage(next);
-    announceFloorChange(4);
-  }, []);
+    announceFloorChange(level);
+  }, [level]);
   const onSaved = useCallback((next: Floor4Mapping) => {
-    announceFloorChange(4);
+    announceFloorChange(level);
     setMapping(next);
     // Values of elements that are no longer mapped go at once.
     setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => next[id])));
     setEditing(false);
-  }, []);
+  }, [level]);
 
   const onLayoutSaved = useCallback((nextLayout: Floor4Layout, nextMapping: Floor4Mapping) => {
-    announceFloorChange(4);
+    announceFloorChange(level);
     setLayout(nextLayout);
     setMapping(nextMapping);
     setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
     setArranging(false);
     setPlanning(false);
-  }, []);
+  }, [level]);
 
   // With more elements than first drawn, the cards of the right side keep their full height and the side scrolls.
   const grown =
@@ -152,7 +158,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     if (!live) return;
     const controller = new AbortController();
     const load = () =>
-      fetch("/api/floor4/equipment", { cache: "no-store", signal: controller.signal })
+      fetch(`${api}/equipment`, { cache: "no-store", signal: controller.signal })
         .then((res) => res.json())
         .then((json) => { if (json?.success) setAhus(json.data); })
         .catch(() => undefined);
@@ -162,7 +168,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
       controller.abort();
       clearInterval(timer);
     };
-  }, [live, ahuRead, mapping]);
+  }, [live, ahuRead, mapping, api]);
   const ahuShown = layout.ahuCsu.find((u) => u.id === openAhuUnit && ahus.equipment[u.id]);
   const [openSource, setOpenSource] = useState<string | null>(null);
   const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
@@ -224,9 +230,11 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
     : null;
 
   return (
-    <div data-testid="dashboard-floor4" data-floor="4" data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
+    <FloorProvider value={info}>
+    <div data-testid="dashboard-floor4" data-floor={level} data-floor-id={floor?.id ?? ""} data-floor-name={info.name} data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
       <DashboardHeader
-        floor={4}
+        live={live}
+        floor={level}
         actions={
           <>
             <button type="button" data-testid="f4-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className={button}>
@@ -241,7 +249,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
         <TimePicker selection={selection} loading={loading} onChange={setSelection} />
         {mapped ? null : (
           <p role="status" data-testid="floor4-note" className="min-w-0 truncate rounded border border-[#F2D58A] bg-[#FFF8E1] px-3 py-1.5 text-[13px] text-[#7A5600]">
-            {FLOOR4_NOTE}
+            {floor ? `${info.name}: nothing is mapped to a device or cluster yet, so no values are shown.` : FLOOR4_NOTE}
           </p>
         )}
       </DashboardHeader>
@@ -288,24 +296,30 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
         </div>
         <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
           <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} />
-          <HvacCard hvac={data.hvac} onMeterClick={openMeter} />
-          <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} />
-          <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} />
-          {yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi="/api/floor4/yoga-off-history" className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
+          {/* A card is shown for the equipment the floor has. (The 4th floor has at least one of each.) */}
+          {hvac.meters.length ? <HvacCard hvac={data.hvac} onMeterClick={openMeter} /> : null}
+          {layout.ahuCsu.length ? <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} /> : null}
+          {layout.vrv.length ? <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} /> : null}
+          {floor && !(hvac.meters.length || layout.ahuCsu.length || layout.vrv.length || layout.yoga.length) ? (
+            <p data-testid="floor-no-equipment" className="rounded bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#40566D]">
+              No equipment is on this floor yet. Add the BTU meters, AHU / CSU units, VRV units and Yoga locations that are installed here with <b>EDIT LAYOUT</b>, then map their devices and sensors with <b>EDIT</b>.
+            </p>
+          ) : null}
+          {!layout.yoga.length ? null : yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi={`${api}/yoga-off-history`} className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>
       </div>
-      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(4); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
-      {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source="/api/floor4/zone-trend" live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
+      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
+      {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
       {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
       {ahuShown ? (
-        <AhuDetail key={ahuShown.id} title={ahuShown.label} place="4th Floor" item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi="/api/floor4/ahu-trend" unitId={ahuShown.id} onClose={closeAhu} />
+        <AhuDetail key={ahuShown.id} title={ahuShown.label} place={info.name} item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi={`${api}/ahu-trend`} unitId={ahuShown.id} onClose={closeAhu} />
       ) : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (
         <EnergyDetail
           key={openSource}
           label={sourceRow.label}
           devID={openSource}
-          api="/api/floor4/energy-trend"
+          api={`${api}/energy-trend`}
           // A feed with no meter mapped has nothing to read.
           live={live && mapping[rowWidget(openSource, energyPrefs[openSource].source)]?.mode === "sensor"}
           prefs={energyPrefs[openSource]}
@@ -318,5 +332,6 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
       {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
+    </FloorProvider>
   );
 }

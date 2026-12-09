@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { MappingError } from "@/services/dashboard/floor4Mapping";
 import { getFloor4Trend } from "@/services/dashboard/floor4Trend";
@@ -10,7 +10,7 @@ import { IOsenseError } from "@/services/iosense";
  * GET /api/floor4/trend?ids=<element id>[,<element id>]&start=<epoch ms>&end=<epoch ms>; the period is the pop-up's own.
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const start = params.get("start");

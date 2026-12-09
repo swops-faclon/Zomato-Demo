@@ -30,8 +30,10 @@ import { yogaSlug } from "@/services/dashboard/yoga";
 import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
 import { fetchEnergyMeters } from "./energyMeters";
 import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
-import { FLOORS, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
-import { FLOOR4_LAYOUT, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels } from "./Building";
+import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
+import { useFloors } from "@/components/floors/useFloors";
+import { BLANK_FLOOR_LAYOUT, FLOOR4_LAYOUT, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { floor4VrvUnits, NO_FLOOR4_LIVE, type Floor4Live } from "@/services/dashboard/floor4Equipment";
 import { Floor4TrendDetail, type TrendLine } from "@/components/floor4/Floor4TrendDetail";
 import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
@@ -148,7 +150,7 @@ type Popup4 = { type: "vrv4"; id: string } | { type: "ahu4"; id: string } | { ty
 type Popup = Popup4 | { type: "zone"; id: CalloutId } | { type: "zone4"; id: string } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
 /** What a floor is, for the floor list. */
-const floorKind = (n: number) => (n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "Live BMS", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
+const floorKind = (n: number, added = false) => (added ? { text: "Live BMS", color: "#2DD4BF" } : n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "Live BMS", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
 
 /**
  * The 3D test page: the floor in 3D with the main dashboard's live readings around it.
@@ -273,9 +275,20 @@ export function TestDashboard({
     router.refresh();
   };
   /** A floor with a BMS view is open: the live 5th floor, or the layout of the 4th. */
-  const monitored = isMonitored(floor);
-  /** The 4th floor: its layout with no values, as nothing of it is mapped to a device yet. */
-  const four = floor === LAYOUT_FLOOR;
+  // The floors added from the main dashboard (the + button): each is a floor with a BMS view, at its own level of the building.
+  const { floors: addedFloors } = useFloors();
+  const addedLevels = useMemo(() => {
+    const levels = addedFloors.map((f) => f.number);
+    setAddedLevels(levels);
+    return levels;
+  }, [addedFloors]);
+  const addedHere = addedFloors.find((f) => f.number === floor);
+  /** The floor's own name and where its data is read (the 4th floor's, or the added floor's). */
+  const here = useMemo(() => floorInfo(addedHere), [addedHere]);
+  const api = here.api;
+  /** A floor drawn from its saved layout, with the values of what is mapped on it: the 4th floor, or an added floor. */
+  const four = floor === LAYOUT_FLOOR || !!addedHere;
+  const monitored = floor === LIVE_FLOOR || four;
   const onFloorLive = monitored && !moving && !guest;
   // The UPS whose dashboard is open over the 3D page.
   const [upsOpen, setUpsOpen] = useState<string | null>(null);
@@ -469,7 +482,9 @@ export function TestDashboard({
   // picture) and the values of the elements mapped there. Read when the floor is opened, then every minute,
   // so a change made on the main dashboard is on this page with no other step.
   const [f4Error, setF4Error] = useState("");
-  const [f4, setF4] = useState<{ layout: Floor4Layout; image: string | null; mapping: Floor4Mapping; values: Floor4Values; equipment: Floor4Live }>({ layout: FLOOR4_LAYOUT, image: null, mapping: {}, values: {}, equipment: NO_FLOOR4_LIVE });
+  const [f4Read, setF4] = useState<{ api: string; layout: Floor4Layout; image: string | null; mapping: Floor4Mapping; values: Floor4Values; equipment: Floor4Live } | null>(null);
+  // What was read belongs to one floor: until the open floor's own is read, it has its starting layout and no value (never another floor's).
+  const f4 = useMemo(() => (f4Read && f4Read.api === api ? f4Read : { api, layout: addedHere ? BLANK_FLOOR_LAYOUT : FLOOR4_LAYOUT, image: null, mapping: {}, values: {}, equipment: NO_FLOOR4_LIVE }), [f4Read, api, addedHere]);
   useEffect(() => {
     if (!live || !four) return;
     const controller = new AbortController();
@@ -477,7 +492,7 @@ export function TestDashboard({
     const read = async <T,>(url: string): Promise<T> => {
       const res = await fetch(url, { cache: "no-store", signal: controller.signal });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the 4th floor");
+      if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the floor");
       return json.data as T;
     };
     // A change saved while a read is on its way is read straight after it, so the newest configuration is never missed.
@@ -495,23 +510,23 @@ export function TestDashboard({
         // The pop-up settings made in the main dashboard's EDIT, with the readings of the units that have them.
         // Without them the floor is shown as it is with none.
         const [plan, mapping, equipment] = await Promise.all([
-          read<{ layout: Floor4Layout; image: string | null }>("/api/floor4/layout"),
-          read<Floor4Mapping>("/api/floor4/mapping"),
-          read<Floor4Live>("/api/floor4/equipment").catch((e) => {
+          read<{ layout: Floor4Layout; image: string | null }>(`${api}/layout`),
+          read<Floor4Mapping>(`${api}/mapping`),
+          read<Floor4Live>(`${api}/equipment`).catch((e) => {
             if (!controller.signal.aborted) console.warn("[test3d] 4th floor pop-up settings:", (e as Error)?.message);
             return NO_FLOOR4_LIVE;
           }),
         ]);
         // With nothing mapped, IOsense is asked for nothing.
-        const values = Object.keys(mapping).length ? await read<Floor4Values>(`/api/floor4/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime), rows: "period" })}`) : {};
-        setF4({ layout: plan.layout, image: plan.image, mapping, values, equipment });
+        const values = Object.keys(mapping).length ? await read<Floor4Values>(`${api}/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime), rows: "period" })}`) : {};
+        setF4({ api, layout: plan.layout, image: plan.image, mapping, values, equipment });
         setF4Error("");
         return true;
       } catch (e) {
         // The floor stays as it was last read in full: never a part of the new configuration with a part of the old.
         if (!controller.signal.aborted) {
           console.error("[test3d] 4th floor:", (e as Error)?.message);
-          setF4Error((e as Error)?.message || "Could not read the 4th floor");
+          setF4Error((e as Error)?.message || "Could not read the floor");
         }
         return false;
       } finally {
@@ -524,7 +539,7 @@ export function TestDashboard({
     void load();
     const timer = setInterval(load, REFRESH_MS);
     // A change saved on the main dashboard (in this tab or another) is read at once, not at the next timed read.
-    const stop = onFloorChange(LAYOUT_FLOOR, () => void load());
+    const stop = onFloorChange(floor ?? LAYOUT_FLOOR, () => void load());
     return () => {
       controller.abort();
       clearInterval(timer);
@@ -532,7 +547,7 @@ export function TestDashboard({
       loadFloor4.current = null;
       setF4Error("");
     };
-  }, [live, four, preset, startTime, endTime]);
+  }, [live, four, floor, api, preset, startTime, endTime]);
   const f4Mapped = Object.keys(f4.mapping).length + Object.keys(f4.equipment.equipment).length;
 
   // What the Energy Meters show: the picked range's energy of each incomer, in place of the
@@ -708,7 +723,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(four ? f4.image : view.plan?.image) ?? undefined} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
       </div>
 
       <header className="t3-bar">
@@ -754,7 +769,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         </button>
         <span className="t3-live" data-live={live} data-testid="t3-live">
           <i />
-          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : four && !f4Mapped ? "Floor 4: no data mapped yet" : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
+          {guest ? "Visitor access: no monitoring data" : locked ? "Live data: Not accessible" : four && !f4Mapped ? `Floor ${floor}: no data mapped yet` : live ? `Live · ${new Date(data.generatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Not signed in: no values"}
         </span>
         {/* Security Mode as set on the server. A display only: it takes no click and no key, and nothing in the browser can change the setting. */}
         <span
@@ -787,7 +802,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         <button type="button" className="t3-btn" onClick={reset} data-testid="t3-reset">⟲ Reset view</button>
       </header>
       {error ? <p role="status" className="t3-error" data-testid="t3-error">Live refresh failed: {error}. Showing the last values received.</p> : null}
-      {!error && four && f4Error ? <p role="status" className="t3-error" data-testid="t3-f4-error">Floor 4 could not be read again: {f4Error}. Showing the last configuration and values received.</p> : null}
+      {!error && four && f4Error ? <p role="status" className="t3-error" data-testid="t3-f4-error">Floor {floor} could not be read again: {f4Error}. Showing the last configuration and values received.</p> : null}
       {restricted ? <p role="alert" className="t3-restricted" data-testid="t3-restricted">{RESTRICTED_MESSAGE}</p> : null}
 
       {walking ? null : onFloorLive ? (
@@ -822,9 +837,9 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         <div className="t3-h"><span>Building · 9 floors</span></div>
         {[...FLOORS].reverse().map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
-            <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n).color }} />
+            <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n, addedLevels.includes(n)).color }} />
             <span>Floor {n}</span>
-            <small>{!mayOpen(n) ? "Restricted" : guest ? "Visitor access" : floorKind(n).text}</small>
+            <small>{!mayOpen(n) ? "Restricted" : guest ? "Visitor access" : floorKind(n, addedLevels.includes(n)).text}</small>
           </button>
         ))}
         <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>{guest ? "Visitor access: Floor 5 only." : locked ? "Security Mode is ON: the building overview only. Floor monitoring is restricted." : "Click a floor on the building, in this list, or in the Floor box at the top."}</p>
@@ -947,20 +962,22 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
 
       {/* The same pop-ups as the main dashboard. */}
       <div className="t3-dark" style={{ position: "relative", zIndex: 100 }}>
+        {/* The pop-ups of a layout floor read through the open floor's own address. */}
+        <FloorProvider value={here}>
         {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} config={view.zoneDetails?.[popup.id]} live={live} onClose={closePopup} /> : null}
-        {zone4 ? <ZoneDetail key={`f4-${zone4.id}`} zone={zone4.id} config={floor4ZoneConfig(zone4, f4.mapping, f4.values)} source="/api/floor4/zone-trend" live={live} onClose={closePopup} /> : null}
+        {zone4 ? <ZoneDetail key={`f4-${zone4.id}`} zone={zone4.id} config={floor4ZoneConfig(zone4, f4.mapping, f4.values)} source={`${api}/zone-trend`} live={live} onClose={closePopup} /> : null}
         {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
         {/* The 4th floor: the same pop-ups as its page of the main dashboard, reading through the 4th floor's own API. */}
         {popup?.type === "vrv4" && vrv4 ? <UnitDetail key={`f4-${popup.id}`} unit={vrv4} live={live} onClose={closePopup} /> : null}
         {popup?.type === "ahu4" && ahu4 ? (
-          <AhuDetail key={`f4-${ahu4.id}`} title={ahu4.label} place="4th Floor" item={{ label: ahu4.label, state: null, tone: "neutral" }} run={f4.equipment.runs[ahu4.id]} live={live} trendApi="/api/floor4/ahu-trend" unitId={ahu4.id} onClose={closePopup} />
+          <AhuDetail key={`f4-${ahu4.id}`} title={ahu4.label} place={here.name} item={{ label: ahu4.label, state: null, tone: "neutral" }} run={f4.equipment.runs[ahu4.id]} live={live} trendApi={`${api}/ahu-trend`} unitId={ahu4.id} onClose={closePopup} />
         ) : null}
         {popup?.type === "meter4" && meter4 && energyPrefs[`f4:${popup.id}`] ? (
           <EnergyDetail
             key={`f4-${popup.id}`}
             label={meter4.label}
             devID={popup.id}
-            api="/api/floor4/energy-trend"
+            api={`${api}/energy-trend`}
             // A feed with no meter mapped has nothing to read.
             live={live && f4.mapping[rowWidget(popup.id, energyPrefs[`f4:${popup.id}`].source)]?.mode === "sensor"}
             prefs={energyPrefs[`f4:${popup.id}`]}
@@ -970,7 +987,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
           />
         ) : null}
         {popup?.type === "yoga4" && yoga4 && yogaPrefs[`f4:${popup.id}`] ? (
-          <YogaOffHistory key={`f4-${popup.id}`} label={yoga4.label} slug={yogaSlug(yoga4.label)} devID={yoga4.devID} purifiers={yoga4.purifiers} live={live} prefs={yogaPrefs[`f4:${popup.id}`]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [`f4:${popup.id}`]: next }))} onClose={closePopup} api="/api/floor4/yoga-off-history" />
+          <YogaOffHistory key={`f4-${popup.id}`} label={yoga4.label} slug={yogaSlug(yoga4.label)} devID={yoga4.devID} purifiers={yoga4.purifiers} live={live} prefs={yogaPrefs[`f4:${popup.id}`]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [`f4:${popup.id}`]: next }))} onClose={closePopup} api={`${api}/yoga-off-history`} />
         ) : null}
         {popup?.type === "trend4" ? <Floor4TrendDetail key={popup.parts.map((p) => p[0]).join(",")} title={popup.title} lines={trend4} live={live} onClose={closePopup} /> : null}
         {popup?.type === "ahu" && ahuItem ? (
@@ -982,6 +999,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         {popup?.type === "yoga" && yogaLocation && yogaPrefs[popup.slug] ? (
           <YogaOffHistory key={popup.slug} label={yogaLocation.label} slug={popup.slug} devID={yogaLocation.devID} purifiers={yogaLocation.purifiers} live={live} prefs={yogaPrefs[popup.slug]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [popup.slug]: next }))} onClose={closePopup} />
         ) : null}
+        </FloorProvider>
       </div>
       <JourneyUI journey={journey} />
       {upsOpen ? <UpsOverlay open={upsOpen} details={ups} live={live} onOpen={setUpsOpen} onClose={closeUps} /> : null}

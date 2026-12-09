@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { floor4ImageUrl, LayoutError, readFloor4Layout, saveFloor4Layout } from "@/services/dashboard/floor4Layout";
 import { pruneFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 
@@ -7,7 +7,7 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
 
 /** GET /api/floor4/layout: the layout of the 4th floor and the address of its picture, for the signed-in user's organisation. */
 export async function GET() {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   return NextResponse.json({ success: true, data: { layout: readFloor4Layout(session.organisation), image: floor4ImageUrl(session.organisation) } }, noStore);
 }
@@ -17,7 +17,7 @@ export async function GET() {
  * was taken away goes with it. It writes this app's own settings only; nothing is sent to a device.
  */
 export async function PUT(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { layout?: unknown } | null;

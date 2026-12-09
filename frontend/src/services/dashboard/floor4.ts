@@ -192,6 +192,12 @@ export function applyFloor4Custom(custom: Floor4Custom | null | undefined, zones
   };
 }
 
+/**
+ * The layout a floor added from the main dashboard starts with: the headline cards, and no zone and
+ * no equipment (a floor has only what is installed on it; EDIT LAYOUT and EDIT FLOOR LAYOUT add them).
+ */
+export const BLANK_FLOOR_LAYOUT: Floor4Layout = applyFloor4Custom({ energyRows: [], btuMeters: [], kpis: floor4Custom().kpis, ahuCsu: [], vrv: [], yoga: [] }, []);
+
 /** Ids of the readings of an element that has more than one. */
 export const zoneWidget = (zone: string, reading: "temperature" | "humidity") => `zone-${zone}-${reading}`;
 export const rowWidget = (row: string, feed: "eb" | "dg") => `${row}-${feed}`;

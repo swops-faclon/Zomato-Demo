@@ -1,5 +1,6 @@
 "use client";
 
+import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useMemo, useState } from "react";
 import { AHU_FIELDS, CSU_BTU_FIELDS, fillAhuSensors, fillPurifiers, POPUP_FIELDS, POPUP_NAME, shiftSensor, YOGA_NAME_MAX, YOGA_PURIFIER_MAX, type Floor4Equipment, type Floor4PopupConfig, type PopupField, type PopupKind, type PopupUnit } from "@/services/dashboard/floor4Equipment";
 import { SearchSelect, type Choice } from "./SearchSelect";
@@ -31,6 +32,7 @@ const NOTE: Record<PopupKind, string> = {
  * hand. Saving writes this app's own settings only; nothing is sent to a device.
  */
 export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { unit: PopupUnit; /** Every unit that can have a pop-up, to copy from. */ units: PopupUnit[]; devices: Device[]; onSaved: (equipment: Floor4Equipment) => void; onClose: () => void }) {
+  const { api } = useFloor();
   const [saved, setSaved] = useState<Floor4Equipment | null>(null);
   const [kind, setKind] = useState<PopupKind>(unit.kinds[0]);
   const [devID, setDevID] = useState("");
@@ -51,7 +53,7 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
 
   useEffect(() => {
     const controller = new AbortController();
-    readJson<{ equipment: Floor4Equipment }>("/api/floor4/equipment?settings=1", { signal: controller.signal })
+    readJson<{ equipment: Floor4Equipment }>(`${api}/equipment?settings=1`, { signal: controller.signal })
       .then(({ equipment }) => {
         const mine = equipment[unit.id];
         setSaved(equipment);
@@ -68,7 +70,7 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
         if (!controller.signal.aborted) setError((e as Error)?.message || "The settings could not be read.");
       });
     return () => controller.abort();
-  }, [unit.id]);
+  }, [unit.id, api]);
 
   const fields = POPUP_FIELDS[kind];
   const device = devices.find((d) => d.devID === devID);
@@ -176,7 +178,7 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
     setSaving(true);
     setError("");
     try {
-      onSaved(await readJson<Floor4Equipment>("/api/floor4/equipment", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unit: unit.id, config }) }));
+      onSaved(await readJson<Floor4Equipment>(`${api}/equipment`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unit: unit.id, config }) }));
     } catch (e) {
       setError((e as Error)?.message || "The settings could not be saved.");
     } finally {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { LayoutError, saveFloor4Zones } from "@/services/dashboard/floor4Layout";
 import { pruneFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 
@@ -9,7 +9,7 @@ import { pruneFloor4Mapping } from "@/services/dashboard/floor4Mapping";
  * with it. It writes this app's own settings only; nothing is sent to a device.
  */
 export async function PUT(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { zones?: unknown } | null;

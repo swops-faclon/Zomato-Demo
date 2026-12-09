@@ -1,5 +1,6 @@
 "use client";
 
+import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useRef, useState } from "react";
 import { ChartMenu } from "@/components/dashboard/ChartMenu";
 import { exportChart, type ExportFormat } from "@/components/dashboard/chartExport";
@@ -32,8 +33,8 @@ export interface TrendLine {
   now: string;
 }
 
-async function fetchTrend(ids: string[], period: Period, signal: AbortSignal): Promise<Floor4Trend> {
-  const res = await fetch(`/api/floor4/trend?${new URLSearchParams({ ids: ids.join(","), start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
+async function fetchTrend(api: string, ids: string[], period: Period, signal: AbortSignal): Promise<Floor4Trend> {
+  const res = await fetch(`${api}/trend?${new URLSearchParams({ ids: ids.join(","), start: String(period.startTime), end: String(period.endTime) })}`, { cache: "no-store", signal });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) throw new Error(json?.error || "Could not read the trend");
   return json.data as Floor4Trend;
@@ -48,6 +49,9 @@ const two = (n: number) => String(n).padStart(2, "0");
  * and reads nothing.
  */
 export function Floor4TrendDetail({ title, lines, live, onClose }: { title: string; lines: TrendLine[]; live: boolean; onClose: () => void }) {
+  const { api, name: floorName } = useFloor();
+  // The start of an exported file's name: "4th-floor" for the 4th Floor.
+  const fileStem = floorName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "floor";
   const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
   const reads = live && lines.length > 0;
   const [data, setData] = useState<Floor4Trend | null>(null);
@@ -66,7 +70,7 @@ export function Floor4TrendDetail({ title, lines, live, onClose }: { title: stri
     const load = async () => {
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
       try {
-        setData(await fetchTrend(ids.split(","), period, controller.signal));
+        setData(await fetchTrend(api, ids.split(","), period, controller.signal));
         setError("");
       } catch (e) {
         if (!controller.signal.aborted) setError((e as Error)?.message || "Could not read the trend");
@@ -82,7 +86,7 @@ export function Floor4TrendDetail({ title, lines, live, onClose }: { title: stri
       clearInterval(timer);
       off();
     };
-  }, [reads, ids, preset, startTime, endTime]);
+  }, [reads, ids, preset, startTime, endTime, api]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -119,7 +123,7 @@ export function Floor4TrendDetail({ title, lines, live, onClose }: { title: stri
     };
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "element";
     exportChart(format, {
-      fileName: `4th-floor-${slug}-trend-${day(data.period.startTime)}_${day(data.period.endTime)}`,
+      fileName: `${fileStem}-${slug}-trend-${day(data.period.startTime)}_${day(data.period.endTime)}`,
       title: `${title}: Trend, ${describePeriod(data.period)} (${PERIODICITY_LABEL[data.periodicity]})`,
       legend: series.map((s) => ({ label: named(s), color: s.color })),
       chart: trend.current?.querySelector<SVGSVGElement>('[data-testid="zone-chart"] svg[role="img"]') ?? null,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useRef, useState } from "react";
 import { FLOOR4_PLAN_IMAGE } from "./plan";
 
@@ -11,7 +12,11 @@ const TYPES = /\.(png|jpe?g|svg)$/i;
  * plan. A PNG, JPG or SVG can be given; it is shown before it is saved, and the first-drawn picture
  * can be brought back. It changes the picture only: no mapping and no other floor.
  */
-export function Floor4ImageEdit({ image, onSaved, onClose, floor }: { image: string | null; onSaved: (image: string | null) => void; onClose: () => void; /** Another floor that uses this window: its name, its picture API and its built-in picture. Left out, the 4th floor. */ floor?: { name: string; imageApi: string; firstImage: string } }) {
+export function Floor4ImageEdit({ image, onSaved, onClose, floor: given }: { image: string | null; onSaved: (image: string | null) => void; onClose: () => void; /** Another floor that uses this window: its name, its picture API and its built-in picture. Left out, the 4th floor. */ floor?: { name: string; imageApi: string; firstImage: string } }) {
+  // An added floor has only the picture it was made with: there is no first one to go back to.
+  const here = useFloor();
+  const floor = given ?? (here.record ? { name: here.name, imageApi: `${here.api}/image`, firstImage: "" } : undefined);
+  const noFirst = !given && !!here.record;
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
@@ -85,10 +90,12 @@ export function Floor4ImageEdit({ image, onSaved, onClose, floor }: { image: str
               <img data-testid="f4-image-shown" data-new={!!file} src={file ? preview || undefined : (image ?? floor?.firstImage ?? FLOOR4_PLAN_IMAGE)} alt={file ? "The new layout image" : "The layout image in use"} className="max-h-full max-w-full object-contain" />
             </div>
             <div className="mt-3 flex items-center gap-2.5 text-[13px] text-[#646465]">
+              {noFirst ? null : (
               <button type="button" data-testid="f4-image-reset" disabled={busy || !image} onClick={() => void send({ method: "DELETE" }, "The image could not be changed.")} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50">
                 Reset to the first image
               </button>
-              <span>{image ? "The first image stays kept, so a wrong upload can be undone." : "The first image is in use."}</span>
+              )}
+              <span>{noFirst ? "A new image takes the place of this one." : image ? "The first image stays kept, so a wrong upload can be undone." : "The first image is in use."}</span>
             </div>
           </div>
           <div className="min-w-0">

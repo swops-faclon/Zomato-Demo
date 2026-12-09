@@ -72,7 +72,9 @@ const css = (v: number[], i: number, dim = 1) => `rgb(${Math.round(v[i] * 255 * 
  * are the lights the scene always had (an open floor, the reception).
  * `groundY`: the level of the campus ground.
  */
-export function DayNight({ mode, overview, lit, groundY }: { mode: DayMode; overview: boolean; lit: boolean; groundY: number }) {
+const NO_LEVELS: number[] = [];
+
+export function DayNight({ mode, overview, lit, groundY, added = NO_LEVELS }: { mode: DayMode; overview: boolean; lit: boolean; groundY: number; /** The levels of the floors added from the main dashboard: lit from inside as the 4th and the 5th are. */ added?: number[] }) {
   const ambient = useRef<THREE.AmbientLight>(null);
   const key = useRef<THREE.DirectionalLight>(null);
   const fill = useRef<THREE.DirectionalLight>(null);
@@ -261,7 +263,7 @@ export function DayNight({ mode, overview, lit, groundY }: { mode: DayMode; over
       </group>
       {/* The two floors at work (the 5th and the 4th), each lit from inside with the same warm white light: the lit floor, the far walls, and rows of ceiling lights. */}
       <group ref={glow} visible={false}>
-        {[LIVE_FLOOR, LAYOUT_FLOOR].flatMap((n) => [
+        {[LIVE_FLOOR, LAYOUT_FLOOR, ...added].flatMap((n) => [
           <mesh key={`floor-${n}`} position-y={floorY(n) + 0.03} rotation-x={-Math.PI / 2} raycast={noRaycast} userData={{ share: 0.8 }}>
             <planeGeometry args={[W - 0.6, D - 0.6]} />
             <meshBasicMaterial color="#FFE6BC" transparent opacity={0} depthWrite={false} toneMapped={false} />

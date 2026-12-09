@@ -1,0 +1,326 @@
+import { expect, test } from "@playwright/test";
+import { deflateSync } from "node:zlib";
+import type { Floor4Layout } from "../services/dashboard/floor4";
+import type { FloorRecord } from "../services/dashboard/floors";
+
+// Floors added with the + button: each has the 4th floor's whole dashboard, editors and 3D view, with a
+// configuration of its own. The test server keeps them in its own files (FLOORS_FILE and the 4th floor's test files).
+
+const sessionCookie = process.env.E2E_SESSION_COOKIE;
+const SHOTS = process.env.E2E_SHOTS;
+
+/** A PNG drawn for the test: a light floor with dark walls. */
+function planPng(width = 613, height = 251): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (bytes: Buffer) => { let c = 0xffffffff; for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, data: Buffer) => { const head = Buffer.alloc(4); head.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type), data]); const tail = Buffer.alloc(4); tail.writeUInt32BE(crc(body)); return Buffer.concat([head, body, tail]); };
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const wall = x < 6 || y < 6 || x >= width - 6 || y >= height - 6 || Math.abs(x - width / 2) < 3 || (Math.abs(y - height / 2) < 3 && x < width / 2);
+      rows.set(wall ? [64, 86, 109] : [234, 242, 255], y * (width * 3 + 1) + 1 + x * 3);
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("floors API: signed out, nothing is read, added or changed", async ({ request }) => {
+  expect((await request.get("/api/floors")).status()).toBe(401);
+  expect((await request.post("/api/floors", { multipart: { name: "6th Floor", number: "6", image: { name: "plan.png", mimeType: "image/png", buffer: planPng(40, 20) } } })).status()).toBe(401);
+  expect((await request.get("/api/floors/fl0123456789")).status()).toBe(401);
+  expect((await request.patch("/api/floors/fl0123456789", { data: { name: "X" } })).status()).toBe(401);
+  expect((await request.delete("/api/floors/fl0123456789")).status()).toBe(401);
+  expect((await request.get("/api/floors/fl0123456789/layout")).status()).toBe(401);
+  expect((await request.put("/api/floors/fl0123456789/mapping", { data: { mapping: {} } })).status()).toBe(401);
+});
+
+test("signed out: no + button and no added floor", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("floor-tab-5")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
+  await expect(page.getByTestId("floor-add")).toHaveCount(0);
+});
+
+test("signed in: the + button adds a floor with its picture; the new floor has the whole dashboard, its own configuration, its editors and its 3D view; and it can be renamed and removed", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(480_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1780, height: 1000 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  const json = async <T,>(url: string) => (await (await page.request.get(url)).json()).data as T;
+  const floors = async () => (await json<{ floors: FloorRecord[] }>("/api/floors")).floors;
+  const png = planPng();
+  const add = (name: string, number: number | string, image: Buffer | null = png, file = "plan.png") =>
+    page.request.post("/api/floors", { multipart: { name, number: String(number), ...(image ? { image: { name: file, mimeType: "image/png", buffer: image } } : {}) } });
+
+  // No added floor to start with; the 4th floor as it is.
+  for (const f of await floors()) expect((await page.request.delete(`/api/floors/${f.id}`)).ok()).toBe(true);
+  expect(await floors()).toEqual([]);
+  const fourBefore = await json<{ layout: Floor4Layout; image: string | null }>("/api/floor4/layout");
+  const fourMapping = await json<Record<string, unknown>>("/api/floor4/mapping");
+
+  // What cannot be a floor is refused, and nothing is kept.
+  expect((await add("", 6)).status()).toBe(400);
+  expect((await add("4th Floor", 6)).status()).toBe(400);
+  expect((await add("5TH FLOOR", 6)).status()).toBe(400);
+  expect((await add("6th Floor", 4)).status()).toBe(400);
+  expect((await add("6th Floor", 1)).status()).toBe(400);
+  expect((await add("6th Floor", 6, null)).status()).toBe(400);
+  expect((await add("6th Floor", 6, Buffer.from("not an image"))).status()).toBe(400);
+  expect((await add("x".repeat(31), 6)).status()).toBe(400);
+  expect(await floors()).toEqual([]);
+  expect((await page.request.get("/api/floors/fl0123456789/layout")).status()).toBe(404);
+
+  // The 3D page is open in another tab.
+  const three = await page.context().newPage();
+  three.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  three.on("pageerror", (e) => errors.push(String(e)));
+  await three.setViewportSize({ width: 1600, height: 900 });
+  await three.goto("/test");
+  const t3 = three.getByTestId("t3-page");
+  await expect(t3).toHaveAttribute("data-live", "true", { timeout: 90_000 });
+  await expect(three.getByTestId("t3-floor-6")).toContainText("Under development");
+
+  // The + button opens Add New Floor.
+  await page.goto("/");
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
+  await page.getByTestId("floor-add").click();
+  const panel = page.getByTestId("floor-add-panel");
+  await expect(panel).toBeVisible();
+  // Name and picture are checked before anything is sent.
+  await page.getByTestId("floor-add-save").click();
+  await expect(page.getByTestId("floor-add-error")).toHaveText("Give the floor a name.");
+  await page.getByTestId("floor-add-name").fill("4th floor");
+  await page.getByTestId("floor-add-save").click();
+  await expect(page.getByTestId("floor-add-error")).toContainText("already");
+  await page.getByTestId("floor-add-name").fill("6th Floor");
+  // The level follows the number in the name.
+  await expect(page.getByTestId("floor-add-level")).toHaveValue("6");
+  await page.getByTestId("floor-add-save").click();
+  await expect(page.getByTestId("floor-add-error")).toHaveText("Upload the picture of the floor’s layout.");
+  await page.getByTestId("floor-add-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
+  await expect(page.getByTestId("floor-add-error")).toHaveText("Use a PNG, JPG or JPEG image.");
+  await expect(page.getByTestId("floor-add-preview")).toHaveCount(0);
+  await page.getByTestId("floor-add-file").setInputFiles({ name: "sixth-floor.png", mimeType: "image/png", buffer: png });
+  await expect(page.getByTestId("floor-add-preview")).toHaveAttribute("src", /^blob:/);
+  await expect(page.getByTestId("floor-add-error")).toHaveCount(0);
+  // Cancel keeps nothing.
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-add.png` });
+  await page.getByTestId("floor-add-cancel").click();
+  await expect(panel).toHaveCount(0);
+  expect(await floors()).toEqual([]);
+  await page.getByTestId("floor-add").click();
+  await page.getByTestId("floor-add-name").fill("6th Floor");
+  await page.getByTestId("floor-add-file").setInputFiles({ name: "sixth-floor.png", mimeType: "image/png", buffer: png });
+  await page.getByTestId("floor-add-save").click();
+
+  // The new floor opens: its tab, its dashboard, its own picture, and nothing of another floor.
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toHaveAttribute("data-floor", "6", { timeout: 30_000 });
+  const [six] = await floors();
+  expect(six).toMatchObject({ number: 6, name: "6th Floor" });
+  expect(six.id).toMatch(/^fl[a-f0-9]{10}$/);
+  await expect(page).toHaveURL(new RegExp(`\\?floor=${six.id}$`));
+  await expect(root).toHaveAttribute("data-floor-id", six.id);
+  await expect(root).toHaveAttribute("data-floor-name", "6th Floor");
+  await expect(root).toHaveAttribute("data-live", "true");
+  await expect(root).toHaveAttribute("data-mapped-count", "0");
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor", "6th Floor"]);
+  await expect(page.getByTestId("floor-tab-6")).toHaveAttribute("aria-current", "page");
+  const api = `/api/floors/${six.id}`;
+  const picture = page.getByTestId("floor-plan").locator("image").first();
+  await expect(picture).toHaveAttribute("href", new RegExp(`^${api}/image\\?v=\\d+$`));
+  const served = await page.request.get((await picture.getAttribute("href"))!);
+  expect(served.status()).toBe(200);
+  expect(served.headers()["content-type"]).toBe("image/png");
+  expect(Buffer.compare(await served.body(), png)).toBe(0);
+  await expect(page.getByTestId("floor4-note")).toContainText("6th Floor");
+  // The common parts of every floor: time picker, headline cards, floor plan, energy card, the three editors.
+  await expect(page.getByTestId("kpi-consumption")).toBeVisible();
+  await expect(page.getByTestId("kpi-demand")).toBeVisible();
+  await expect(page.getByTestId("kpi-temperature")).toBeVisible();
+  await expect(page.getByTestId("energy-card")).toBeVisible();
+  for (const id of ["f4-layout", "f4-edit", "f4-plan-edit", "test-page-link"]) await expect(page.getByTestId(id)).toBeVisible();
+  // No zone and no equipment of another floor.
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(0);
+  for (const id of ["hvac-card", "f4-ahu-card", "f4-vrv-card", "f4-yoga-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByTestId("floor-no-equipment")).toBeVisible();
+  const start = await json<{ layout: Floor4Layout; image: string | null }>(`${api}/layout`);
+  expect(start.layout.zones).toEqual([]);
+  expect([start.layout.energy.rows, start.layout.hvac.meters, start.layout.ahuCsu, start.layout.vrv, start.layout.yoga]).toEqual([[], [], [], [], []]);
+  expect(start.layout.kpis.map((k) => k.id)).toEqual(fourBefore.layout.kpis.length ? ["kpi-consumption", "kpi-demand", "kpi-temperature"] : []);
+  expect(await json(`${api}/mapping`)).toEqual({});
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-new.png` });
+
+  // The 3D page has the floor at once, at its own level, with its own picture.
+  await expect(three.getByTestId("t3-floor-6")).toContainText("Live BMS", { timeout: 15_000 });
+  await three.getByTestId("t3-floor-6").click();
+  await expect(t3).toHaveAttribute("data-floor", "6");
+  await expect(t3).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
+  await expect(t3).toHaveAttribute("data-plan-image", new RegExp(`^${api}/image\\?v=\\d+$`), { timeout: 30_000 });
+  await expect(t3).toHaveAttribute("data-items", "0");
+
+  // EDIT FLOOR LAYOUT: a zone is added on the new floor (the same window as the 4th floor's).
+  await page.getByTestId("f4-plan-edit").click();
+  const plan = page.getByTestId("f4-plan-panel");
+  await expect(plan).toHaveAttribute("data-zones", "0");
+  await expect(plan).toContainText("6th Floor");
+  await expect(page.getByTestId("f4-plan-reset")).toHaveCount(0);
+  await page.getByTestId("f4-plan-add").click();
+  await page.getByTestId("f4-plan-name-0").fill("Open Office");
+  await page.getByTestId("f4-plan-save").click();
+  await expect(plan).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(1);
+  await expect(page.getByTestId("floor-plan").locator("ul li")).toHaveText(["Zones:", "Open Office"]);
+  const zone = (await json<{ layout: Floor4Layout }>(`${api}/layout`)).layout.zones[0];
+  expect(zone.title).toBe("Open Office");
+  // The 3D page follows the save at once.
+  await expect(three.getByTestId("t3-zones").locator("button")).toHaveText(["Open Office"], { timeout: 15_000 });
+
+  // EDIT LAYOUT: the equipment that is on this floor (the same window as the 4th floor's).
+  await page.getByTestId("f4-layout").click();
+  await expect(page.getByTestId("f4-layout-panel")).toContainText("6th Floor");
+  await page.getByTestId("f4-layout-cancel").click();
+  const lists = { energyRows: [{ label: "Main Incomer" }], btuMeters: [], kpis: start.layout.kpis.map((k) => ({ id: k.id, label: k.title })), ahuCsu: [{ label: "AHU 6A" }], vrv: [{ label: "Lab VRV" }], yoga: [] };
+  const laid = await page.request.put(`${api}/layout`, { data: { layout: lists } });
+  expect(laid.ok()).toBe(true);
+  const layout = ((await laid.json()).data as { layout: Floor4Layout }).layout;
+  expect(layout.vrv.map((u) => u.label)).toEqual(["Lab VRV"]);
+  expect(layout.zones.map((z) => z.title)).toEqual(["Open Office"]);
+  // A list of the 4th floor still needs an element; the same empty list is refused there.
+  expect((await page.request.put("/api/floor4/layout", { data: { layout: lists } })).status()).toBe(400);
+
+  // EDIT: the zone's temperature and the VRV unit's room temperature are mapped to a real device and sensor of the account.
+  const options = await json<{ devices: { devID: string; sensors: { sensorId: string }[] }[] }>(`${api}/options`);
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  const zoneTemperature = `zone-${zone.id}-temperature`;
+  const vrvTemperature = `${layout.vrv[0].id}-temperature`;
+  expect((await page.request.put(`${api}/mapping`, { data: { mapping: { [zoneTemperature]: source, [vrvTemperature]: source } } })).ok()).toBe(true);
+  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([vrvTemperature, zoneTemperature].sort());
+  // An id of the 4th floor's layout is not an element of this floor, and this floor's ids are not the 4th floor's.
+  expect(Object.keys(await json<Record<string, unknown>>("/api/floor4/mapping")).sort()).toEqual(Object.keys(fourMapping).sort());
+  const now = Date.now();
+  const values = await json<Record<string, { value: number | null }>>(`${api}/values?start=${now - 3_600_000}&end=${now}`);
+  expect(Object.keys(values).sort()).toEqual([vrvTemperature, zoneTemperature].sort());
+  expect((await page.request.get(`${api}/zone-trend?zone=${zone.id}&start=${now - 3_600_000}&end=${now}`)).status()).toBe(200);
+  await page.reload();
+  await expect(root).toHaveAttribute("data-mapped-count", "2");
+  await expect(root).toHaveAttribute("data-floor", "6");
+  await expect(page.getByTestId("f4-vrv-card")).toBeVisible();
+  await expect(page.getByTestId("f4-ahu-card")).toBeVisible();
+  await expect(page.getByTestId("hvac-card")).toHaveCount(0);
+  await expect(page.getByTestId("f4-yoga-card")).toHaveCount(0);
+  await expect(page.getByTestId("floor-no-equipment")).toHaveCount(0);
+  await expect(page.getByTestId("energy-card")).toContainText("Main Incomer");
+  // EDIT lists this floor's own elements, and the zone's pop-up reads this floor's own trend.
+  await page.getByTestId("f4-edit").click();
+  const edit = page.getByTestId("f4-edit-panel");
+  await expect(edit).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  await expect(edit).toContainText("6th Floor");
+  await expect(edit).toContainText("Open Office · Temperature");
+  await expect(edit).toContainText("Lab VRV · Room Temperature");
+  await expect(edit).not.toContainText("Zone A · Temperature");
+  await page.getByTestId("f4-edit-cancel").click();
+  const trendRead = page.waitForRequest((r) => r.url().includes(`${api}/zone-trend`));
+  await page.getByTestId(`callout-${zone.id}`).click();
+  await expect(page.getByTestId("zone-title")).toHaveText("Open Office");
+  await trendRead;
+  await expect(page.getByTestId("zone-trend").locator("svg").first()).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("zone-dialog")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-mapped.png` });
+
+  // The floor's time picker is its own: another floor's range does not follow it.
+  await expect(root).toHaveAttribute("data-preset", /.+/);
+
+  // The 3D page: the floor's equipment and the mapped zone, read through the floor's own address.
+  await three.reload();
+  await expect(t3).toHaveAttribute("data-live", "true", { timeout: 90_000 });
+  await three.getByTestId("t3-floor-6").click();
+  await expect(t3).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
+  await expect(three.getByTestId("t3-zones").locator("button")).toHaveText(["Open Office"], { timeout: 30_000 });
+  await expect(t3).toHaveAttribute("data-items", "4");
+  await expect(three.locator('[data-testid^="t3-chip-vrv:"]')).toHaveText(["Lab VRV"]);
+  await expect(three.locator('[data-testid^="t3-chip-ahu:"]')).toHaveText(["AHU 6A"]);
+  if (SHOTS) await three.screenshot({ path: `${SHOTS}/floors-3d.png` });
+  // The building overview has the floor at its level.
+  await three.getByTestId("t3-floor").selectOption("0");
+  await expect(t3).toHaveAttribute("data-floor", "overview");
+  await expect(t3).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
+  if (SHOTS) await three.screenshot({ path: `${SHOTS}/floors-3d-overview.png` });
+
+  // A second floor has nothing of the first.
+  const second = await add("Level 7 Labs", 7);
+  expect(second.ok()).toBe(true);
+  const seven = ((await second.json()).data as { floor: FloorRecord }).floor;
+  expect((await floors()).map((f) => [f.number, f.name])).toEqual([[6, "6th Floor"], [7, "Level 7 Labs"]]);
+  const sevenLayout = await json<{ layout: Floor4Layout }>(`/api/floors/${seven.id}/layout`);
+  expect(sevenLayout.layout.zones).toEqual([]);
+  expect(sevenLayout.layout.vrv).toEqual([]);
+  expect(await json(`/api/floors/${seven.id}/mapping`)).toEqual({});
+  // The first floor's element ids are not elements of the second: nothing is kept there.
+  expect((await page.request.put(`/api/floors/${seven.id}/mapping`, { data: { mapping: { [zoneTemperature]: source } } })).ok()).toBe(true);
+  expect(await json(`/api/floors/${seven.id}/mapping`)).toEqual({});
+  // A name or a level that is in use is refused.
+  expect((await add("6th floor", 8)).status()).toBe(400);
+  expect((await add("Another", 7)).status()).toBe(400);
+  // Its tab is on the page (the list is read again when a floor is added).
+  await page.reload();
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor", "6th Floor", "Level 7 Labs"]);
+
+  // Switching floors: the pressed tab is marked at once, and each floor shows its own page.
+  await page.getByTestId("floor-tab-7").click();
+  await expect(root).toHaveAttribute("data-floor", "7", { timeout: 30_000 });
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(0);
+  await page.getByTestId("floor-tab-4").click();
+  await expect(root).toHaveAttribute("data-floor", "4", { timeout: 30_000 });
+  await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(fourBefore.layout.zones.length);
+  await page.getByTestId("floor-tab-5").click();
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 30_000 });
+  await page.getByTestId("floor-tab-6").click();
+  await expect(root).toHaveAttribute("data-floor", "6", { timeout: 30_000 });
+  await expect(root).toHaveAttribute("data-mapped-count", "2");
+
+  // Floor settings: the floor is renamed; its id, level and configuration stay.
+  await page.getByTestId("floor-settings").click();
+  await page.getByTestId("floor-settings-name").fill("Level 7 Labs");
+  await page.getByTestId("floor-settings-save").click();
+  await expect(page.getByTestId("floor-settings-error")).toContainText("already");
+  await page.getByTestId("floor-settings-name").fill("Sixth Floor");
+  await page.getByTestId("floor-settings-save").click();
+  await expect(page.getByTestId("floor-settings-panel")).toHaveCount(0);
+  await expect(page.getByTestId("floor-tab-6")).toHaveText("Sixth Floor");
+  await expect(root).toHaveAttribute("data-floor-name", "Sixth Floor", { timeout: 15_000 });
+  expect((await floors())[0]).toEqual({ ...six, name: "Sixth Floor" });
+  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).length).toBe(2);
+
+  // Removing a floor asks a second time, takes only that floor away, and opens the 5th floor.
+  await page.getByTestId("floor-settings").click();
+  await page.getByTestId("floor-settings-remove").click();
+  await page.getByTestId("floor-settings-remove-no").click();
+  expect((await floors()).length).toBe(2);
+  await page.getByTestId("floor-settings-remove").click();
+  await page.getByTestId("floor-settings-remove-yes").click();
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 30_000 });
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor", "Level 7 Labs"]);
+  expect((await floors()).map((f) => f.id)).toEqual([seven.id]);
+  expect((await page.request.get(`${api}/layout`)).status()).toBe(404);
+  expect((await page.request.get(`${api}/image`)).status()).toBe(404);
+  // An address of a floor that is not there shows the 5th floor.
+  await page.goto(`/?floor=${six.id}`);
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
+  expect((await page.request.delete(`/api/floors/${seven.id}`)).ok()).toBe(true);
+  expect(await floors()).toEqual([]);
+
+  // The 4th floor is as it was.
+  expect(await json("/api/floor4/layout")).toEqual(fourBefore);
+  expect(await json("/api/floor4/mapping")).toEqual(fourMapping);
+  await three.close();
+  expect(errors, errors.join("\n")).toEqual([]);
+});

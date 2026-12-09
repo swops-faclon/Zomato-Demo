@@ -10,7 +10,7 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { DayNight } from "./DayNight";
 import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
-import { ConstructionFloor, FloorShell, FLOORS, floorY, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, isLayoutFloor, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { FLOOR4_PLAN_IMAGE } from "@/components/floor4/plan";
 import { RoofSign } from "./RoofSign";
 import { RoofVents } from "./RoofVents";
@@ -576,6 +576,8 @@ export interface SceneProps {
   planImage?: string;
   /** The sign-in journey: while it is on, the ground-floor lobby is drawn and the camera is the user's eyes. */
   journey?: Journey;
+  /** The levels of the floors added from the main dashboard: drawn, lit and peopled in the overview as the 4th floor is. */
+  added?: number[];
 }
 
 /**
@@ -621,7 +623,7 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime, planImage }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime, planImage, added }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
   const focus = isMonitored(floor) ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
@@ -630,7 +632,7 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
       <Canvas camera={{ position: OVERVIEW_POSITION.toArray(), fov: 38, near: 0.1, far: 400 }} dpr={[1, 1.75]} gl={{ antialias: true, alpha: true }} onPointerMissed={() => onSelect(null)}>
         <TagLayer.Provider value={layer as RefObject<HTMLElement>}>
           {/* The scene's three lights and, in the overview, the sky of the time of day. On an open floor and in the reception the lights are as they always were. */}
-          <DayNight mode={daytime} overview={floor === null} lit={floor === null && (!walking || journey?.phase === "approach")} groundY={floorY(1) - 0.54} />
+          <DayNight mode={daytime} overview={floor === null} lit={floor === null && (!walking || journey?.phase === "approach")} groundY={floorY(1) - 0.54} added={added} />
           <gridHelper args={[200, 100, "#1D4A58", "#12313C"]} position-y={floorY(floor ?? 1) - 0.56} raycast={noRaycast} />
           {/* During the journey the entrance level is the lobby itself, so its glass shell is not drawn. */}
           {FLOORS.map((n) => (walking && n === RECEPTION_FLOOR ? null : <FloorShell key={n} n={n} open={floor} onOpen={onFloor} locked={locked || (shut?.includes(n) ?? false)} inert={walking} />))}
@@ -649,7 +651,10 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {floor === null ? <OfficePeople /> : null}
           {/* The 4th floor has the same people at its windows as the 5th. */}
           {floor === null ? <OfficePeople floor={LAYOUT_FLOOR} /> : null}
-          {floor !== null && isMonitored(floor) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} /> : null}
+          {/* So has every added floor. */}
+          {floor === null ? (added ?? []).map((n) => <OfficePeople key={n} floor={n} />) : null}
+          {/* An added floor is drawn once its own picture is read: never over another floor's. */}
+          {floor !== null && isMonitored(floor) && (floor === LIVE_FLOOR || floor === LAYOUT_FLOOR || (isLayoutFloor(floor) && planImage)) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
           {floor !== null && !isMonitored(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />

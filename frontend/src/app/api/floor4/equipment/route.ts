@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { getFloor4Readings, readFloor4Equipment, saveFloor4Popup } from "@/services/dashboard/floor4EquipmentStore";
 import { MappingError } from "@/services/dashboard/floor4Mapping";
 import { IOsenseError } from "@/services/iosense";
@@ -12,7 +12,7 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
  * unit id). `?settings=1` gives the settings only.
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const equipment = readFloor4Equipment(session.organisation);
   if (new URL(request.url).searchParams.get("settings")) return NextResponse.json({ success: true, data: { equipment, runs: {}, vrv: {}, yoga: {} } }, noStore);
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
 
 /** PUT /api/floor4/equipment { unit, config | null }: saves one unit's pop-up settings. Nothing is sent to a device. */
 export async function PUT(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { unit?: unknown; config?: unknown } | null;

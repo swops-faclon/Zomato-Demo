@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 import { FloorTabs } from "./FloorTabs";
 
 /** The floor tabs, and under them the white top bar: the floor's own time picker on the left, the link to the 3D page on the right. */
-export function DashboardHeader({ children, floor = 5, actions }: { children?: ReactNode; floor?: number; /** Buttons of the floor's own page, in front of the link to the 3D page. */ actions?: ReactNode }) {
+export function DashboardHeader({ children, floor = 5, actions, live = true }: { /** False on a signed-out page: the tabs then ask the server for nothing. */ live?: boolean; children?: ReactNode; floor?: number; /** Buttons of the floor's own page, in front of the link to the 3D page. */ actions?: ReactNode }) {
   return (
     <>
     {/* The tab strip of the floors, over the top bar. */}
-    <FloorTabs floor={floor} />
+    <FloorTabs floor={floor} live={live} />
     <header className="flex min-h-[4.3125rem] shrink-0 items-center justify-between gap-4 rounded bg-white px-4 py-2">
       {children}
       <div className="ml-auto flex shrink-0 items-center gap-2">

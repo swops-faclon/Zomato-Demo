@@ -163,6 +163,7 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
       className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden"
     >
       <DashboardHeader
+        live={live}
         actions={
           live ? (
             <>

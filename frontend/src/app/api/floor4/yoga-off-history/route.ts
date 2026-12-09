@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { readFloor4Equipment } from "@/services/dashboard/floor4EquipmentStore";
 import { readFloor4Layout } from "@/services/dashboard/floor4Layout";
@@ -13,7 +13,7 @@ import { IOsenseError } from "@/services/iosense";
  * GET /api/floor4/yoga-off-history?location=<slug of its name>&start=<epoch ms>&end=<epoch ms>[&sensor=<sensor id>]
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const slug = params.get("location") ?? "";

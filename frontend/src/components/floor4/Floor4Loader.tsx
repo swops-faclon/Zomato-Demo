@@ -7,6 +7,8 @@ import { floor4ImageUrl, readFloor4Layout } from "@/services/dashboard/floor4Lay
 import { readFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 import { getFloor4Values } from "@/services/dashboard/floor4Values";
 import { IOsenseError } from "@/services/iosense";
+import { floorSession } from "@/services/dashboard/floorScope";
+import type { FloorRecord } from "@/services/dashboard/floors";
 import { Floor4Dashboard } from "./Floor4Dashboard";
 
 /**
@@ -14,8 +16,10 @@ import { Floor4Dashboard } from "./Floor4Dashboard";
  * organisation and the live values of the mapped elements; with nothing mapped, or signed out,
  * it asks IOsense for nothing and the layout is shown empty.
  */
-export async function Floor4Loader() {
-  const session = await getSession();
+export async function Floor4Loader({ floor }: { /** A floor added from the main dashboard (of the signed-in user's organisation); left out, the 4th floor. */ floor?: FloorRecord } = {}) {
+  const signedIn = await getSession();
+  // An added floor reads and saves under its own key: nothing of the 4th floor's, and nothing of another added floor's.
+  const session = signedIn && floor ? floorSession(signedIn, floor.id) : signedIn;
   await connection();
   // The empty data of the dashboard gives the time range only; no token, so no reading is made by it.
   const base = await getDashboardData(null);
@@ -36,5 +40,5 @@ export async function Floor4Loader() {
       }
     }
   }
-  return <Floor4Dashboard base={base} live={!!session} initialLayout={layout} initialImage={image} initialMapping={mapping} initialValues={values} />;
+  return <Floor4Dashboard key={floor?.id ?? "floor4"} floor={floor} base={base} live={!!session} initialLayout={layout} initialImage={image} initialMapping={mapping} initialValues={values} />;
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { isEnergySource } from "@/services/dashboard/energy";
 import { getEnergyTrend } from "@/services/dashboard/energyTrend";
@@ -14,7 +14,7 @@ import { IOsenseError } from "@/services/iosense";
  * GET /api/floor4/energy-trend?meter=<row id>&source=eb|dg&start=<epoch ms>&end=<epoch ms>
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const meter = params.get("meter") ?? "";

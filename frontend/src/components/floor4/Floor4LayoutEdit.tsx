@@ -1,5 +1,6 @@
 "use client";
 
+import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useState } from "react";
 import { floor4Custom, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, type Floor4Group, type Floor4Layout, type Floor4Mapping, type KpiKind } from "@/services/dashboard/floor4";
 
@@ -21,6 +22,9 @@ const small = "cursor-pointer rounded border border-[#CFD3D8] bg-white px-1.5 py
  * the EDIT mapping table are drawn from it. An element that stays keeps its id, and so its mapping.
  */
 export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4Layout; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void }) {
+  const { api, name: floorName, record } = useFloor();
+  // An added floor has only the equipment that is installed on it: a list (but the headline cards) can be empty.
+  const least = (key: Floor4Group) => (record && key !== "kpis" ? 0 : 1);
   const [drafts, setDrafts] = useState<Record<Floor4Group, Draft[]>>(() => {
     const custom = floor4Custom(layout);
     return Object.fromEntries(FLOOR4_GROUPS.map((g) => [g.key, custom[g.key].map((i) => ({ key: i.id, id: i.id, label: i.label, kind: i.kind ?? "average" }))])) as Record<Floor4Group, Draft[]>;
@@ -67,7 +71,7 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
     setError("");
     try {
       const body = Object.fromEntries(FLOOR4_GROUPS.map((g) => [g.key, drafts[g.key].map((d) => ({ id: d.id || undefined, label: d.label, ...(g.key === "kpis" ? { kind: d.kind } : {}) }))]));
-      const res = await fetch("/api/floor4/layout", { method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ layout: body }) });
+      const res = await fetch(`${api}/layout`, { method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ layout: body }) });
       const json = await res.json().catch(() => null);
       if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then edit the layout.");
       if (!res.ok || !json?.success) throw new Error(json?.error || "The layout could not be saved.");
@@ -113,7 +117,7 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
               </select>
             ) : null}
             {d.id ? null : <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[11.5px] font-bold text-[#15803D]">NEW</span>}
-            <button type="button" data-testid={`f4-layout-remove-${key}-${i}`} disabled={list.length <= 1} title={list.length <= 1 ? `Keep at least one ${group.one}` : undefined} onClick={() => change(key, (old) => old.filter((o) => o.key !== d.key))} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" data-testid={`f4-layout-remove-${key}-${i}`} disabled={list.length <= least(key)} title={list.length <= least(key) ? `Keep at least one ${group.one}` : undefined} onClick={() => change(key, (old) => old.filter((o) => o.key !== d.key))} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">
               Remove
             </button>
           </div>
@@ -127,7 +131,7 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
       <section role="dialog" aria-modal="true" aria-labelledby="f4-layout-title" data-testid="f4-layout-panel" className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
-            <h2 id="f4-layout-title" className="text-[17px] font-semibold leading-tight">Edit layout · 4th Floor</h2>
+            <h2 id="f4-layout-title" className="text-[17px] font-semibold leading-tight">Edit layout · {floorName}</h2>
             <p className="text-[12.5px] text-[#646465]">Add, rename or remove the elements of each card. The page and the EDIT mapping table follow at once.</p>
           </div>
           <button type="button" aria-label="Close" data-testid="f4-layout-close" onClick={onClose} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>

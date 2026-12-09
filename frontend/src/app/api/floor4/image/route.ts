@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { FLOOR4_IMAGE_MAX, LayoutError, readFloor4Image, resetFloor4Image, saveFloor4Image } from "@/services/dashboard/floor4Layout";
 
 const signedOut = () => NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
 
 /** GET /api/floor4/image: the signed-in user's organisation's own picture of the 4th-floor plan. */
 export async function GET() {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return signedOut();
   const image = readFloor4Image(session.organisation);
   if (!image) return NextResponse.json({ success: false, error: "No image is saved." }, { status: 404 });
@@ -24,7 +24,7 @@ export async function GET() {
 
 /** POST /api/floor4/image (form field "file"): saves a PNG, JPG or SVG of at most 5 MB as the organisation's picture. */
 export async function POST(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return signedOut();
   try {
     if (Number(request.headers.get("content-length") ?? 0) > FLOOR4_IMAGE_MAX + 64 * 1024) throw new LayoutError("The image is larger than 5 MB.");
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
 /** DELETE /api/floor4/image: back to the first-drawn picture. */
 export async function DELETE() {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return signedOut();
   try {
     resetFloor4Image(session);

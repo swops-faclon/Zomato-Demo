@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { MappingError, readFloor4Mapping, saveFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 import { IOsenseError } from "@/services/iosense";
 
@@ -7,14 +7,14 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
 
 /** GET /api/floor4/mapping: the saved mapping of the 4th floor, for the signed-in user's organisation. */
 export async function GET() {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   return NextResponse.json({ success: true, data: readFloor4Mapping(session.organisation) }, noStore);
 }
 
 /** PUT /api/floor4/mapping { mapping }: saves it. It writes this app's own settings only; nothing is sent to a device. */
 export async function PUT(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { mapping?: unknown } | null;

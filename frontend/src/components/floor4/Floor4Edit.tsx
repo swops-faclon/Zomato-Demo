@@ -1,5 +1,6 @@
 "use client";
 
+import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useMemo, useState } from "react";
 import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Source } from "@/services/dashboard/floor4";
 import { popupUnits } from "@/services/dashboard/floor4Equipment";
@@ -40,6 +41,7 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
 export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipment, onClose }: { layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; onClose: () => void }) {
   // The rows: the layout as it is now.
   const widgets = useMemo(() => floor4Widgets(layout), [layout]);
+  const { api, name: floorName } = useFloor();
   const [picture, setPicture] = useState(false);
   // The unit (AHU, CSU, VRV unit, Yoga location) whose pop-up settings are open.
   const [popup, setPopup] = useState<string | null>(null);
@@ -54,7 +56,7 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipme
   useEffect(() => {
     const controller = new AbortController();
     // The saved mapping is read again with the lists, so the table opens with what is on the server now.
-    Promise.all([readJson<Options>("/api/floor4/options", { signal: controller.signal }), readJson<Floor4Mapping>("/api/floor4/mapping", { signal: controller.signal })])
+    Promise.all([readJson<Options>(`${api}/options`, { signal: controller.signal }), readJson<Floor4Mapping>(`${api}/mapping`, { signal: controller.signal })])
       .then(([nextOptions, saved]) => {
         setOptions(nextOptions);
         setDrafts(Object.fromEntries(widgets.map((w) => [w.id, draftOf(saved[w.id])])));
@@ -63,7 +65,7 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipme
         if (!controller.signal.aborted) setError((e as Error)?.message || "The lists could not be read.");
       });
     return () => controller.abort();
-  }, [widgets]);
+  }, [widgets, api]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,7 +99,7 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipme
     setSaving(true);
     setError("");
     try {
-      onSaved(await readJson<Floor4Mapping>("/api/floor4/mapping", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mapping: next }) }));
+      onSaved(await readJson<Floor4Mapping>(`${api}/mapping`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mapping: next }) }));
     } catch (e) {
       setError((e as Error)?.message || "The mapping could not be saved.");
     } finally {
@@ -114,8 +116,8 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipme
       <section role="dialog" aria-modal="true" aria-labelledby="f4-edit-title" data-testid="f4-edit-panel" data-rows={widgets.length} data-ready={!!options} className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
-            <h2 id="f4-edit-title" className="text-[17px] font-semibold leading-tight">Edit data mapping · 4th Floor</h2>
-            <p className="text-[12.5px] text-[#646465]">The rows are the elements of the 4th-floor layout as it is now.</p>
+            <h2 id="f4-edit-title" className="text-[17px] font-semibold leading-tight">Edit data mapping · {floorName}</h2>
+            <p className="text-[12.5px] text-[#646465]">The rows are the elements of the {floorName} layout as it is now.</p>
           </div>
           <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search elements…" aria-label="Search elements" data-testid="f4-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
           <button type="button" data-testid="f4-image-open" aria-haspopup="dialog" title="The picture behind the zones of the floor plan" onClick={() => setPicture(true)} className="shrink-0 cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#111827]">LAYOUT</button>

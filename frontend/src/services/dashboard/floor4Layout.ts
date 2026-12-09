@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { floorOfKey } from "./floors";
 import { applyFloor4Custom, floor4Custom, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Item, type Floor4Layout, type Floor4Zone } from "./floor4";
 
 /**
@@ -49,6 +50,13 @@ function writeOrg(organisation: string, change: (old: SavedOrg) => SavedOrg) {
 export class LayoutError extends Error {}
 
 const FIRST = floor4Custom();
+/**
+ * A floor added from the main dashboard is kept under a key of its own (floors.ts). It starts with
+ * the headline cards only: no zone and no equipment of the 4th floor, and any of its lists can be
+ * empty, because a floor has only the equipment that is installed on it.
+ */
+const added = (key: string | undefined) => floorOfKey(key) !== null;
+const BLANK: Floor4Custom = { energyRows: [], btuMeters: [], kpis: FIRST.kpis, ahuCsu: [], vrv: [], yoga: [] };
 const ITEM_ID = /^[a-z0-9-]{1,80}$/;
 
 /** A name as typed: one line of plain text. */
@@ -60,7 +68,7 @@ const label = (raw: unknown) => (typeof raw === "string" ? raw.replace(/[\u0000-
  * is new and gets a new id.
  * With `strict`, a list that cannot be used is refused; without, a saved file that was damaged gives null.
  */
-function clean(raw: unknown, known: Floor4Custom, strict: boolean): Floor4Custom | null {
+function clean(raw: unknown, known: Floor4Custom, strict: boolean, blank = false): Floor4Custom | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     if (strict) throw new LayoutError("Send the layout as an object with a list for each card.");
     return null;
@@ -74,7 +82,7 @@ function clean(raw: unknown, known: Floor4Custom, strict: boolean): Floor4Custom
       return null;
     };
     if (!Array.isArray(list)) return fail("the list is missing.");
-    if (list.length < 1) return fail(`keep at least one ${group.one}.`);
+    if (list.length < 1 && !(blank && group.key !== "kpis")) return fail(`keep at least one ${group.one}.`);
     if (list.length > group.max) return fail(`at most ${group.max} ${group.many} fit on the page.`);
     const names = new Set<string>();
     const items: Floor4Item[] = [];
@@ -101,6 +109,7 @@ function clean(raw: unknown, known: Floor4Custom, strict: boolean): Floor4Custom
 function customOf(organisation: string | undefined): Floor4Custom | null {
   if (!organisation) return null;
   const saved = readAll()[organisation]?.custom;
+  if (added(organisation)) return (saved ? clean(saved, BLANK, false, true) : null) ?? BLANK;
   return saved ? clean(saved, floor4Custom(), false) : null;
 }
 
@@ -108,15 +117,16 @@ const ZONE_ID = /^[A-Za-z0-9-]{1,40}$/;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 /** The zones as they may be saved; the same rules for ids as the lists. A box is kept inside the drawing. */
-function cleanZones(raw: unknown, known: Floor4Zone[], strict: boolean): Floor4Zone[] | null {
+function cleanZones(raw: unknown, known: Floor4Zone[], strict: boolean, blank = false): Floor4Zone[] | null {
   const fail = (message: string) => {
     if (strict) throw new LayoutError(`Floor plan: ${message}`);
     return null;
   };
   if (!Array.isArray(raw)) return fail("send the zones as a list.");
-  if (raw.length < 1) return fail("keep at least one zone.");
+  if (raw.length < 1 && !blank) return fail("keep at least one zone.");
   if (raw.length > FLOOR4_ZONE_MAX) return fail(`at most ${FLOOR4_ZONE_MAX} zones fit on the plan.`);
-  const first: Floor4Zone[] = FLOOR4_LAYOUT.zones;
+  // An added floor has no first-drawn zones.
+  const first: Floor4Zone[] = blank ? [] : FLOOR4_LAYOUT.zones;
   const names = new Set<string>();
   const used = new Set<string>();
   const zones: Floor4Zone[] = [];
@@ -162,6 +172,7 @@ function cleanZones(raw: unknown, known: Floor4Zone[], strict: boolean): Floor4Z
 function zonesOf(organisation: string | undefined): Floor4Zone[] | null {
   if (!organisation) return null;
   const saved = readAll()[organisation]?.zones;
+  if (added(organisation)) return (saved ? cleanZones(saved, [], false, true) : null) ?? [];
   return saved ? cleanZones(saved, FLOOR4_LAYOUT.zones, false) : null;
 }
 
@@ -173,7 +184,7 @@ export function readFloor4Layout(organisation: string | undefined): Floor4Layout
 /** Saves the zones of the floor plan an organisation's user sent, and gives the layout with them. */
 export function saveFloor4Zones(session: { organisation?: string }, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the floor plan cannot be saved. Sign in again with a new SSO token.");
-  const zones = cleanZones(sent, readFloor4Layout(session.organisation).zones, true) as Floor4Zone[];
+  const zones = cleanZones(sent, readFloor4Layout(session.organisation).zones, true, added(session.organisation)) as Floor4Zone[];
   writeOrg(session.organisation, (old) => ({ ...old, zones }));
   return readFloor4Layout(session.organisation);
 }
@@ -181,7 +192,7 @@ export function saveFloor4Zones(session: { organisation?: string }, sent: unknow
 /** Saves the lists an organisation's user sent, and gives the layout made from them. */
 export function saveFloor4Layout(session: { organisation?: string }, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the layout cannot be saved. Sign in again with a new SSO token.");
-  const custom = clean(sent, floor4Custom(readFloor4Layout(session.organisation)), true) as Floor4Custom;
+  const custom = clean(sent, floor4Custom(readFloor4Layout(session.organisation)), true, added(session.organisation)) as Floor4Custom;
   writeOrg(session.organisation, (old) => ({ ...old, custom }));
   return applyFloor4Custom(custom, zonesOf(session.organisation));
 }
@@ -210,7 +221,8 @@ export function planImageKind(bytes: Buffer) {
 export function floor4ImageUrl(organisation: string | undefined): string | null {
   if (!organisation) return null;
   const image = readAll()[organisation]?.image;
-  return image ? `/api/floor4/image?v=${image.at}` : null;
+  const floorId = floorOfKey(organisation);
+  return image ? `${floorId ? `/api/floors/${floorId}` : "/api/floor4"}/image?v=${image.at}` : null;
 }
 
 /** The bytes of an organisation's own picture, or null. */
@@ -249,8 +261,23 @@ export function saveFloor4Image(session: { organisation?: string }, bytes: Buffe
 /** Back to the first-drawn picture: the organisation's own is taken away. */
 export function resetFloor4Image(session: { organisation?: string }) {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the image cannot be changed. Sign in again with a new SSO token.");
+  if (added(session.organisation)) throw new LayoutError("This floor has no built-in picture to go back to. Upload another picture to change it.");
   const image = readAll()[session.organisation]?.image;
   if (!image) return;
   writeOrg(session.organisation, (old) => ({ ...old, image: undefined }));
   if (/^[a-f0-9]{32}\.(png|jpg|svg)$/.test(image.file)) rmSync(/* turbopackIgnore: true */ path.join(imageDir(), image.file), { force: true });
+}
+
+/** Takes away everything kept for an added floor: its lists, zones and picture. `key` is the floor's own key. */
+export function forgetFloor4Layout(key: string) {
+  if (!added(key)) return;
+  const all = readAll();
+  const image = all[key]?.image;
+  if (!(key in all)) return;
+  delete all[key];
+  const target = file();
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: all }, null, 1), { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, target);
+  if (image && /^[a-f0-9]{32}\.(png|jpg|svg)$/.test(image.file)) rmSync(/* turbopackIgnore: true */ path.join(imageDir(), image.file), { force: true });
 }

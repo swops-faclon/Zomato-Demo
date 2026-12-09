@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloorSession } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { getFloor4Values } from "@/services/dashboard/floor4Values";
 import { IOsenseError } from "@/services/iosense";
@@ -10,7 +10,7 @@ import { IOsenseError } from "@/services/iosense";
  * asked range; without it (the main dashboard), what the meter used today.
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const start = params.get("start");

@@ -18,6 +18,8 @@ process.env.FLOOR4_EQUIPMENT_FILE ||= path.join(os.tmpdir(), `e2e-floor4-equipme
 process.env.FLOOR4_LAYOUT_FILE ||= path.join(os.tmpdir(), `e2e-floor4-layout-${PORT}`, "layout.json");
 // The 5th floor's saved mapping changes: a file of the tests' own, never data/floor5-mapping.json.
 process.env.FLOOR5_MAPPING_FILE ||= path.join(os.tmpdir(), `e2e-floor5-mapping-${PORT}.json`);
+// The floors added with the + button: a file of the tests' own, never data/floors.json.
+process.env.FLOORS_FILE ||= path.join(os.tmpdir(), `e2e-floors-${PORT}.json`);
 process.env.ACCESS_SECRET ||= `e2e-${PORT}-${Date.now()}-${Math.random()}`;
 
 export default defineConfig({

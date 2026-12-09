@@ -161,3 +161,14 @@ export async function getFloor4Readings(session: { token: string; organisation?:
   }
   return readings;
 }
+
+/** Takes away the pop-up settings kept under a key (an added floor that is removed). */
+export function forgetFloor4Equipment(key: string) {
+  const all = readAll();
+  if (!(key in all)) return;
+  delete all[key];
+  const target = file();
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: all }, null, 1), { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, target);
+}
