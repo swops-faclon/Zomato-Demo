@@ -15,8 +15,8 @@ import { SET_POINT_DEFAULT } from "@/components/dashboard/SetPointEditor";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { YogaCard } from "@/components/dashboard/YogaCard";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
-import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, vrvWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
-import type { Floor4Equipment } from "@/services/dashboard/floor4Equipment";
+import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { floor4VrvUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
 import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
 import { comparisonPeriod, DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
@@ -206,18 +206,7 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
   // The VRV units in the 5th floor's shape, for the 5th floor's own card and pop-up: room temperature and error from
   // the unit's rows of the EDIT table; on / off, the device and the error rule from its pop-up settings, when it has
   // them (without them on / off is not known). The Automation widget is the 5th floor's sample, tied to no unit.
-  const vrvUnits: VrvUnit[] = layout.vrv.map((u) => ({
-    label: u.label,
-    title: u.label,
-    roomTemperature: values[vrvWidget(u.id, "temperature")]?.value ?? null,
-    setPoint: null,
-    errorCode: values[vrvWidget(u.id, "error")]?.value ?? null,
-    power: ahus.vrv[u.id]?.power ?? null,
-    devID: ahus.vrv[u.id]?.devID ?? "",
-    faultRule: ahus.vrv[u.id]?.faultRule ?? "nonZero",
-    temperatureLabel: "Room Temperature",
-    automation: true,
-  }));
+  const vrvUnits: VrvUnit[] = floor4VrvUnits(layout, values, ahus.vrv);
   const vrvIndex = layout.vrv.findIndex((u) => u.id === openVrvUnit);
   const vrvShown: VrvUnit | null = vrvIndex >= 0 ? vrvUnits[vrvIndex] : null;
   // With pop-up settings on a Yoga location, the card is the 5th floor's (ON and OFF counts, purifier list, OFF

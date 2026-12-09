@@ -925,3 +925,14 @@ Main dashboard, 4th floor only. The 5th floor, the 3D page and every other eleme
 ## VRV set point shown in the unit's pop-up (2026-12-09)
 
 Both floors. The Set Point Temperature edited on a tile of the VRV System Status card is the value in the unit's pop-up: the Automation widget's Action reads "Set temperature to <set point> °C" (20 °C until it is edited). The page keeps the value on screen only; it is saved nowhere and is lost on reload. No IOsense request, and nothing is sent to a device.
+
+## 3D page, Floor 4: the main dashboard's mapping and the 5th floor's functions (2026-12-09)
+
+The 3D page (`/test`) has no mapping of its own for Floor 4. When Floor 4 is open it reads, every minute, what the 4th-floor page of the main dashboard uses: `GET /api/floor4/layout`, `GET /api/floor4/mapping`, `GET /api/floor4/values` and now also `GET /api/floor4/equipment` (the pop-up settings made in EDIT → Configure pop-up, with the latest readings of the units that have them). A change saved on the main dashboard is on the 3D page at the next read. Nothing is saved from the 3D page, and no new IOsense function is used.
+
+In the 5th floor's format:
+- **AHU / CSU**: ON / OFF from the unit's run-status row; with pop-up settings the card also shows device, control mode, return air, supply air and Delta T (CSU: trip, mode, flow rate, two BTU temperatures, Delta T; a tripped CSU counts as a fault). "Open details and charts" opens the 5th floor's AHU / CSU pop-up (`/api/floor4/ahu-trend`); without settings, the trend chart of the run status (`/api/floor4/trend`).
+- **VRV**: Malfunction from the error row, or else ON / OFF from the pop-up settings; the card shows device, power, room temperature and fault. It opens the 5th floor's VRV pop-up.
+- **Yoga**: with pop-up settings each air purifier is a thing of its own (ON above 60 mA), counted in Equipment health, and opens the OFF history (`/api/floor4/yoga-off-history`); without settings the location is one thing with its mapped Total and its trend chart.
+- **Energy meter**: opens the 5th floor's EB / DG pop-up (`/api/floor4/energy-trend`), following the page's time picker.
+- A thing with nothing mapped and no pop-up settings shows "No data mapped" and has nothing to open, as before. Floor 5 and the zones of Floor 4 are not changed.

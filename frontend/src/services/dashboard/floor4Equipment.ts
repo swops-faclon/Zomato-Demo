@@ -6,9 +6,9 @@
  */
 import { controlMode, deltaT, type AhuParameter } from "./ahu";
 import { csuMode, tripState } from "./csu";
-import type { Floor4Layout } from "./floor4";
+import { vrvWidget, type Floor4Layout, type Floor4Values } from "./floor4";
 import { runState } from "./runStatus";
-import type { RunStatusItem, YogaLocation } from "./types";
+import type { RunStatusItem, VrvUnit, YogaLocation } from "./types";
 import { purifierStatus, yogaCounts } from "./yoga";
 
 export type PopupKind = "ahu" | "csu" | "vrv" | "yoga";
@@ -212,4 +212,41 @@ export function floor4Yoga(label: string, config: Floor4PopupConfig, read: Popup
   const times = readings.map((r) => r.reading.time).filter((t): t is string => t !== null);
   const lastReading = times.length ? times.reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b)) : null;
   return { label, devID: config.devID, ...yogaCounts(purifiers.map((p) => p.value), onAbove), purifiers, lastReading, stale: lastReading !== null && now - Date.parse(lastReading) > realtimeMs };
+}
+
+/** The on / off reading of a VRV unit that has pop-up settings, with its device and its error rule. */
+export interface Floor4VrvRead {
+  power: number | null;
+  devID: string;
+  faultRule: "nonZero" | "zeroOne";
+}
+
+/** What `GET /api/floor4/equipment` gives: the pop-up settings, and the latest readings of each unit that has them, by unit id. */
+export interface Floor4Live {
+  equipment: Floor4Equipment;
+  runs: Record<string, RunStatusItem>;
+  vrv: Record<string, Floor4VrvRead>;
+  yoga: Record<string, YogaLocation>;
+}
+export const NO_FLOOR4_LIVE: Floor4Live = { equipment: {}, runs: {}, vrv: {}, yoga: {} };
+
+/**
+ * The VRV units of the 4th floor in the 5th floor's shape, in the layout's order, for the 5th floor's own card
+ * and pop-up: room temperature and error from the unit's rows of the EDIT table; on / off, the device and the
+ * error rule from its pop-up settings, when it has them (without them on / off is not known). The Automation
+ * widget is the 5th floor's sample, tied to no unit.
+ */
+export function floor4VrvUnits(layout: Floor4Layout, values: Floor4Values, vrv: Record<string, Floor4VrvRead>): VrvUnit[] {
+  return layout.vrv.map((u) => ({
+    label: u.label,
+    title: u.label,
+    roomTemperature: values[vrvWidget(u.id, "temperature")]?.value ?? null,
+    setPoint: null,
+    errorCode: values[vrvWidget(u.id, "error")]?.value ?? null,
+    power: vrv[u.id]?.power ?? null,
+    devID: vrv[u.id]?.devID ?? "",
+    faultRule: vrv[u.id]?.faultRule ?? "nonZero",
+    temperatureLabel: "Room Temperature",
+    automation: true,
+  }));
 }
