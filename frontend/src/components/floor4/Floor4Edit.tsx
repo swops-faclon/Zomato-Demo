@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Source } from "@/services/dashboard/floor4";
 import { popupUnits } from "@/services/dashboard/floor4Equipment";
 import { Floor4PopupForm } from "./Floor4PopupForm";
+import { Floor4Info } from "./Floor4Info";
 import { Floor4ImageEdit } from "./Floor4ImageEdit";
 import { SearchSelect, type Choice } from "./SearchSelect";
 
@@ -38,11 +39,12 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
  * clusters are read from the signed-in user's IOsense account. Saving writes this app's own
  * mapping only; nothing is sent to a device.
  */
-export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipment, onClose }: { layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; onClose: () => void }) {
+export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage, onSaved, onEquipment, onClose }: { /** What the window opens with: the floor's information, or the data mapping. */ start?: "info" | "mapping"; layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; onClose: () => void }) {
   // The rows: the layout as it is now.
   const widgets = useMemo(() => floor4Widgets(layout), [layout]);
   const { api, name: floorName } = useFloor();
   const [picture, setPicture] = useState(false);
+  const [tab, setTab] = useState(start);
   // The unit (AHU, CSU, VRV unit, Yoga location) whose pop-up settings are open.
   const [popup, setPopup] = useState<string | null>(null);
   const popups = useMemo(() => popupUnits(layout), [layout]);
@@ -116,15 +118,23 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipme
       <section role="dialog" aria-modal="true" aria-labelledby="f4-edit-title" data-testid="f4-edit-panel" data-rows={widgets.length} data-ready={!!options} className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
-            <h2 id="f4-edit-title" className="text-[17px] font-semibold leading-tight">Edit data mapping · {floorName}</h2>
-            <p className="text-[12.5px] text-[#646465]">The rows are the elements of the {floorName} layout as it is now.</p>
+            <h2 id="f4-edit-title" className="text-[17px] font-semibold leading-tight">{tab === "info" ? "Floor information" : "Edit data mapping"} · {floorName}</h2>
+            <p className="text-[12.5px] text-[#646465]">{tab === "info" ? "The floor, its zones and the equipment installed on it." : `The rows are the elements of the ${floorName} layout as it is now.`}</p>
           </div>
-          <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search elements…" aria-label="Search elements" data-testid="f4-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
+          <div role="tablist" aria-label="What to show" className="flex shrink-0 gap-1 rounded-lg bg-[#F1F5FA] p-1 text-[13px] font-semibold">
+            {(["info", "mapping"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} data-testid={`f4-edit-tab-${t}`} onClick={() => setTab(t)} className={`cursor-pointer rounded-md px-3 py-1.5 ${tab === t ? "bg-white text-[#2F55D4] shadow-sm" : "text-[#40566D] hover:text-[#192839]"}`}>
+                {t === "info" ? "Floor information" : "Data mapping"}
+              </button>
+            ))}
+          </div>
+          {tab === "info" ? <span className="ml-auto" /> : <><input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search elements…" aria-label="Search elements" data-testid="f4-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
           <button type="button" data-testid="f4-image-open" aria-haspopup="dialog" title="The picture behind the zones of the floor plan" onClick={() => setPicture(true)} className="shrink-0 cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#111827]">LAYOUT</button>
-          <span data-testid="f4-edit-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{widgets.length} elements · {mappedCount} mapped</span>
+          <span data-testid="f4-edit-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{widgets.length} elements · {mappedCount} mapped</span></>}
           <button type="button" aria-label="Close" data-testid="f4-edit-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
         </header>
-        <div className="min-h-0 flex-1 overflow-auto">
+        {tab === "info" ? <Floor4Info layout={layout} image={image} /> : null}
+        <div className={`min-h-0 flex-1 overflow-auto ${tab === "info" ? "hidden" : ""}`}>
           <table className="w-full min-w-[980px] border-collapse text-[13px]">
             <thead className="sticky top-0 z-10 bg-[#F3F4F5] text-left text-[12px] text-[#646465]">
               <tr>
@@ -192,12 +202,12 @@ export function Floor4Edit({ layout, mapping, image, onImage, onSaved, onEquipme
           {error ? (
             <p role="alert" data-testid="f4-edit-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p>
           ) : (
-            <p className="min-w-0 flex-1">{options ? "The mapping is saved by element ID, so a renamed element keeps its mapping." : "Reading devices and clusters from IOsense…"}</p>
+            <p className="min-w-0 flex-1">{tab === "info" ? "To change the zones, the equipment or the picture, use EDIT FLOOR LAYOUT. The devices and sensors are under Data mapping." : options ? "The mapping is saved by element ID, so a renamed element keeps its mapping." : "Reading devices and clusters from IOsense…"}</p>
           )}
-          <button type="button" data-testid="f4-edit-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
-          <button type="button" data-testid="f4-save" disabled={!options || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" data-testid="f4-edit-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">{tab === "info" ? "Close" : "Cancel"}</button>
+          {tab === "info" ? null : <button type="button" data-testid="f4-save" disabled={!options || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? "Saving…" : "Save mapping"}
-          </button>
+          </button>}
         </footer>
       </section>
       {popupUnit && options ? <Floor4PopupForm key={popupUnit.id} unit={popupUnit} units={popups} devices={options.devices} onSaved={() => { onEquipment(); setPopup(null); }} onClose={() => setPopup(null)} /> : null}

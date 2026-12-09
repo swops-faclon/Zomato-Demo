@@ -31,6 +31,8 @@ import { Floor4TrendDetail, type TrendLine } from "./Floor4TrendDetail";
 import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
 import type { FloorRecord } from "@/services/dashboard/floors";
 import { floor4Areas, floor4Boxes, FLOOR4_PLAN } from "./plan";
+import { equipKind } from "./planEquipment";
+import { floor4EquipmentList } from "@/services/dashboard/floor4";
 
 const REFRESH_MS = 60_000;
 
@@ -67,6 +69,31 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [image, setImage] = useState(initialImage);
   const [arranging, setArranging] = useState(false);
   const [planning, setPlanning] = useState(false);
+  // An added floor whose picture was not read yet: EDIT FLOOR LAYOUT opens once with the reading of the picture.
+  const [autoRead, setAutoRead] = useState(false);
+  const untouched = !!floor && !!image && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0;
+  useEffect(() => {
+    if (!live || !untouched || !floor) return;
+    const key = `bms-layout-read-${floor.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`${api}/detect`, { cache: "no-store", signal: controller.signal })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!json?.success || !json.data.configured || json.data.detected) return;
+        try {
+          sessionStorage.setItem(key, "1");
+        } catch {}
+        setAutoRead(true);
+        setPlanning(true);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [live, untouched, floor, api]);
   // The zone whose pop-up (readings and trend chart) is open; it has its own period, as on the 5th floor.
   const [openZone, setOpenZone] = useState<CalloutId | null>(null);
   const closeZone = useCallback(() => setOpenZone(null), []);
@@ -76,8 +103,14 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const plan = useMemo(() => {
     // An added floor has no first-drawn plan: always its own picture, boxes and names.
     const own = !!floor || (layout.zones !== FLOOR4_LAYOUT.zones && JSON.stringify(layout.zones) !== JSON.stringify(FLOOR4_LAYOUT.zones));
-    return { ...FLOOR4_PLAN, name: info.name, image: image ?? (floor ? "" : FLOOR4_PLAN.image), areas: floor4Areas(layout.zones), ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
-  }, [image, layout.zones, floor, info.name]);
+    // The equipment that has a place on the plan (EDIT FLOOR LAYOUT): a marker with its name.
+    const markers = floor4EquipmentList(layout).flatMap((e) => {
+      const at = layout.places[e.id];
+      const kind = equipKind(e.group);
+      return at ? [{ id: e.id, label: e.label, short: kind.short, color: kind.color, x: at.x, y: at.y }] : [];
+    });
+    return { ...FLOOR4_PLAN, name: info.name, title: `Floor Layout · ${info.name}`, markers, image: image ?? (floor ? "" : FLOOR4_PLAN.image), areas: floor4Areas(layout.zones), ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
+  }, [image, layout, floor, info.name]);
   const mapped = Object.keys(mapping).length;
   // The range the values on screen were read for; a change of range, or of the mapping, reads at once.
   const shown = useRef<{ startTime: number; endTime: number; mapping: Floor4Mapping }>({ ...base.period, mapping: initialMapping });
@@ -131,6 +164,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
     setArranging(false);
     setPlanning(false);
+    setAutoRead(false);
   }, [level]);
 
   // With more elements than first drawn, the cards of the right side keep their full height and the side scrolls.
@@ -192,6 +226,11 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     [trendOpen, mapping, values],
   );
   const { energy, hvac } = layout;
+  // An added floor shows its picture as the layout, and a card only for what the floor has: the headline cards
+  // when one is mapped, the energy card when it has a row or a mapped figure, the other cards when they have equipment.
+  const showKpis = !floor || layout.kpis.some((k) => mapping[k.id]);
+  const showEnergy = !floor || energy.rows.length > 0 || !!mapping[energy.ebToday.id] || !!mapping[energy.dgToday.id];
+  const showSide = showEnergy || hvac.meters.length > 0 || layout.ahuCsu.length > 0 || layout.vrv.length > 0 || layout.yoga.length > 0;
   const openBox = (box: "total" | "eb" | "dg") => {
     // The Total is Today's EB plus Today's DG: its pop-up draws the two.
     if (box === "total") return setTrendOpen({ title: `${energy.title} · ${energy.total.label}`, parts: [[energy.ebToday.id, "EB", "kWh"], [energy.dgToday.id, "DG", "kWh"]] });
@@ -235,7 +274,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
 
   return (
     <FloorProvider value={info}>
-    <div data-testid="dashboard-floor4" data-floor={level} data-floor-id={floor?.id ?? ""} data-floor-name={info.name} data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
+    <div data-testid="dashboard-floor4" data-cards={showKpis || showSide} data-floor={level} data-floor-id={floor?.id ?? ""} data-floor-name={info.name} data-live={live} data-mapped={mapped > 0} data-mapped-count={mapped} data-own-image={!!image} data-loading={loading} data-preset={selection.preset} data-period={`${selection.period.startTime}/${selection.period.endTime}`} className="flex min-h-dvh flex-col gap-3 lg:h-dvh lg:overflow-hidden">
       <DashboardHeader
         live={live}
         floor={level}
@@ -264,9 +303,9 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           Live refresh failed: {error}. Showing the last values received.
         </p>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[1247fr_521fr]">
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
-          <div className={`grid shrink-0 grid-cols-1 gap-3 ${KPI_COLUMNS[layout.kpis.length] ?? "sm:grid-cols-3"} lg:h-[9.375rem]`}>
+      <div className={`flex min-h-0 flex-1 flex-col gap-3 ${showSide ? "lg:grid lg:grid-cols-[1247fr_521fr]" : ""}`}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          {!showKpis ? null : <div className={`grid shrink-0 grid-cols-1 gap-3 ${KPI_COLUMNS[layout.kpis.length] ?? "sm:grid-cols-3"} lg:h-[9.375rem]`}>
             {layout.kpis.map((kpi) => (
               <ComparisonCard
                 key={kpi.id}
@@ -288,7 +327,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                 onOpen={() => setTrendOpen({ title: kpi.title, parts: [[kpi.id, kpi.title, kpi.unit]] })}
               />
             ))}
-          </div>
+          </div>}
           <FloorPlan
             callouts={data.callouts}
             plan={plan}
@@ -299,22 +338,22 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
               </button>
             }
           />
+          {floor && !showKpis && !showSide ? (
+            <p data-testid="floor-no-equipment" className="shrink-0 rounded bg-white px-4 py-2.5 text-[13px] leading-relaxed text-[#40566D]">
+              {image ? "The picture you uploaded is the layout of this floor." : "This floor has no picture of its layout yet."} Add its zones and the equipment that is installed here with <b>EDIT FLOOR LAYOUT</b>. A card is shown for what the floor has, and the headline cards when a value is mapped to them with <b>EDIT</b>.
+            </p>
+          ) : null}
         </div>
-        <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
-          <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} />
+        {!showSide ? null : <div data-testid="f4-side" data-grown={grown} className={`flex min-h-0 min-w-0 flex-col gap-3 ${grown ? "lg:overflow-y-auto lg:[&>section]:min-h-[auto] lg:[&>section]:shrink-0" : ""}`}>
+          {showEnergy ? <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} /> : null}
           {/* A card is shown for the equipment the floor has. (The 4th floor has at least one of each.) */}
           {hvac.meters.length ? <HvacCard hvac={data.hvac} onMeterClick={openMeter} /> : null}
           {layout.ahuCsu.length ? <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} /> : null}
           {layout.vrv.length ? <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} /> : null}
-          {floor && !(hvac.meters.length || layout.ahuCsu.length || layout.vrv.length || layout.yoga.length) ? (
-            <p data-testid="floor-no-equipment" className="rounded bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#40566D]">
-              No equipment is on this floor yet. Add the BTU meters, AHU / CSU units, VRV units and Yoga locations that are installed here with <b>EDIT LAYOUT</b>, then map their devices and sensors with <b>EDIT</b>.
-            </p>
-          ) : null}
           {!layout.yoga.length ? null : yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi={`${api}/yoga-off-history`} className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
-        </div>
+        </div>}
       </div>
-      {editing ? <Floor4Edit layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
+      {editing ? <Floor4Edit start={floor ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
       {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
       {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
       {ahuShown ? (
@@ -335,7 +374,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
         />
       ) : null}
       {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} onClose={closeTrend} /> : null}
-      {planning ? <Floor4PlanEdit layout={layout} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => setPlanning(false)} /> : null}
+      {planning ? <Floor4PlanEdit layout={layout} equipment={layout} autoRead={autoRead} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => { setPlanning(false); setAutoRead(false); }} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
     </FloorProvider>

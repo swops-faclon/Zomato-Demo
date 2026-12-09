@@ -8,9 +8,10 @@ export function DashboardHeader({ children, floor = 5, actions, live = true }: {
     <>
     {/* The tab strip of the floors, over the top bar. */}
     <FloorTabs floor={floor} live={live} />
-    <header className="flex min-h-[4.3125rem] shrink-0 items-center justify-between gap-4 rounded bg-white px-4 py-2">
+    <header className="flex min-h-[4.3125rem] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded bg-white px-4 py-2">
       {children}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      {/* On a narrow screen the buttons go to the next line; the page never scrolls sideways. */}
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {actions}
       {/* Opens the 3D test page; the main dashboard itself is not changed by it. */}
         <Link

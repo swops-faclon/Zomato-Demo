@@ -63,7 +63,24 @@ const zone = (id: CalloutId, title: string, color: string, x: number, y: number,
 const ENERGY: ClusterRead = { read: "consumption", range: "period" };
 const TODAY: ClusterRead = { read: "consumption", range: "today" };
 
+/** Where a piece of equipment stands on the floor plan (the drawing's own units), and the zone it is in (none: not in a zone). */
+export interface Floor4Place {
+  x: number;
+  y: number;
+  zone?: string;
+}
+/** Equipment of the floor that has no card on the dashboard (a DG set, a panel, a pump): its name and what it is. Shown on the plan and in the 3D view only. */
+export interface Floor4Extra {
+  id: string;
+  label: string;
+  category: string;
+}
+
 export const FLOOR4_LAYOUT = {
+  /** The places of the equipment on the plan, by the equipment's id. Set in EDIT FLOOR LAYOUT; with none, a thing stands where the first picture draws it. */
+  places: {} as Record<string, Floor4Place>,
+  /** Other equipment of the floor, with no dashboard card. */
+  extras: [] as Floor4Extra[],
   number: 4,
   name: "4th Floor",
   /** The headline tiles. */
@@ -151,6 +168,45 @@ export const FLOOR4_ZONE_MAX = 12;
 export const FLOOR4_ZONE_NAME_MAX = 30;
 /** A boundary has no corner (none drawn) or 3 to this many. */
 export const FLOOR4_AREA_MAX = 80;
+
+export const FLOOR4_EXTRA_MAX = 24;
+export const FLOOR4_CATEGORY_MAX = 30;
+
+/** One piece of equipment of a floor, whatever card it is on: for the floor information, the plan and the 3D view. No device or sensor is part of it. */
+export interface Floor4EquipmentItem {
+  id: string;
+  label: string;
+  category: string;
+  /** The list of the dashboard it is in; "extras" for equipment with no card. */
+  group: Floor4Group | "extras";
+}
+export function floor4EquipmentList(layout: Floor4Layout): Floor4EquipmentItem[] {
+  return [
+    ...layout.energy.rows.map((r) => ({ id: r.id, label: r.label, category: "Energy source (EB / DG)", group: "energyRows" as const })),
+    ...layout.hvac.meters.map((m) => ({ id: m.id, label: m.label, category: "BTU meter", group: "btuMeters" as const })),
+    ...layout.ahuCsu.map((u) => ({ id: u.id, label: u.label, category: /csu/i.test(u.label) ? "CSU" : "AHU", group: "ahuCsu" as const })),
+    ...layout.vrv.map((u) => ({ id: u.id, label: u.label, category: "VRV", group: "vrv" as const })),
+    ...layout.yoga.map((l) => ({ id: l.id, label: l.label, category: "Yoga Air Purifier", group: "yoga" as const })),
+    ...layout.extras.map((e) => ({ id: e.id, label: e.label, category: e.category, group: "extras" as const })),
+  ];
+}
+
+/** The corners of a zone: its boundary, or its box when it has none. */
+export const floor4ZoneCorners = (z: Floor4Zone): [number, number][] => (z.area.length >= 3 ? z.area : [[z.x, z.y], [z.x + FLOOR4_ZONE_BOX.width, z.y], [z.x + FLOOR4_ZONE_BOX.width, z.y + FLOOR4_ZONE_BOX.height], [z.x, z.y + FLOOR4_ZONE_BOX.height]]);
+/** The zone whose boundary holds a point of the plan (the smallest one when boundaries overlap), or undefined. */
+export function floor4ZoneAt(zones: Floor4Zone[], x: number, y: number): Floor4Zone | undefined {
+  const inside = (corners: [number, number][]) => {
+    let hit = false;
+    for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+      const [xi, yi] = corners[i];
+      const [xj, yj] = corners[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  const size = (corners: [number, number][]) => Math.abs(corners.reduce((sum, [x1, y1], i) => sum + x1 * corners[(i + 1) % corners.length][1] - corners[(i + 1) % corners.length][0] * y1, 0)) / 2;
+  return zones.filter((z) => z.area.length >= 3 && inside(z.area)).sort((a, b) => size(a.area) - size(b.area))[0];
+}
 
 /** The editable lists of a layout. */
 export function floor4Custom(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Custom {

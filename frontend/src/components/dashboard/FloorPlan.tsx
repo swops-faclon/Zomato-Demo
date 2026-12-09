@@ -100,6 +100,10 @@ export interface FloorPlanDrawing {
   name: string;
   /** The zones named over the plan; left out, the 5th floor's. */
   legend?: { label: string; color: string }[];
+  /** The equipment that has a place on the plan: a marker with its name. */
+  markers?: { id: string; label: string; short: string; color: string; x: number; y: number }[];
+  /** Said in place of the zone names when the plan has no zone yet. */
+  title?: string;
 }
 const FLOOR5_PLAN: FloorPlanDrawing = { image: "/dashboard/floorplan-base.svg", boxes: CALLOUTS, areas: ZONE_AREAS, name: "5th floor" };
 
@@ -118,7 +122,9 @@ export function FloorPlan({
   /** Called with the zone or room that was clicked: anywhere inside a zone's boundary, or on any box. */
   onZoneClick?: (id: CalloutId) => void;
 }) {
-  const legend = (
+  const legend = plan.legend && plan.legend.length === 0 && plan.title ? (
+      <p data-testid="floor-plan-title" className="mb-3 min-w-0 self-start truncate rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] font-semibold text-[#323232]">{plan.title}</p>
+  ) : (
       <ul className="mb-3 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 self-start rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] text-[#323232]">
           <li>Zones:</li>
           {(plan.legend ?? LEGEND).map((zone) => (
@@ -137,7 +143,7 @@ export function FloorPlan({
   return (
     <Panel testId="floor-plan" className="flex-1 !p-5">
       {action ? (
-        <div className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3 [&>ul]:mb-0 [&>ul]:min-w-0 [&>ul]:shrink">
+        <div className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3 [&>p]:mb-0 [&>ul]:mb-0 [&>ul]:min-w-0 [&>ul]:shrink">
           {legend}
           {action}
         </div>
@@ -194,6 +200,14 @@ export function FloorPlan({
               data={callouts[box.id]}
               onClick={onZoneClick ? () => onZoneClick(box.id) : undefined}
             />
+          ))}
+          {(plan.markers ?? []).map((m) => (
+            <g key={m.id} data-testid={`plan-marker-${m.id}`} data-x={m.x} data-y={m.y} pointerEvents="none">
+              <title>{m.label}</title>
+              <circle cx={m.x} cy={m.y} r={9} fill={m.color} stroke="white" strokeWidth={2.5} />
+              <text x={m.x} y={m.y + 3.8} fontSize={10} fontWeight={700} fill="white" textAnchor="middle">{m.short}</text>
+              <text x={m.x + 14} y={m.y + 4} fontSize={11.5} fontWeight={700} fill="#192839" stroke="white" strokeWidth={3} paintOrder="stroke">{m.label}</text>
+            </g>
           ))}
         </svg>
       </div>

@@ -347,6 +347,16 @@ export function buildFloor4Items(
 ): Item[] {
   /** The place of a thing on the plan, when its name gives a room of the first picture; else it stands on the strip. */
   const spot = (at: Vec2 | null, why: string, scale = 0.7): Partial<Item> => (drawn && at ? { at, placed: true, scale, note: why } : {});
+  /**
+   * The place a thing was given on the plan in EDIT FLOOR LAYOUT of the main dashboard: it stands there, whatever
+   * the picture is. A thing with no saved place stands where its name gives a room of the first picture, or on the strip.
+   */
+  const saved = (id: string, scale: number, shift: Vec2 = [0, 0]): Partial<Item> | null => {
+    const p = layout.places?.[id];
+    if (!p) return null;
+    const at = toWorld(p.x, p.y);
+    return { at: [at[0] + shift[0], at[1] + shift[1]], placed: true, scale };
+  };
   const NOT_MAPPED: [string, string][] = [["Status", "No data mapped"]];
   const text = (id: string, unit: string, d = 1) => (mapping[id] && values[id] ? num(values[id].value, values[id].unit || unit, d) : "");
   /** The card rows of a thing: one for each of its mapped readings. */
@@ -387,7 +397,7 @@ export function buildFloor4Items(
     }
     const mapped = !!mapping[u.id] || !!set;
     const value = set?.card ? num(set.card.supplyAirC, "°C") : set?.csu ? num(set.csu.btu.flow.value, set.csu.btu.flow.unit) : "";
-    items.push({ ...none, ...status, key: `ahu:${F4}${u.label}`, ref: u.id, popup: !!set, kind: "ahu", system: "hvac", name: u.label, value, shape: set?.csu || (!set && /csu/i.test(u.label)) ? "csu" : "ahu", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped), ...spot(place4.ahu(u.label), mapped ? place4.why(u.label) : `Not mapped to a device yet. ${place4.why(u.label)}`, 0.8) });
+    items.push({ ...none, ...status, key: `ahu:${F4}${u.label}`, ref: u.id, popup: !!set, kind: "ahu", system: "hvac", name: u.label, value, shape: set?.csu || (!set && /csu/i.test(u.label)) ? "csu" : "ahu", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped), ...(saved(u.id, 0.8) ?? spot(place4.ahu(u.label), mapped ? place4.why(u.label) : `Not mapped to a device yet. ${place4.why(u.label)}`, 0.8)) });
   });
   // VRV, as on the 5th floor: Malfunction from the error row, or else ON or OFF from the pop-up settings.
   const units = floor4VrvUnits(layout, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id])), equipment.vrv);
@@ -407,7 +417,7 @@ export function buildFloor4Items(
     if (set) info.push(["Device", set.devID], ["Power", unit.power === 1 ? "ON" : unit.power === 0 ? "OFF" : "N/A"]);
     if (mapping[t]) info.push(["Room temperature", text(t, "°C") || "No data"]);
     if (mapping[e]) info.push(["Fault", fault === "normal" ? "Normal" : fault === "malfunction" ? "Malfunction" : "Unknown"]);
-    items.push({ ...none, ...(mapped ? vrvTone(unit) : {}), key: `vrv:${F4}${u.label}`, ref: u.id, popup: mapped, kind: "vrv", system: "vrv", name: u.label, value: text(t, "°C"), shape: "cassette", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped), ...spot(vrvAt, `${mapped ? "" : "Not mapped to a device yet. "}Drawn in ${room?.name ?? "its room"}; the unit's exact spot is not on the plan.`, 0.5) });
+    items.push({ ...none, ...(mapped ? vrvTone(unit) : {}), key: `vrv:${F4}${u.label}`, ref: u.id, popup: mapped, kind: "vrv", system: "vrv", name: u.label, value: text(t, "°C"), shape: "cassette", mapped, info: mapped ? info : NOT_MAPPED, ...note(mapped), ...(saved(u.id, 0.5) ?? spot(vrvAt, `${mapped ? "" : "Not mapped to a device yet. "}Drawn in ${room?.name ?? "its room"}; the unit's exact spot is not on the plan.`, 0.5)) });
   });
   // Yoga, as on the 5th floor: with pop-up settings, each air purifier of the location is a thing of its own
   // (ON or OFF from its current). A location without settings is one thing with its mapped Total.
@@ -415,17 +425,29 @@ export function buildFloor4Items(
     const set = equipment.yoga[l.id];
     if (set && set.purifiers.length) {
       set.purifiers.forEach((p, i) => {
-        items.push({ ...none, ...onOff(p.status), key: `yoga:${F4}${l.label}:${i}`, ref: l.id, popup: true, kind: "yoga", system: "yoga", name: p.name, value: num(p.value, p.unit, 0), shape: "purifier", mapped: true, info: [["Location", l.label], ["Device", `${set.devID} · ${p.sensor}`], ["Reading", num(p.value, p.unit, 0) || "--"], ["Status", p.status ? p.status.toUpperCase() : "N/A"]], ...spot(place4.purifier(l.label, i), place4.why(l.label), 0.8) });
+        items.push({ ...none, ...onOff(p.status), key: `yoga:${F4}${l.label}:${i}`, ref: l.id, popup: true, kind: "yoga", system: "yoga", name: p.name, value: num(p.value, p.unit, 0), shape: "purifier", mapped: true, info: [["Location", l.label], ["Device", `${set.devID} · ${p.sensor}`], ["Reading", num(p.value, p.unit, 0) || "--"], ["Status", p.status ? p.status.toUpperCase() : "N/A"]], ...(saved(l.id, 0.8, [(i % 6) * 0.34, Math.floor(i / 6) * 0.34]) ?? spot(place4.purifier(l.label, i), place4.why(l.label), 0.8)) });
       });
       return;
     }
     const r = rows([["Total", yogaWidget(l.id), "", 0]]);
-    items.push({ ...none, key: `yoga:${F4}${l.label}`, ref: l.id, kind: "yoga", system: "yoga", name: l.label, value: text(yogaWidget(l.id), "", 0), shape: "purifier", ...r, ...note(r.mapped) });
+    items.push({ ...none, key: `yoga:${F4}${l.label}`, ref: l.id, kind: "yoga", system: "yoga", name: l.label, value: text(yogaWidget(l.id), "", 0), shape: "purifier", ...r, ...note(r.mapped), ...(saved(l.id, 0.8) ?? {}) });
   });
   layout.energy.rows.forEach((row) => {
     const [eb, dg] = [rowWidget(row.id, "eb"), rowWidget(row.id, "dg")];
     const r = rows([["EB", eb, "kWh"], ["DG", dg, "kWh"]]);
-    items.push({ ...none, key: `meter:${F4}${row.label}`, ref: row.id, kind: "meter", system: "energy", name: row.label, value: text(eb, "kWh"), shape: "meter", ...r, ...note(r.mapped) });
+    items.push({ ...none, key: `meter:${F4}${row.label}`, ref: row.id, kind: "meter", system: "energy", name: row.label, value: text(eb, "kWh"), shape: "meter", ...r, ...note(r.mapped), ...(saved(row.id, 0.8) ?? {}) });
+  });
+  // A BTU meter and a piece of other equipment are drawn only where EDIT FLOOR LAYOUT placed them: their place is
+  // the only thing known of them here. They are part of the layout and open nothing.
+  layout.hvac.meters.forEach((m) => {
+    const at = saved(m.id, 0.8);
+    if (!at) return;
+    const r = rows([["Consumption", m.id, "kWh"]]);
+    items.push({ ...none, key: `meter:${F4}btu:${m.label}`, kind: "meter", system: "hvac", name: m.label, value: text(m.id, "kWh"), shape: "meter", ...r, ...note(r.mapped), ...at });
+  });
+  (layout.extras ?? []).forEach((e) => {
+    const at = saved(e.id, 0.8);
+    if (at) items.push({ ...none, key: `meter:${F4}extra:${e.id}`, kind: "meter", system: "overview", name: e.label, value: "", shape: "cabinet", mapped: false, info: [["Kind", e.category], ["Status", "On the layout only: no data is mapped to it"]], ...at });
   });
   const unplaced = items.filter((i) => !i.placed);
   unplaced.forEach((u, i) => (u.at = dock(i, unplaced.length)));

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { floorOfKey } from "./floors";
-import { applyFloor4Custom, floor4Custom, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Item, type Floor4Layout, type Floor4Zone } from "./floor4";
+import { applyFloor4Custom, floor4Custom, floor4EquipmentList, FLOOR4_CATEGORY_MAX, FLOOR4_EXTRA_MAX, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Extra, type Floor4Item, type Floor4Layout, type Floor4Place, type Floor4Zone } from "./floor4";
 
 /**
  * What an organisation changed on the 4th floor's page: its own lists of elements (EDIT LAYOUT)
@@ -24,6 +24,11 @@ interface SavedOrg {
   /** The zones of the floor plan: their names, colours and where their boxes are. */
   zones?: Floor4Zone[];
   image?: SavedImage;
+  /** Where the equipment stands on the plan, and the equipment with no dashboard card (EDIT FLOOR LAYOUT). */
+  places?: Record<string, Floor4Place>;
+  extras?: Floor4Extra[];
+  /** What the last reading of the picture found (floorDetect.ts), kept for the summary. */
+  detected?: unknown;
 }
 
 function readAll(): Record<string, SavedOrg> {
@@ -178,7 +183,85 @@ function zonesOf(organisation: string | undefined): Floor4Zone[] | null {
 
 /** The layout of an organisation's 4th-floor page: its own lists and zones when it saved any, else the first-drawn layout. */
 export function readFloor4Layout(organisation: string | undefined): Floor4Layout {
-  return applyFloor4Custom(customOf(organisation), zonesOf(organisation));
+  const layout = applyFloor4Custom(customOf(organisation), zonesOf(organisation));
+  const saved = organisation ? readAll()[organisation] : undefined;
+  if (!saved?.places && !saved?.extras) return layout;
+  const extras = cleanExtras(saved.extras, false);
+  return { ...layout, extras, places: cleanPlaces(saved.places, { ...layout, extras }, false) };
+}
+
+const EXTRA_ID = /^extra-[a-z0-9]{6,20}$/;
+/** The equipment with no dashboard card, as it may be saved. An entry that stays keeps its id, and so its place. */
+function cleanExtras(raw: unknown, strict: boolean): Floor4Extra[] {
+  if (raw === undefined && !strict) return [];
+  if (!Array.isArray(raw)) {
+    if (strict) throw new LayoutError("Send the other equipment as a list.");
+    return [];
+  }
+  if (raw.length > FLOOR4_EXTRA_MAX) {
+    if (strict) throw new LayoutError(`At most ${FLOOR4_EXTRA_MAX} other pieces of equipment can be kept.`);
+    raw = raw.slice(0, FLOOR4_EXTRA_MAX);
+  }
+  const used = new Set<string>();
+  const extras: Floor4Extra[] = [];
+  for (const entry of raw as unknown[]) {
+    const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
+    const name = label(e.label);
+    const category = label(e.category) || "Other";
+    if (!name) {
+      if (strict) throw new LayoutError("Give every piece of equipment a name.");
+      continue;
+    }
+    if (name.length > FLOOR4_LABEL_MAX || category.length > FLOOR4_CATEGORY_MAX) {
+      if (strict) throw new LayoutError(`An equipment name can have at most ${FLOOR4_LABEL_MAX} characters, and its category at most ${FLOOR4_CATEGORY_MAX}.`);
+      continue;
+    }
+    const id = typeof e.id === "string" && EXTRA_ID.test(e.id) && !used.has(e.id) ? e.id : `extra-${randomBytes(5).toString("hex")}`;
+    used.add(id);
+    extras.push({ id, label: name, category });
+  }
+  return extras;
+}
+
+/** The places as they may be saved: only of equipment that is on the floor, inside the drawing, and in a zone that is on the plan. */
+function cleanPlaces(raw: unknown, layout: Floor4Layout, strict: boolean): Record<string, Floor4Place> {
+  const places: Record<string, Floor4Place> = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    if (strict && raw !== undefined) throw new LayoutError("Send the places as an object, one entry for each piece of equipment.");
+    return places;
+  }
+  const known = new Set(floor4EquipmentList(layout).map((e) => e.id));
+  for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
+    if (!known.has(id) || typeof e.x !== "number" || typeof e.y !== "number" || !Number.isFinite(e.x) || !Number.isFinite(e.y)) {
+      if (strict && known.has(id)) throw new LayoutError("A place needs an x and a y on the plan.");
+      continue;
+    }
+    const zone = typeof e.zone === "string" && layout.zones.some((z) => z.id === e.zone) ? e.zone : undefined;
+    places[id] = { x: Math.round(Math.min(FLOOR4_PLAN_VIEW.x + FLOOR4_PLAN_VIEW.width, Math.max(FLOOR4_PLAN_VIEW.x, e.x))), y: Math.round(Math.min(FLOOR4_PLAN_VIEW.y + FLOOR4_PLAN_VIEW.height, Math.max(FLOOR4_PLAN_VIEW.y, e.y))), ...(zone ? { zone } : {}) };
+  }
+  return places;
+}
+
+/**
+ * Saves where the equipment stands on the plan, and the equipment with no dashboard card (EDIT FLOOR
+ * LAYOUT). `extras` left out keeps the saved ones. Names and places only: no device, sensor or mapping is read or changed.
+ */
+export function saveFloor4Places(session: { organisation?: string }, sent: { places?: unknown; extras?: unknown }): Floor4Layout {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the floor layout cannot be saved. Sign in again with a new SSO token.");
+  const layout = readFloor4Layout(session.organisation);
+  const extras = sent.extras === undefined ? layout.extras : cleanExtras(sent.extras, true);
+  const places = cleanPlaces(sent.places ?? {}, { ...layout, extras }, true);
+  writeOrg(session.organisation, (old) => ({ ...old, extras, places }));
+  return readFloor4Layout(session.organisation);
+}
+
+/** What the last reading of the floor's picture found, as it was kept, or null. */
+export function readFloor4Detected(organisation: string | undefined): unknown {
+  return (organisation ? readAll()[organisation]?.detected : null) ?? null;
+}
+export function keepFloor4Detected(organisation: string, detected: unknown) {
+  writeOrg(organisation, (old) => ({ ...old, detected }));
 }
 
 /** Saves the zones of the floor plan an organisation's user sent, and gives the layout with them. */

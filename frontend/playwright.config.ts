@@ -19,6 +19,9 @@ process.env.FLOOR4_LAYOUT_FILE ||= path.join(os.tmpdir(), `e2e-floor4-layout-${P
 // The 5th floor's saved mapping changes: a file of the tests' own, never data/floor5-mapping.json.
 process.env.FLOOR5_MAPPING_FILE ||= path.join(os.tmpdir(), `e2e-floor5-mapping-${PORT}.json`);
 // The floors added with the + button: a file of the tests' own, never data/floors.json.
+// The tests never read a picture with the paid image reader: the test server has no key for it.
+process.env.ANTHROPIC_API_KEY = "";
+process.env.ANTHROPIC_AUTH_TOKEN = "";
 process.env.FLOORS_FILE ||= path.join(os.tmpdir(), `e2e-floors-${PORT}.json`);
 process.env.FLOOR_SETTINGS_FILE ||= path.join(os.tmpdir(), `e2e-floor-settings-${PORT}.json`);
 process.env.ACCESS_SECRET ||= `e2e-${PORT}-${Date.now()}-${Math.random()}`;

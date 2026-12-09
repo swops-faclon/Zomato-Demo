@@ -147,11 +147,17 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   expect(served.headers()["content-type"]).toBe("image/png");
   expect(Buffer.compare(await served.body(), png)).toBe(0);
   await expect(page.getByTestId("floor4-note")).toContainText("6th Floor");
-  // The common parts of every floor: time picker, headline cards, floor plan, energy card, the three editors.
-  await expect(page.getByTestId("kpi-consumption")).toBeVisible();
-  await expect(page.getByTestId("kpi-demand")).toBeVisible();
-  await expect(page.getByTestId("kpi-temperature")).toBeVisible();
-  await expect(page.getByTestId("energy-card")).toBeVisible();
+  // The uploaded picture is the layout of the floor: it fills the page, and no card of a fixed dashboard is drawn
+  // round it while the floor has nothing to show in one.
+  await expect(root).toHaveAttribute("data-cards", "false");
+  await expect(page.getByTestId("floor-plan-title")).toHaveText("Floor Layout · 6th Floor");
+  for (const id of ["kpi-consumption", "kpi-demand", "kpi-temperature", "energy-card", "f4-side"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  const planBox = (await page.getByTestId("floor-plan").boundingBox())!;
+  expect(planBox.width).toBeGreaterThan(1500);
+  // The picture is not read by itself on a server with no key for it, and nothing is guessed.
+  await expect(page.getByTestId("f4-plan-panel")).toHaveCount(0);
+  expect(await json(`${api}/detect`)).toEqual({ configured: false, detected: null });
+  expect((await page.request.post(`${api}/detect`)).status()).toBe(503);
   for (const id of ["f4-layout", "f4-edit", "f4-plan-edit", "test-page-link"]) await expect(page.getByTestId(id)).toBeVisible();
   // No zone and no equipment of another floor.
   await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(0);
@@ -243,6 +249,63 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   await expect(page.getByTestId("zone-dialog")).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-mapped.png` });
 
+  // EDIT opens with the floor's information: the floor, its zones and its equipment by kind, and no device or sensor id.
+  await page.getByTestId("f4-edit").click();
+  const info = page.getByTestId("f4-info");
+  await expect(info).toBeVisible();
+  await expect(info).toHaveAttribute("data-zones", "1");
+  await expect(info).toHaveAttribute("data-equipment", "3");
+  for (const text of ["6th Floor", "Open Office", "Main Incomer", "AHU 6A", "Lab VRV", "Uploaded picture"]) await expect(info).toContainText(text);
+  await expect(info).not.toContainText(device.devID);
+  await expect(info).not.toContainText(layout.vrv[0].id);
+  await expect(page.getByTestId("f4-save")).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-info.png` });
+  // The data mapping is the other tab of the same window, as it was.
+  await page.getByTestId("f4-edit-tab-mapping").click();
+  await expect(info).toHaveCount(0);
+  await expect(page.getByTestId("f4-save")).toBeVisible();
+  await page.getByTestId("f4-edit-cancel").click();
+
+  // EDIT FLOOR LAYOUT · Equipment: a piece is given a zone and a place, a piece is added to a card's list, and a
+  // piece with no card is added. The mapping is not touched.
+  await page.getByTestId("f4-plan-edit").click();
+  await page.getByTestId("f4-plan-detect").click();
+  await expect(page.getByTestId("f4-detect-off")).toContainText("ANTHROPIC_API_KEY");
+  await page.getByTestId("f4-detect-cancel").click();
+  await page.getByTestId("f4-plan-tab-equipment").click();
+  await expect(page.getByTestId("f4-plan-equipment")).toHaveAttribute("data-count", "3");
+  const ahuId = layout.ahuCsu[0].id;
+  await page.getByTestId(`f4-plan-equip-zone-${ahuId}`).selectOption(zone.id);
+  await expect(page.getByTestId(`f4-plan-marker-${ahuId}`)).toHaveAttribute("data-zone", zone.id);
+  await page.getByTestId("f4-plan-equip-add-vrv").click();
+  await page.getByTestId("f4-plan-kind-vrv").locator('input[type="text"]').last().fill("Cabin VRV");
+  await page.getByTestId("f4-plan-equip-add-extras").click();
+  const others = page.getByTestId("f4-plan-kind-extras");
+  await others.locator('input[type="text"]').nth(0).fill("Fire Pump");
+  await others.locator('input[type="text"]').nth(1).fill("Pump");
+  await others.getByRole("button", { name: "Place on plan" }).click();
+  await expect(page.locator('[data-testid^="f4-plan-marker-"]')).toHaveCount(2);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-equipment.png` });
+  await page.getByTestId("f4-plan-save").click();
+  await expect(plan).toHaveCount(0, { timeout: 30_000 });
+  const placed = (await json<{ layout: Floor4Layout }>(`${api}/layout`)).layout;
+  expect(placed.vrv.map((u) => u.label)).toEqual(["Lab VRV", "Cabin VRV"]);
+  expect(placed.vrv[0].id).toBe(layout.vrv[0].id);
+  expect(placed.extras).toMatchObject([{ label: "Fire Pump", category: "Pump" }]);
+  expect(placed.places[ahuId]).toMatchObject({ zone: zone.id });
+  expect(Object.keys(placed.places).sort()).toEqual([ahuId, placed.extras[0].id].sort());
+  expect(placed.zones.map((z) => z.id)).toEqual([zone.id]);
+  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([vrvTemperature, zoneTemperature].sort());
+  // The main plan marks the placed equipment; the 4th floor has none of it.
+  await expect(page.locator('[data-testid^="plan-marker-"]')).toHaveCount(2);
+  await expect(page.getByTestId(`plan-marker-${ahuId}`)).toBeVisible();
+  const fourNow = (await json<{ layout: Floor4Layout }>("/api/floor4/layout")).layout;
+  expect([fourNow.places, fourNow.extras]).toEqual([{}, []]);
+  // A place of something that is not on the floor is not kept.
+  const stray = await page.request.put(`${api}/places`, { data: { places: { ...placed.places, "ahu-st1": { x: 500, y: 500 } } } });
+  expect(Object.keys(((await stray.json()).data as { layout: Floor4Layout }).layout.places).sort()).toEqual([ahuId, placed.extras[0].id].sort());
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-placed.png` });
+
   // The floor's time picker is its own: another floor's range does not follow it.
   await expect(root).toHaveAttribute("data-preset", /.+/);
 
@@ -252,8 +315,9 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   await three.getByTestId("t3-floor-6").click();
   await expect(t3).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
   await expect(three.getByTestId("t3-zones").locator("button")).toHaveText(["Open Office"], { timeout: 30_000 });
-  await expect(t3).toHaveAttribute("data-items", "4");
-  await expect(three.locator('[data-testid^="t3-chip-vrv:"]')).toHaveText(["Lab VRV"]);
+  // The zone, the meter, the AHU, the two VRV units and the placed piece with no card.
+  await expect(t3).toHaveAttribute("data-items", "6");
+  await expect(three.locator('[data-testid^="t3-chip-vrv:"]')).toHaveText(["Lab VRV", "Cabin VRV"]);
   await expect(three.locator('[data-testid^="t3-chip-ahu:"]')).toHaveText(["AHU 6A"]);
   if (SHOTS) await three.screenshot({ path: `${SHOTS}/floors-3d.png` });
   // The building overview has the floor at its level.
