@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_PRESET, presetPeriod, type Period } from "@/services/dashboard/period";
+import { presetPeriod, type Period } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData } from "@/services/dashboard/types";
 import { AhuCsuCard } from "./AhuCsuCard";
 import { DashboardHeader } from "./DashboardHeader";
@@ -19,6 +19,8 @@ import { VrvCard } from "./VrvCard";
 import { YogaCard } from "./YogaCard";
 import { ZoneDetail } from "./ZoneDetail";
 import { Floor5Edit } from "@/components/floor5/Floor5Edit";
+import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/floors/FloorTools";
+import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { Floor5LayoutEdit } from "@/components/floor5/Floor5LayoutEdit";
 import { floor5Drawing, FLOOR5_PLAN_IMAGE } from "@/components/floor5/plan";
 import { Floor4PlanEdit, type PlanEditFloor } from "@/components/floor4/Floor4PlanEdit";
@@ -52,11 +54,15 @@ export async function fetchDashboard(period: Period, signal: AbortSignal): Promi
  * size follows the window (see globals.css), so it adapts to any display
  * without stretching. On small screens the cards stack and the page scrolls.
  */
-export function Dashboard({ initialData, live }: { initialData: DashboardData; live: boolean }) {
+/** The 5th floor, for the tools every floor has (time picker settings, Delete Dashboard). */
+const TOOL_FLOOR: ToolFloor = { key: "5", level: 5, name: "5th Floor" };
+
+export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKER }: { initialData: DashboardData; live: boolean; /** How this floor's time picker opens (its saved settings). */ timeSettings?: TimePickerSettings }) {
+  const [picker, setPicker] = useState(timeSettings);
   const [data, setData] = useState(initialData);
   const [error, setError] = useState("");
   // The 5th floor's own range: apart from every other floor's page.
-  const [selection, setSelection] = useFloorSelection(5, { preset: DEFAULT_PRESET, period: initialData.period });
+  const [selection, setSelection, resetSelection] = useFloorSelection(5, { preset: timeSettings.defaultPreset, period: initialData.period }, picker);
   const [loading, setLoading] = useState(false);
   // The zone pop-up that is open; each keeps its own period, apart from the picker above.
   const [openZone, setOpenZone] = useState<CalloutId | null>(null);
@@ -173,11 +179,13 @@ export function Dashboard({ initialData, live }: { initialData: DashboardData; l
               <button type="button" data-testid="f5-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">
                 EDIT
               </button>
+              <DeleteDashboard floor={TOOL_FLOOR} />
             </>
           ) : null
         }
       >
-        <TimePicker selection={selection} loading={loading} onChange={setSelection} />
+        <TimePicker selection={selection} loading={loading} onChange={setSelection} enabled={picker.enabled} />
+        {live ? <TimePickerEdit floor={TOOL_FLOOR} settings={picker} onSaved={(next) => { setPicker(next); resetSelection(next); }} /> : null}
         {live ? null : (
           <p
             role="status"

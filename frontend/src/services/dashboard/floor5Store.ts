@@ -308,6 +308,13 @@ export function saveFloor5Zones(session: { organisation?: string }, sent: unknow
   return floor5View(session.organisation);
 }
 
+/** Delete Dashboard: takes away the saved lists and the saved data mapping of an organisation's 5th floor. The zones and the picture of its plan stay. */
+export function forgetFloor5Dashboard(organisation: string) {
+  const old = readFloor5Changes(organisation);
+  if (!Object.keys(old.layout).length && !Object.keys(old.units).length && !Object.keys(old.clusters).length) return;
+  write(organisation, clean({ image: old.image }, { layout: {}, zones: old.zones ?? null }));
+}
+
 /* The picture of the floor plan: kept beside the saved changes, one file for each organisation. */
 const imageDir = () => path.join(path.dirname(file()), "floor5-images");
 

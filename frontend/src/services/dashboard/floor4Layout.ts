@@ -268,6 +268,17 @@ export function resetFloor4Image(session: { organisation?: string }) {
   if (/^[a-f0-9]{32}\.(png|jpg|svg)$/.test(image.file)) rmSync(/* turbopackIgnore: true */ path.join(imageDir(), image.file), { force: true });
 }
 
+/** Delete Dashboard: takes away the saved lists of the cards kept under a key (the 4th floor's organisation, or an added floor). The zones and the picture of the floor stay. */
+export function forgetFloor4Lists(key: string) {
+  const old = readAll()[key];
+  if (!old || !("custom" in old)) return;
+  writeOrg(key, (kept) => {
+    const next = { ...kept };
+    delete next.custom;
+    return next;
+  });
+}
+
 /** Takes away everything kept for an added floor: its lists, zones and picture. `key` is the floor's own key. */
 export function forgetFloor4Layout(key: string) {
   if (!added(key)) return;

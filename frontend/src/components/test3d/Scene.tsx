@@ -10,7 +10,7 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { DayNight } from "./DayNight";
 import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
-import { ConstructionFloor, FloorShell, FLOORS, floorY, isLayoutFloor, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, hasNoDashboard, isLayoutFloor, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { FLOOR4_PLAN_IMAGE } from "@/components/floor4/plan";
 import { RoofSign } from "./RoofSign";
 import { RoofVents } from "./RoofVents";
@@ -584,6 +584,9 @@ export interface SceneProps {
  * A floor with a BMS view: zones, rooms, equipment and, on the 5th floor, its furniture and people.
  * The 4th floor is drawn from its own plan; its furniture is not modelled.
  */
+const NO_ITEMS: SceneProps["items"] = [];
+const noSelect = () => {};
+
 function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, planImage }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready" | "planImage"> & { floor: number }) {
   const five = floor === LIVE_FLOOR;
   const focused = items.filter((i) => i.system === system);
@@ -656,7 +659,9 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {/* An added floor is drawn once its own picture is read: never over another floor's. */}
           {floor !== null && isMonitored(floor) && (floor === LIVE_FLOOR || floor === LAYOUT_FLOOR || (isLayoutFloor(floor) && planImage)) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
-          {floor !== null && !isMonitored(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
+          {/* A floor whose dashboard was deleted: the floor itself (its picture), with nothing that is monitored on it. */}
+          {floor !== null && hasNoDashboard(floor) && (floor === LIVE_FLOOR || floor === LAYOUT_FLOOR || planImage) ? <LiveFloor key={`bare-${floor}`} floor={floor} items={NO_ITEMS} selected={null} system="overview" onSelect={noSelect} ready={ready} planImage={planImage} /> : null}
+          {floor !== null && !isMonitored(floor) && !hasNoDashboard(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
           <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />
         </TagLayer.Provider>
       </Canvas>

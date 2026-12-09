@@ -16,10 +16,12 @@ import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { announceFloorChange } from "@/components/floorSync";
 import { YogaCard } from "@/components/dashboard/YogaCard";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
+import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/floors/FloorTools";
+import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { floor4VrvUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
 import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
-import { comparisonPeriod, DEFAULT_PRESET, presetPeriod } from "@/services/dashboard/period";
+import { comparisonPeriod, presetPeriod } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
@@ -48,12 +50,14 @@ async function fetchValues(api: string, period: { startTime: number; endTime: nu
 const KPI_COLUMNS = ["sm:grid-cols-1", "sm:grid-cols-1", "sm:grid-cols-2", "sm:grid-cols-3", "sm:grid-cols-4"];
 const button = "shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]";
 
-export function Floor4Dashboard({ base, live, initialLayout, initialImage, initialMapping, initialValues, floor }: { /** A floor added from the main dashboard; left out, the 4th floor. */ floor?: FloorRecord; base: DashboardData; live: boolean; initialLayout: Floor4Layout; initialImage: string | null; initialMapping: Floor4Mapping; initialValues: Floor4Values }) {
+export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live, initialLayout, initialImage, initialMapping, initialValues, floor }: { /** A floor added from the main dashboard; left out, the 4th floor. */ floor?: FloorRecord; /** How this floor's time picker opens (its saved settings). */ timeSettings?: TimePickerSettings; base: DashboardData; live: boolean; initialLayout: Floor4Layout; initialImage: string | null; initialMapping: Floor4Mapping; initialValues: Floor4Values }) {
   // The 4th floor's own range: apart from every other floor's page.
   // The floor this page is for: where its data is, its level and its name.
   const info = useMemo(() => floorInfo(floor), [floor]);
   const { api, number: level } = info;
-  const [selection, setSelection] = useFloorSelection(level, { preset: DEFAULT_PRESET, period: base.period });
+  const [picker, setPicker] = useState(timeSettings);
+  const tool = useMemo<ToolFloor>(() => ({ key: floor?.id ?? "4", level, name: info.name }), [floor, level, info.name]);
+  const [selection, setSelection, resetSelection] = useFloorSelection(level, { preset: timeSettings.defaultPreset, period: base.period }, picker);
   const [mapping, setMapping] = useState(initialMapping);
   const [values, setValues] = useState(initialValues);
   const [loading, setLoading] = useState(false);
@@ -243,10 +247,12 @@ export function Floor4Dashboard({ base, live, initialLayout, initialImage, initi
             <button type="button" data-testid="f4-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className={button}>
               EDIT
             </button>
+            {live ? <DeleteDashboard floor={tool} /> : null}
           </>
         }
       >
-        <TimePicker selection={selection} loading={loading} onChange={setSelection} />
+        <TimePicker selection={selection} loading={loading} onChange={setSelection} enabled={picker.enabled} />
+        {live ? <TimePickerEdit floor={tool} settings={picker} onSaved={(next) => { setPicker(next); resetSelection(next); }} /> : null}
         {mapped ? null : (
           <p role="status" data-testid="floor4-note" className="min-w-0 truncate rounded border border-[#F2D58A] bg-[#FFF8E1] px-3 py-1.5 text-[13px] text-[#7A5600]">
             {floor ? `${info.name}: nothing is mapped to a device or cluster yet, so no values are shown.` : FLOOR4_NOTE}

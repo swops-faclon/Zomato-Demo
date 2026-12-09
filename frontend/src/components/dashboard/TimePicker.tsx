@@ -38,6 +38,11 @@ interface TimePickerProps {
    * the window, for a picker inside a box that would cut the panel off.
    */
   panel?: "below" | "centered";
+  /**
+   * The durations offered (the floor's time picker settings); left out, all of them. Without
+   * "custom" in it, the date fields and the calendar are not shown.
+   */
+  enabled?: PeriodPreset[];
 }
 
 const DARK = "#2E3B4B";
@@ -118,8 +123,10 @@ function Field({
  * it lists the ready-made ranges next to start/end fields and a calendar; the
  * choice takes effect on Apply. All dates and times are site time.
  */
-export function TimePicker({ selection, loading, onChange, idPrefix = "time", hideCustom = false, panel = "below" }: TimePickerProps) {
-  const options = hideCustom ? PERIOD_PRESETS.filter((option) => option.id !== "custom") : PERIOD_PRESETS;
+export function TimePicker({ selection, loading, onChange, idPrefix = "time", hideCustom = false, panel = "below", enabled }: TimePickerProps) {
+  const offered = enabled ? PERIOD_PRESETS.filter((option) => enabled.includes(option.id)) : PERIOD_PRESETS;
+  const options = hideCustom ? offered.filter((option) => option.id !== "custom") : offered;
+  const ranges = !enabled || enabled.includes("custom");
   const [open, setOpen] = useState(false);
   // What is being chosen in the open panel; the dashboard changes only on Apply.
   const [draft, setDraft] = useState<TimeSelection>(selection);
@@ -275,10 +282,10 @@ export function TimePicker({ selection, loading, onChange, idPrefix = "time", hi
           role="dialog"
           aria-label="Time range"
           data-testid={`${idPrefix}-panel`}
-          className={`${panel === "centered" ? "fixed left-1/2 top-1/2 max-h-[calc(100dvh-16px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto" : "absolute left-0 top-full mt-[6px]"} z-50 w-[430px] max-w-[calc(100vw-16px)] rounded border border-[#DDE0E4] bg-white text-[#2B2B2B] shadow-[0_6px_24px_rgba(0,0,0,0.18)]`}
+          className={`${panel === "centered" ? "fixed left-1/2 top-1/2 max-h-[calc(100dvh-16px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto" : "absolute left-0 top-full mt-[6px]"} z-50 ${ranges ? "w-[430px]" : "w-[200px]"} max-w-[calc(100vw-16px)] rounded border border-[#DDE0E4] bg-white text-[#2B2B2B] shadow-[0_6px_24px_rgba(0,0,0,0.18)]`}
         >
           <div className="flex">
-            <ul className="w-[182px] shrink-0 border-r border-[#DDE0E4] p-[4px]">
+            <ul className={`${ranges ? "w-[182px] shrink-0 border-r border-[#DDE0E4]" : "w-full"} p-[4px]`}>
               {options.map((option) => (
                 <li
                   key={option.id}
@@ -299,6 +306,7 @@ export function TimePicker({ selection, loading, onChange, idPrefix = "time", hi
               ))}
             </ul>
 
+            {ranges ? (
             <div className="min-w-0 flex-1">
               <div className="grid grid-cols-2 gap-x-[20px] gap-y-[22px] border-b border-[#DDE0E4] px-[14px] pb-[16px] pt-[18px]">
                 <Field label="Start Date" placeholder="dd/mm/yyyy" testId={`${idPrefix}-start-date`} value={fields.startDate} onChange={(v) => editField("startDate", v)} />
@@ -358,6 +366,7 @@ export function TimePicker({ selection, loading, onChange, idPrefix = "time", hi
                 </div>
               </div>
             </div>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-end gap-[10px] border-t border-[#DDE0E4] px-[12px] py-[8px]">

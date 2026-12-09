@@ -30,9 +30,12 @@ import { yogaSlug } from "@/services/dashboard/yoga";
 import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
 import { fetchEnergyMeters } from "./energyMeters";
 import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
-import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels } from "./Building";
+import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels, setNoDashboardLevels } from "./Building";
 import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
 import { useFloors } from "@/components/floors/useFloors";
+import { useFloorSettings } from "@/components/floors/useFloorSettings";
+import { keepSelection, openSelection } from "@/components/dashboard/useFloorSelection";
+import { DEFAULT_TIME_PICKER, defaultSelection } from "@/services/dashboard/floorSettings";
 import { BLANK_FLOOR_LAYOUT, FLOOR4_LAYOUT, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { floor4VrvUnits, NO_FLOOR4_LIVE, type Floor4Live } from "@/services/dashboard/floor4Equipment";
 import { Floor4TrendDetail, type TrendLine } from "@/components/floor4/Floor4TrendDetail";
@@ -150,7 +153,7 @@ type Popup4 = { type: "vrv4"; id: string } | { type: "ahu4"; id: string } | { ty
 type Popup = Popup4 | { type: "zone"; id: CalloutId } | { type: "zone4"; id: string } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
 /** What a floor is, for the floor list. */
-const floorKind = (n: number, added = false) => (added ? { text: "Live BMS", color: "#2DD4BF" } : n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "Live BMS", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
+const floorKind = (n: number, added = false, gone = false) => (gone ? { text: "No dashboard", color: "#8A96A3" } : added ? { text: "Live BMS", color: "#2DD4BF" } : n === LIVE_FLOOR ? { text: "Live BMS", color: "#22C55E" } : n === LAYOUT_FLOOR ? { text: "Live BMS", color: "#2DD4BF" } : n === RECEPTION_FLOOR ? { text: "Reception", color: "#38BDF8" } : { text: "Under development", color: "#F59E0B" });
 
 /**
  * The 3D test page: the floor in 3D with the main dashboard's live readings around it.
@@ -195,7 +198,7 @@ export function TestDashboard({
     setData(initialData);
   }
   const [error, setError] = useState("");
-  const [selection, setSelection] = useState<TimeSelection>({ preset: DEFAULT_PRESET, period: initialData.period });
+  const [selection, pickRange] = useState<TimeSelection>({ preset: DEFAULT_PRESET, period: initialData.period });
   const [loading, setLoading] = useState(false);
   const [system, setSystem] = useState<SystemId>("overview");
   const [selected, setSelected] = useState<string | null>(null);
@@ -276,7 +279,31 @@ export function TestDashboard({
   };
   /** A floor with a BMS view is open: the live 5th floor, or the layout of the 4th. */
   // The floors added from the main dashboard (the + button): each is a floor with a BMS view, at its own level of the building.
-  const { floors: addedFloors } = useFloors();
+  const { floors: everyAdded } = useFloors(!noData);
+  // The saved settings of the floors: how each floor's time picker opens, and which floors have no dashboard (Delete Dashboard).
+  const { all: floorSettings, read: settingsRead } = useFloorSettings(!noData);
+  /** The levels whose dashboard was deleted on the main dashboard: floors with no BMS view, until a new dashboard is created. */
+  const goneLevels = useMemo(() => {
+    const levels = [...([LAYOUT_FLOOR, LIVE_FLOOR] as number[]).filter((n) => floorSettings[String(n)]?.dashboardDeleted), ...everyAdded.filter((f) => floorSettings[f.id]?.dashboardDeleted).map((f) => f.number)];
+    setNoDashboardLevels(levels);
+    return levels;
+  }, [floorSettings, everyAdded]);
+  const addedFloors = useMemo(() => everyAdded.filter((f) => !floorSettings[f.id]?.dashboardDeleted), [everyAdded, floorSettings]);
+  const gone5 = goneLevels.includes(LIVE_FLOOR);
+  // The picture of an open floor that has no dashboard (the 4th floor or an added floor): the floor is still drawn, with nothing monitored on it.
+  const [bare, setBare] = useState<{ floor: number; image: string | null } | null>(null);
+  const bareApi = floor !== null && floor !== LIVE_FLOOR && goneLevels.includes(floor) ? (floor === LAYOUT_FLOOR ? "/api/floor4" : `/api/floors/${everyAdded.find((f) => f.number === floor)?.id ?? ""}`) : null;
+  useEffect(() => {
+    if (!bareApi || floor === null) return;
+    const controller = new AbortController();
+    fetch(`${bareApi}/layout`, { cache: "no-store", signal: controller.signal })
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success) setBare({ floor, image: (json.data.image as string | null) ?? null });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [bareApi, floor]);
   const addedLevels = useMemo(() => {
     const levels = addedFloors.map((f) => f.number);
     setAddedLevels(levels);
@@ -287,8 +314,24 @@ export function TestDashboard({
   const here = useMemo(() => floorInfo(addedHere), [addedHere]);
   const api = here.api;
   /** A floor drawn from its saved layout, with the values of what is mapped on it: the 4th floor, or an added floor. */
-  const four = floor === LAYOUT_FLOOR || !!addedHere;
-  const monitored = floor === LIVE_FLOOR || four;
+  const four = (floor === LAYOUT_FLOOR && !goneLevels.includes(LAYOUT_FLOOR)) || !!addedHere;
+  const monitored = (floor === LIVE_FLOOR && !gone5) || four;
+  // The global time picker is the open floor's own: the same settings (default duration, durations offered)
+  // and the same picked range as on that floor's page of the main dashboard.
+  const pickerOf = floor === null ? null : (floorSettings[addedHere?.id ?? String(floor)]?.timePicker ?? null);
+  const picker = useMemo(() => pickerOf ?? DEFAULT_TIME_PICKER, [pickerOf]);
+  useEffect(() => {
+    if (floor === null || !monitored || !settingsRead) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the range kept for the floor is known only in the browser
+    pickRange(openSelection(floor, picker) ?? defaultSelection(picker, Date.now()));
+  }, [floor, monitored, settingsRead, picker]);
+  const setSelection = useCallback(
+    (next: TimeSelection) => {
+      pickRange(next);
+      if (floor !== null) keepSelection(floor, next);
+    },
+    [floor],
+  );
   const onFloorLive = monitored && !moving && !guest;
   // The UPS whose dashboard is open over the 3D page.
   const [upsOpen, setUpsOpen] = useState<string | null>(null);
@@ -308,7 +351,7 @@ export function TestDashboard({
 
   // Same refresh as the main dashboard: every minute, and at once when the range changes.
   useEffect(() => {
-    if (!live) return;
+    if (!live || gone5) return;
     const controller = new AbortController();
     // One read at a time: a timed read is skipped while another is still on its way.
     let busy = false;
@@ -358,14 +401,14 @@ export function TestDashboard({
       clearInterval(timer);
       loadDashboard.current = null;
     };
-  }, [live, preset, startTime, endTime, router]);
+  }, [live, gone5, preset, startTime, endTime, router]);
 
   // The Energy Meters follow the time picker of this page: each incomer's energy over the picked range
   // (Current Month at first), read again every minute and at once when the range changes.
   const [meterRows, setMeterRows] = useState<EnergyMeterRow[] | null>(null);
   const loadMeters = useRef<(() => Promise<boolean>) | null>(null);
   useEffect(() => {
-    if (!live) return;
+    if (!live || gone5) return;
     const controller = new AbortController();
     let busy = false;
     const load = async () => {
@@ -393,7 +436,7 @@ export function TestDashboard({
       // The values of the range before are not shown under the new range.
       setMeterRows(null);
     };
-  }, [live, preset, startTime, endTime]);
+  }, [live, gone5, preset, startTime, endTime]);
 
   /** Reads everything on the page again, with the same requests as the timed refresh. Nothing else changes. */
   const refreshAll = useCallback(async (queue = false) => {
@@ -443,7 +486,7 @@ export function TestDashboard({
 
   // Each UPS's own readings (load, power, battery, alarms), from the UPS pages' API.
   useEffect(() => {
-    if (!live) return;
+    if (!live || gone5) return;
     const controller = new AbortController();
     // One read at a time, as for the dashboard data.
     let busy = false;
@@ -476,7 +519,7 @@ export function TestDashboard({
       clearInterval(timer);
       loadUps.current = null;
     };
-  }, [live]);
+  }, [live, gone5]);
 
   // The 4th floor as its page of the main dashboard has it: the layout (its lists, zones, boundaries and
   // picture) and the values of the elements mapped there. Read when the floor is opened, then every minute,
@@ -723,7 +766,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(floor !== null && goneLevels.includes(floor) && floor !== LIVE_FLOOR ? (bare?.floor === floor ? bare.image : null) : four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
       </div>
 
       <header className="t3-bar">
@@ -749,7 +792,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         ) : null}
         {monitored && !guest ? (
           <div className="t3-picker t3-dark">
-            <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" />
+            <TimePicker selection={selection} loading={loading} onChange={setSelection} idPrefix="t3-time" enabled={picker.enabled} />
           </div>
         ) : null}
         <button
@@ -837,9 +880,9 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         <div className="t3-h"><span>Building · 9 floors</span></div>
         {[...FLOORS].reverse().map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
-            <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n, addedLevels.includes(n)).color }} />
+            <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n, addedLevels.includes(n), goneLevels.includes(n)).color }} />
             <span>Floor {n}</span>
-            <small>{!mayOpen(n) ? "Restricted" : guest ? "Visitor access" : floorKind(n, addedLevels.includes(n)).text}</small>
+            <small>{!mayOpen(n) ? "Restricted" : guest ? "Visitor access" : floorKind(n, addedLevels.includes(n), goneLevels.includes(n)).text}</small>
           </button>
         ))}
         <p className="t3-sub" style={{ whiteSpace: "normal", marginTop: 12 }}>{guest ? "Visitor access: Floor 5 only." : locked ? "Security Mode is ON: the building overview only. Floor monitoring is restricted." : "Click a floor on the building, in this list, or in the Floor box at the top."}</p>
@@ -955,8 +998,8 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         </div>
       ) : floor !== null && !monitored ? (
         <div className="t3-banner" role="status" data-testid="t3-banner">
-          <b>FLOOR {floor} – UNDER DEVELOPMENT</b>
-          <span>Construction and infrastructure development in progress.</span>
+          <b>FLOOR {floor} – {goneLevels.includes(floor) ? "NO DASHBOARD" : "UNDER DEVELOPMENT"}</b>
+          <span>{goneLevels.includes(floor) ? "The dashboard of this floor was deleted on the main dashboard. Its monitoring returns when a new dashboard is created there." : "Construction and infrastructure development in progress."}</span>
         </div>
       ) : null}
 

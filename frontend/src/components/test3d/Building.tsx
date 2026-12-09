@@ -23,10 +23,19 @@ let addedLevels: number[] = [];
 export const setAddedLevels = (levels: number[]) => {
   addedLevels = levels.filter((n) => FLOORS.includes(n) && n !== LIVE_FLOOR && n !== LAYOUT_FLOOR && n !== 1);
 };
+/**
+ * The levels of the floors whose dashboard was deleted on the main dashboard (Delete Dashboard).
+ * Such a floor stays in the building, with no BMS view until a new dashboard is created for it.
+ */
+let noDashboardLevels: number[] = [];
+export const setNoDashboardLevels = (levels: number[]) => {
+  noDashboardLevels = levels;
+};
+export const hasNoDashboard = (n: number | null) => n !== null && noDashboardLevels.includes(n);
 /** A floor whose BMS view is drawn from its saved layout: the 4th floor and every added floor. */
-export const isLayoutFloor = (n: number | null) => n === LAYOUT_FLOOR || (n !== null && addedLevels.includes(n));
+export const isLayoutFloor = (n: number | null) => !hasNoDashboard(n) && (n === LAYOUT_FLOOR || (n !== null && addedLevels.includes(n)));
 /** A floor with a BMS view: the live 5th floor, the 4th floor's layout and the added floors. */
-export const isMonitored = (n: number | null) => n === LIVE_FLOOR || isLayoutFloor(n);
+export const isMonitored = (n: number | null) => !hasNoDashboard(n) && (n === LIVE_FLOOR || isLayoutFloor(n));
 /** The ground floor: reception, visitor lounge and security desk (Reception.tsx). */
 export const RECEPTION_FLOOR = 1;
 export const floorY = (n: number) => (n - LIVE_FLOOR) * FLOOR_GAP;
@@ -120,7 +129,7 @@ export function FloorShell({ n, open, onOpen, locked, inert }: { n: number; open
       </lineSegments>
       {overview && !inert ? (
         <group position={[-W / 2 - 2.6, SHELL_HEIGHT / 2, D / 2]}>
-          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
+          <Tag y={0} title={`Floor ${n}`} lines={[locked ? "Restricted" : live ? "Live BMS monitoring" : n === RECEPTION_FLOOR ? "Reception" : hasNoDashboard(n) ? "No dashboard" : "Under development"]} color={hover ? "#5EF2E4" : live ? "#2BB8B0" : "#7598A0"} strong={hover} />
         </group>
       ) : null}
     </group>

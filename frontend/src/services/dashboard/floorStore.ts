@@ -5,6 +5,7 @@ import path from "node:path";
 import { forgetFloor4Equipment } from "./floor4EquipmentStore";
 import { forgetFloor4Layout, LayoutError, saveFloor4Image } from "./floor4Layout";
 import { forgetFloor4Mapping } from "./floor4Mapping";
+import { forgetFloorSettings } from "./floorSettingsStore";
 import { FLOOR_ID, FLOOR_LEVELS, FLOOR_NAME_MAX, floorKey, type FloorRecord } from "./floors";
 
 /**
@@ -123,4 +124,5 @@ export function removeFloor(session: { organisation?: string }, id: unknown) {
   forgetFloor4Layout(key);
   forgetFloor4Mapping(key);
   forgetFloor4Equipment(key);
+  forgetFloorSettings(organisation, floor.id);
 }

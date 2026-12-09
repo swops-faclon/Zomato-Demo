@@ -3,6 +3,8 @@ import { getSession } from "@/auth/session";
 import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
 import { Floor4Loader } from "@/components/floor4/Floor4Loader";
 import { FloorLoading } from "@/components/floors/FloorLoading";
+import { NoDashboard } from "@/components/floors/FloorTools";
+import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
 import { findFloor } from "@/services/dashboard/floorStore";
 import { FLOOR_ID } from "@/services/dashboard/floors";
 
@@ -12,12 +14,15 @@ import { FLOOR_ID } from "@/services/dashboard/floors";
  */
 async function FloorPage({ searchParams }: { searchParams: Promise<{ floor?: string | string[] }> }) {
   const { floor } = await searchParams;
-  if (floor === "4") return <Floor4Loader />;
+  const organisation = (await getSession())?.organisation;
+  // A floor whose dashboard was deleted (Delete Dashboard) shows that, and reads nothing.
+  const deleted = (key: string) => readFloorSettings(organisation, key).dashboardDeleted;
+  if (floor === "4") return deleted("4") ? <NoDashboard floor={{ key: "4", level: 4, name: "4th Floor" }} /> : <Floor4Loader />;
   if (typeof floor === "string" && FLOOR_ID.test(floor)) {
-    const added = findFloor((await getSession())?.organisation, floor);
-    if (added) return <Floor4Loader floor={added} />;
+    const added = findFloor(organisation, floor);
+    if (added) return deleted(added.id) ? <NoDashboard floor={{ key: added.id, level: added.number, name: added.name }} /> : <Floor4Loader floor={added} />;
   }
-  return <DashboardLoader />;
+  return deleted("5") ? <NoDashboard floor={{ key: "5", level: 5, name: "5th Floor" }} /> : <DashboardLoader />;
 }
 
 /**

@@ -8,6 +8,9 @@ import { readFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 import { getFloor4Values } from "@/services/dashboard/floor4Values";
 import { IOsenseError } from "@/services/iosense";
 import { floorSession } from "@/services/dashboard/floorScope";
+import { DEFAULT_TIME_PICKER, defaultSelection } from "@/services/dashboard/floorSettings";
+import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
+import { DEFAULT_PRESET } from "@/services/dashboard/period";
 import type { FloorRecord } from "@/services/dashboard/floors";
 import { Floor4Dashboard } from "./Floor4Dashboard";
 
@@ -22,7 +25,10 @@ export async function Floor4Loader({ floor }: { /** A floor added from the main 
   const session = signedIn && floor ? floorSession(signedIn, floor.id) : signedIn;
   await connection();
   // The empty data of the dashboard gives the time range only; no token, so no reading is made by it.
-  const base = await getDashboardData(null);
+  const empty = await getDashboardData(null);
+  // The floor opens with the default duration of its own saved time picker settings (Current Month when none is saved). The empty data's range ends now.
+  const picker = signedIn ? readFloorSettings(signedIn.organisation, floor?.id ?? "4").timePicker : DEFAULT_TIME_PICKER;
+  const base = picker.defaultPreset === DEFAULT_PRESET ? empty : { ...empty, period: defaultSelection(picker, empty.period.endTime).period };
   let mapping: Floor4Mapping = {};
   let values: Floor4Values = {};
   let layout = FLOOR4_LAYOUT;
@@ -40,5 +46,5 @@ export async function Floor4Loader({ floor }: { /** A floor added from the main 
       }
     }
   }
-  return <Floor4Dashboard key={floor?.id ?? "floor4"} floor={floor} base={base} live={!!session} initialLayout={layout} initialImage={image} initialMapping={mapping} initialValues={values} />;
+  return <Floor4Dashboard key={floor?.id ?? "floor4"} floor={floor} base={base} live={!!session} initialLayout={layout} initialImage={image} initialMapping={mapping} initialValues={values} timeSettings={picker} />;
 }
