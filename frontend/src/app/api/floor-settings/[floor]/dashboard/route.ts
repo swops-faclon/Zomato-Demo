@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/auth/session";
 import { FloorSettingsError } from "@/services/dashboard/floorSettings";
+import { readFloors } from "@/services/dashboard/floorStore";
 import { createDashboard, deleteDashboard, readFloorSettings, settingsFloor } from "@/services/dashboard/floorSettingsStore";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
@@ -10,8 +11,10 @@ type Context = { params: Promise<{ floor: string }> };
 
 /**
  * DELETE /api/floor-settings/<4 | 5 | added floor's id>/dashboard: deletes that floor's dashboard
- * (its cards' lists, data mapping, pop-up settings and time picker settings). The floor stays.
- * A second request for a dashboard that is deleted already changes nothing.
+ * for good, everywhere: its tab, its page, its 3D view and all that was saved for it. An added
+ * floor goes whole; a built-in floor (4, 5) is marked as having no dashboard and is shown nowhere.
+ * No other dashboard is touched, and nothing is changed in IOsense. A second request for a
+ * dashboard that is deleted already changes nothing (an added floor is then not found: 404).
  */
 export async function DELETE(_request: Request, { params }: Context) {
   const session = await getSession();
@@ -20,7 +23,7 @@ export async function DELETE(_request: Request, { params }: Context) {
   if (!floor) return unknown();
   try {
     if (!readFloorSettings(session.organisation, floor).dashboardDeleted) deleteDashboard(session, floor);
-    return NextResponse.json({ success: true, data: { dashboardDeleted: true } }, noStore);
+    return NextResponse.json({ success: true, data: { dashboardDeleted: true, floors: readFloors(session.organisation) } }, noStore);
   } catch (e) {
     if (e instanceof FloorSettingsError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
     console.error("[floor settings] could not delete the dashboard:", (e as Error)?.message);

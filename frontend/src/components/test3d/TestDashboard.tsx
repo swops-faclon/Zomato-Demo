@@ -188,6 +188,7 @@ export function TestDashboard({
   const noData = locked || guest;
   /** The other pages (main dashboard) are for an Admin only while Security Mode is ON. */
   const pagesShut = security && user?.role !== "admin";
+  const goneRef = useRef<number[]>([]);
   const mayOpen = useCallback((n: number) => !security || mayOpenFloor(user, n), [security, user]);
   const shut = useMemo(() => (guest ? FLOORS.filter((n) => !mayOpenFloor(user, n)) : undefined), [guest, user]);
   const [data, setData] = useState(initialData);
@@ -236,6 +237,8 @@ export function TestDashboard({
         refuse();
         return;
       }
+      // A floor whose dashboard was deleted on the main dashboard has no view to open.
+      if (next !== null && goneRef.current.includes(next)) return;
       if (moving || next === floor) return;
       setSelected(null);
       setSystem("overview");
@@ -290,6 +293,13 @@ export function TestDashboard({
   }, [floorSettings, everyAdded]);
   const addedFloors = useMemo(() => everyAdded.filter((f) => !floorSettings[f.id]?.dashboardDeleted), [everyAdded, floorSettings]);
   const gone5 = goneLevels.includes(LIVE_FLOOR);
+  // Delete Dashboard takes the floor's 3D view away: it is in no list of floors, it does not open, and when it is
+  // the open floor the page goes back to the building.
+  useEffect(() => {
+    goneRef.current = goneLevels;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the open floor's dashboard was deleted (on this page's tab or another)
+    if (floor !== null && goneLevels.includes(floor)) setFloor(null);
+  }, [goneLevels, floor]);
   // The picture of an open floor that has no dashboard (the 4th floor or an added floor): the floor is still drawn, with nothing monitored on it.
   const [bare, setBare] = useState<{ floor: number; image: string | null } | null>(null);
   const bareApi = floor !== null && floor !== LIVE_FLOOR && goneLevels.includes(floor) ? (floor === LAYOUT_FLOOR ? "/api/floor4" : `/api/floors/${everyAdded.find((f) => f.number === floor)?.id ?? ""}`) : null;
@@ -782,7 +792,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
           Floor:{" "}
           <select data-testid="t3-floor" value={floor ?? 0} disabled={moving || walking} onChange={(e) => goTo(Number(e.target.value) || null)} className="t3-select">
             <option value={0}>Building Overview</option>
-            {FLOORS.map((n) => (
+            {FLOORS.filter((n) => !goneLevels.includes(n)).map((n) => (
               <option key={n} value={n} disabled={guest && !mayOpen(n)}>Floor {n}</option>
             ))}
           </select>
@@ -878,7 +888,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
       ) : (
       <aside className="t3-panel t3-left" data-testid="t3-floors">
         <div className="t3-h"><span>Building · 9 floors</span></div>
-        {[...FLOORS].reverse().map((n) => (
+        {[...FLOORS].reverse().filter((n) => !goneLevels.includes(n)).map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
             <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n, addedLevels.includes(n), goneLevels.includes(n)).color }} />
             <span>Floor {n}</span>

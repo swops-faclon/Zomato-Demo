@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { FLOOR_PAGES } from "@/components/dashboard/FloorTabs";
+import { goneSeen } from "./GoneDashboards";
 
 /**
  * Shown while a floor's page is on its way from the server (the first opening of the dashboard):
@@ -13,11 +14,13 @@ const noChange = () => () => {};
 export function FloorLoading() {
   // The floor asked for is known in the browser only (the server sends this before it reads the address).
   const asked = useSyncExternalStore(noChange, () => new URLSearchParams(window.location.search).get("floor") ?? "", () => null);
+  // A dashboard deleted in this browser has no tab here either.
+  const gone = useSyncExternalStore(noChange, () => goneSeen().join(","), () => "");
   const current = asked === null ? null : asked === "4" ? 4 : asked ? null : 5;
   return (
     <div data-testid="floor-loading" className="flex min-h-dvh flex-col gap-3">
       <nav aria-label="Floor" className="flex shrink-0 items-center gap-[4px] overflow-x-auto rounded-[8px] bg-white px-[12px]">
-        {FLOOR_PAGES.map((page) => (
+        {FLOOR_PAGES.filter((page) => !gone.split(",").includes(String(page.floor))).map((page) => (
           <span key={page.floor} className={`-mb-px whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] ${page.floor === current ? "border-[#1F2933] font-semibold text-[#1F2933]" : "border-transparent text-[#98A2B3]"}`}>
             {page.label}
           </span>

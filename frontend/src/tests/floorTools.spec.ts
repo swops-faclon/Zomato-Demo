@@ -210,87 +210,92 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   await page.getByTestId("dashboard-delete").click();
   const ask = page.getByTestId("dashboard-delete-panel");
   await expect(page.getByTestId("dashboard-delete-name")).toHaveText("6th Floor");
-  await expect(ask).toContainText("3D dashboard configuration is deleted too");
+  await expect(ask).toContainText("its 3D dashboard view");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/tools-delete-ask.png` });
   await page.getByTestId("dashboard-delete-cancel").click();
   await expect(ask).toHaveCount(0);
   expect((await settings(six.id)).dashboardDeleted).toBe(false);
   await expect(page.getByTestId("f4-ahu-card")).toContainText("AHU 6A");
 
-  // Confirm Delete: one request, and the floor's page says it has no dashboard.
+  // Confirm Delete: one request, and the dashboard is gone from the whole application.
   const deletes: string[] = [];
   page.on("request", (r) => { if (r.method() === "DELETE") deletes.push(r.url()); });
   await page.getByTestId("dashboard-delete").click();
+  await expect(ask).toContainText("removed from the whole application");
   await page.getByTestId("dashboard-delete-confirm").click();
-  const none = page.getByTestId("no-dashboard");
-  await expect(none).toHaveAttribute("data-floor", "6", { timeout: 30_000 });
-  await expect(none).toContainText("6th Floor has no dashboard");
-  await expect(four).toHaveCount(0);
+  // The first dashboard that is left opens; the deleted one has no tab and no page.
+  await expect(five).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("floor-tab-6")).toHaveCount(0);
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
   expect(deletes).toEqual([`${baseURL}/api/floor-settings/${six.id}/dashboard`]);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/tools-no-dashboard.png` });
-  // Its lists, mapping and time picker settings are gone; the floor, its picture and its tab stay.
-  const after = await settings(six.id);
-  expect(after.dashboardDeleted).toBe(true);
-  expect(after.timePicker).toEqual(FIRST);
-  expect((await json<{ layout: { ahuCsu: unknown[] }; image: string | null }>(`${api}/layout`)).layout.ahuCsu).toEqual([]);
-  expect((await json<{ image: string | null }>(`${api}/layout`)).image).toContain(`${api}/image`);
-  expect((await json<{ floors: FloorRecord[] }>("/api/floors")).floors.map((f) => f.id)).toEqual([six.id]);
-  await expect(page.getByTestId("floor-tab-6")).toBeVisible();
-  // A second request changes nothing, and the time picker of a floor with no dashboard is not saved.
-  expect((await page.request.delete(`/api/floor-settings/${six.id}/dashboard`)).ok()).toBe(true);
-  expect((await put(six.id, FIRST)).status()).toBe(400);
-  // After a refresh it is still deleted (kept on the server).
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/tools-deleted.png` });
+  // Nothing of it is left on the server: no floor record, no layout, picture, mapping or settings.
+  expect((await json<{ floors: FloorRecord[] }>("/api/floors")).floors).toEqual([]);
+  for (const what of ["layout", "image", "mapping", "values", "equipment"]) expect((await page.request.get(`${api}/${what}`)).status()).toBe(404);
+  expect((await page.request.get(`/api/floor-settings/${six.id}`)).status()).toBe(404);
+  expect(Object.keys((await json<{ floors: Record<string, unknown> }>("/api/floor-settings")).floors)).not.toContain(six.id);
+  // A second request deletes nothing more.
+  expect((await page.request.delete(`/api/floor-settings/${six.id}/dashboard`)).status()).toBe(404);
+  // After a refresh, and at its own old address, it does not come back.
   await page.reload();
-  await expect(none).toHaveAttribute("data-floor", "6");
-  // No other floor is changed.
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
+  const asked: string[] = [];
+  page.on("request", (r) => { if (r.url().includes(`/api/floors/${six.id}/`)) asked.push(r.url()); });
+  await page.goto(`/?floor=${six.id}`);
+  await expect(five).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await expect(four).toHaveCount(0);
+  expect(asked).toEqual([]);
+  // No other dashboard is changed.
   expect(await json("/api/floor4/layout")).toEqual(fourLayout);
   expect(await json("/api/floor4/mapping")).toEqual(fourMapping);
   expect((await settings("4")).timePicker.defaultPreset).toBe("today");
   expect((await settings("5")).dashboardDeleted).toBe(false);
 
-  // The 3D page: Floor 6 has no monitoring; Floors 4 and 5 have theirs.
+  // The 3D page: Floor 6 has no dashboard view any more; Floors 4 and 5 have theirs.
   await page.goto("/test");
   await expect(t3).toHaveAttribute("data-live", "true", { timeout: 60_000 });
-  await expect(page.getByTestId("t3-floor-6")).toContainText("No dashboard");
+  await expect(page.getByTestId("t3-floor-6")).not.toContainText("Live BMS");
   await expect(page.getByTestId("t3-floor-5")).toContainText("Live BMS");
   await expect(page.getByTestId("t3-floor-4")).toContainText("Live BMS");
-  await page.getByTestId("t3-floor-6").click();
-  await expect(t3).toHaveAttribute("data-floor", "6");
-  await expect(page.getByTestId("t3-banner")).toContainText("NO DASHBOARD");
-  await expect(page.getByTestId("t3-time-preset")).toHaveCount(0);
-  await expect(page.getByTestId("t3-card-electrical")).toHaveCount(0);
-  await expect(t3).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/tools-3d-no-dashboard.png` });
+  expect(asked).toEqual([]);
 
-  // Create New Dashboard: the floor's first configuration, nothing of the old one.
-  await page.goto(`/?floor=${six.id}`);
-  await page.getByTestId("no-dashboard-create").click();
-  await expect(four).toHaveAttribute("data-floor", "6", { timeout: 30_000 });
-  await expect(four).toHaveAttribute("data-preset", "currentMonth");
-  await expect(page.getByTestId("f4-ahu-card")).toHaveCount(0);
-  expect((await settings(six.id)).dashboardDeleted).toBe(false);
-
-  /* 6. Delete Dashboard on the 5th floor, and its new dashboard. */
+  /* 6. Delete Dashboard on a built-in floor (the 5th): gone from the tabs, the page and the 3D view. */
   await page.goto("/");
   await page.getByTestId("dashboard-delete").click();
   await expect(page.getByTestId("dashboard-delete-name")).toHaveText("5th Floor");
   await page.getByTestId("dashboard-delete-confirm").click();
-  await expect(none).toHaveAttribute("data-floor", "5", { timeout: 30_000 });
+  await expect(four).toHaveAttribute("data-floor", "4", { timeout: 60_000 });
+  await expect(page).toHaveURL(/\?floor=4$/);
   await expect(five).toHaveCount(0);
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor"]);
   expect(await settings("5")).toEqual({ timePicker: FIRST, dashboardDeleted: true });
-  // The 3D page stops the 5th floor's monitoring.
-  await page.goto("/test");
-  await expect(page.getByTestId("t3-floor-5")).toContainText("No dashboard", { timeout: 60_000 });
-  await expect(page.getByTestId("t3-floor-4")).toContainText("Live BMS");
-  // The 4th floor's page is as it was.
-  await page.goto("/?floor=4");
-  await expect(four).toHaveAttribute("data-floor", "4");
-  expect(await json("/api/floor4/layout")).toEqual(fourLayout);
-  // A new dashboard on the 5th floor is the floor's first configuration, with live values.
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/tools-deleted-5.png` });
+  // Its address opens the dashboard that is left, after a refresh too, and nothing of the 5th floor is read.
+  const fifth: string[] = [];
+  page.on("request", (r) => { if (/\/api\/(dashboard|floor5)/.test(r.url())) fifth.push(r.url()); });
   await page.goto("/");
-  await page.getByTestId("no-dashboard-create").click();
+  await expect(four).toHaveAttribute("data-floor", "4", { timeout: 60_000 });
+  await expect(page).toHaveURL(/\?floor=4$/);
+  await page.reload();
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor"]);
+  await expect(page.getByTestId("floor-tab-5")).toHaveCount(0);
+  // The 3D page: Floor 5 is in no list of floors and does not open; the 4th floor is as it was.
+  await page.goto("/test");
+  await expect(t3).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+  await expect(page.getByTestId("t3-floor-4")).toContainText("Live BMS");
+  await expect(page.getByTestId("t3-floor-5")).toHaveCount(0);
+  await expect(page.getByTestId("t3-floor").locator("option")).not.toContainText(["Floor 5"]);
+  await expect(t3).toHaveAttribute("data-floor", "overview");
+  expect(fifth).toEqual([]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/tools-3d-deleted-5.png` });
+  expect(await json("/api/floor4/layout")).toEqual(fourLayout);
+  // The test puts the 5th floor's dashboard back for the tests after it (the page has no button for this).
+  expect((await page.request.post("/api/floor-settings/5/dashboard")).ok()).toBe(true);
+  await page.goto("/");
   await expect(five).toHaveAttribute("data-live", "true", { timeout: 60_000 });
   await expect(five).toHaveAttribute("data-preset", "currentMonth");
+  await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
 
   /* 7. The 4th floor has the same button; Cancel deletes nothing. */
   await page.goto("/?floor=4");
@@ -300,7 +305,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   expect((await settings("4")).dashboardDeleted).toBe(false);
 
   // Removing a floor takes its settings with it; the built-in floors go back to the first settings.
-  expect((await page.request.delete(`/api/floors/${six.id}`)).ok()).toBe(true);
+  expect((await page.request.delete(`/api/floors/${six.id}`)).status()).toBe(404);
   expect((await put(six.id, FIRST)).status()).toBe(404);
   for (const floor of ["4", "5"]) expect((await put(floor, FIRST)).ok()).toBe(true);
   expect(errors).toEqual([]);

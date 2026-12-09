@@ -7,6 +7,8 @@ import { announceFloorChange } from "@/components/floorSync";
 import { forgetSelection } from "@/components/dashboard/useFloorSelection";
 import type { TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { MAX_PERIOD_DAYS, PERIOD_PRESETS, type PeriodPreset } from "@/services/dashboard/period";
+import { goneSeen, keepGone } from "./GoneDashboards";
+import { FLOOR_LIST } from "./useFloors";
 import { FLOOR_SETTINGS } from "./useFloorSettings";
 
 /** The floor a tool works on: the name its settings are kept under ("4", "5" or an added floor's id), its level and its name. */
@@ -170,9 +172,13 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || "The dashboard could not be deleted.");
       forgetSelection(floor.level);
-      // The 3D page takes this floor's monitoring away at once.
+      if (floor.key === "4" || floor.key === "5") keepGone([...new Set([...goneSeen(), floor.key])]);
+      // Every open page of this browser (the tabs, the 3D page) takes this dashboard away at once.
       announceFloorChange(FLOOR_SETTINGS);
+      announceFloorChange(FLOOR_LIST);
       announceFloorChange(floor.level);
+      // The deleted dashboard's page is left: the first dashboard that remains opens.
+      router.replace("/");
       router.refresh();
     } catch (e) {
       // Nothing is taken off the screen: the dashboard stays as it is.
@@ -197,9 +203,9 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
                 Delete the dashboard of <b data-testid="dashboard-delete-name">{floor.name}</b>?
               </p>
               <ul className="list-disc space-y-1 pl-5 text-[13.5px] text-[#40566D]">
-                <li>Its cards, data mapping, equipment pop-up settings and time picker settings are deleted.</li>
-                <li>Its 3D dashboard configuration is deleted too: Floor {floor.level} of the 3D page shows no monitoring.</li>
-                <li>The floor stays, with its picture and zones. No other floor is changed, and no device, sensor or cluster is changed in IOsense.</li>
+                <li>It is removed from the whole application: its tab, its page, every list of dashboards and its 3D dashboard view.</li>
+                <li>Its cards, layout, data mapping, equipment pop-up settings and time picker settings are deleted from the server.</li>
+                <li>No other dashboard is changed, and no device, sensor or cluster is changed in IOsense.</li>
                 <li>This cannot be undone.</li>
               </ul>
             </div>
@@ -217,39 +223,15 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
   );
 }
 
-/** A floor's page after Delete Dashboard: the floor tabs, and one box that says so and can start a new dashboard. No reading is asked for. */
-export function NoDashboard({ floor }: { floor: ToolFloor }) {
-  const router = useRouter();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/floor-settings/${floor.key}/dashboard`, { method: "POST", cache: "no-store" });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error || "The dashboard could not be created.");
-      announceFloorChange(FLOOR_SETTINGS);
-      announceFloorChange(floor.level);
-      router.refresh();
-    } catch (e) {
-      setError((e as Error)?.message || "The dashboard could not be created.");
-      setBusy(false);
-    }
-  };
+/** The main page when every dashboard was deleted: the tab strip (with the + button that adds a floor) and one line that says so. Nothing is read. */
+export function NoDashboards() {
   return (
-    <div data-testid="no-dashboard" data-floor={floor.level} className="flex min-h-dvh flex-col gap-3">
-      <FloorTabs floor={floor.level} />
+    <div data-testid="no-dashboards" className="flex min-h-dvh flex-col gap-3">
+      <FloorTabs floor={0} />
       <div className="flex min-h-0 flex-1 items-center justify-center rounded bg-white p-6">
         <div className="max-w-[520px] text-center text-[#192839]">
-          <h1 className="text-[20px] font-semibold">{floor.name} has no dashboard</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">The dashboard of this floor was deleted, with its 3D monitoring. The floor is still in the building, with its picture and zones.</p>
-          <button type="button" data-testid="no-dashboard-create" disabled={busy} onClick={() => void create()} className="mt-4 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
-            {busy ? "Creating…" : "Create New Dashboard"}
-          </button>
-          <p className="mt-2 text-[12.5px] text-[#40566D]">A new dashboard starts from this floor’s first configuration. Nothing is copied from another floor.</p>
-          {error ? <p role="alert" data-testid="no-dashboard-error" className="mt-2 text-[13px] text-[#B42318]">{error}</p> : null}
+          <h1 className="text-[20px] font-semibold">No dashboard</h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">Every dashboard was deleted. Add a floor with the + button above to start a new one.</p>
         </div>
       </div>
     </div>

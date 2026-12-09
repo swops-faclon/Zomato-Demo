@@ -1,12 +1,14 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSession } from "@/auth/session";
 import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
 import { Floor4Loader } from "@/components/floor4/Floor4Loader";
 import { FloorLoading } from "@/components/floors/FloorLoading";
-import { NoDashboard } from "@/components/floors/FloorTools";
+import { NoDashboards } from "@/components/floors/FloorTools";
+import { GoneDashboards } from "@/components/floors/GoneDashboards";
 import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
-import { findFloor } from "@/services/dashboard/floorStore";
-import { FLOOR_ID } from "@/services/dashboard/floors";
+import { findFloor, readFloors } from "@/services/dashboard/floorStore";
+import { FLOOR_ID, floorHref } from "@/services/dashboard/floors";
 
 /**
  * The floor asked for: ?floor=4 is the 4th floor, ?floor=<id of an added floor> is that floor
@@ -15,14 +17,26 @@ import { FLOOR_ID } from "@/services/dashboard/floors";
 async function FloorPage({ searchParams }: { searchParams: Promise<{ floor?: string | string[] }> }) {
   const { floor } = await searchParams;
   const organisation = (await getSession())?.organisation;
-  // A floor whose dashboard was deleted (Delete Dashboard) shows that, and reads nothing.
-  const deleted = (key: string) => readFloorSettings(organisation, key).dashboardDeleted;
-  if (floor === "4") return deleted("4") ? <NoDashboard floor={{ key: "4", level: 4, name: "4th Floor" }} /> : <Floor4Loader />;
-  if (typeof floor === "string" && FLOOR_ID.test(floor)) {
-    const added = findFloor(organisation, floor);
-    if (added) return deleted(added.id) ? <NoDashboard floor={{ key: added.id, level: added.number, name: added.name }} /> : <Floor4Loader floor={added} />;
-  }
-  return deleted("5") ? <NoDashboard floor={{ key: "5", level: 5, name: "5th Floor" }} /> : <DashboardLoader />;
+  // A dashboard that was deleted (Delete Dashboard) has no page: its address opens the first dashboard that is left,
+  // and reads nothing of the deleted one.
+  const gone = ["4", "5"].filter((key) => readFloorSettings(organisation, key).dashboardDeleted);
+  const page = (() => {
+    if (floor === "4" && !gone.includes("4")) return <Floor4Loader />;
+    if (typeof floor === "string" && FLOOR_ID.test(floor)) {
+      const added = findFloor(organisation, floor);
+      if (added) return <Floor4Loader floor={added} />;
+    }
+    if (floor !== "4" && !gone.includes("5")) return <DashboardLoader />;
+    return null;
+  })();
+  if (page) return <GoneDashboards value={gone}>{page}</GoneDashboards>;
+  const left = !gone.includes("5") ? "/" : !gone.includes("4") ? "/?floor=4" : readFloors(organisation).map(floorHref)[0];
+  if (left) redirect(left);
+  return (
+    <GoneDashboards value={gone}>
+      <NoDashboards />
+    </GoneDashboards>
+  );
 }
 
 /**

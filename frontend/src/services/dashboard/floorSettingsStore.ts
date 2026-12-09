@@ -5,7 +5,7 @@ import { forgetFloor4Equipment } from "./floor4EquipmentStore";
 import { forgetFloor4Lists } from "./floor4Layout";
 import { forgetFloor4Mapping } from "./floor4Mapping";
 import { forgetFloor5Dashboard } from "./floor5Store";
-import { findFloor } from "./floorStore";
+import { findFloor, removeFloor } from "./floorStore";
 import { cleanTimePicker, DEFAULT_FLOOR_SETTINGS, FloorSettingsError, type FloorSettings, type TimePickerSettings } from "./floorSettings";
 import { floorKey } from "./floors";
 
@@ -89,6 +89,10 @@ export function saveTimePicker(session: { organisation?: string }, floor: string
  */
 export function deleteDashboard(session: { organisation?: string }, floor: string) {
   const organisation = known(session, "the dashboard cannot be deleted");
+  // An added floor is its dashboard: it goes whole (its tab, page, picture, zones, lists, mapping, pop-up settings
+  // and time picker settings), and its level of the building is free again.
+  if (floor !== "4" && floor !== "5") return removeFloor(session, floor);
+  // A built-in floor: the mark takes its tab, its page and its 3D view away, and what was saved for its dashboard goes.
   write(organisation, floor, () => ({ dashboardDeleted: true }));
   if (floor === "5") return forgetFloor5Dashboard(organisation);
   const key = floor === "4" ? organisation : floorKey(organisation, floor);

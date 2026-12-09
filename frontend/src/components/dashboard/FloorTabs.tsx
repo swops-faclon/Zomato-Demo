@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useState, useTransition, type MouseEvent } from "react";
+import { goneSeen, keepGone, useGoneDashboards } from "@/components/floors/GoneDashboards";
+import { useFloorSettings } from "@/components/floors/useFloorSettings";
 import { announceFloorChange } from "@/components/floorSync";
 import { AddFloorDialog } from "@/components/floors/AddFloorDialog";
 import { FloorSettingsDialog } from "@/components/floors/FloorSettingsDialog";
@@ -30,7 +32,21 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
   // The floor whose tab was pressed, while its page is on its way.
   const [target, setTarget] = useState<number | null>(null);
   const [pending, startTransition] = useTransition();
-  const pages = [...FLOOR_PAGES.map((p) => ({ ...p, record: null as (typeof floors)[number] | null })), ...floors.map((f) => ({ floor: f.number, label: f.name, href: floorHref(f), record: f }))].sort((a, b) => a.floor - b.floor);
+  // A built-in floor whose dashboard was deleted has no tab: as the server read it for this page, then as the
+  // settings read in this browser say (a deletion made in another tab takes the tab away here too).
+  const served = useGoneDashboards();
+  const { all: saved, read } = useFloorSettings(live);
+  const [seen, setSeen] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this browser's storage, which the server cannot see
+    if (served === null) setSeen(goneSeen());
+  }, [served]);
+  const gone = read ? ["4", "5"].filter((k) => saved[k]?.dashboardDeleted) : (served ?? seen);
+  const goneKey = gone.join(",");
+  useEffect(() => {
+    if (read || served !== null) keepGone(goneKey ? goneKey.split(",") : []);
+  }, [read, served, goneKey]);
+  const pages = [...FLOOR_PAGES.filter((p) => !gone.includes(String(p.floor))).map((p) => ({ ...p, record: null as (typeof floors)[number] | null })), ...floors.map((f) => ({ floor: f.number, label: f.name, href: floorHref(f), record: f }))].sort((a, b) => a.floor - b.floor);
   const here = floors.find((f) => f.number === floor);
   const going = pending ? target : null;
   const open = (e: MouseEvent, page: { floor: number; href: string }) => {
