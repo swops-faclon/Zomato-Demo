@@ -37,6 +37,14 @@ test("a location is added with its floors and picture, edited with the pencil, a
   test.setTimeout(180_000);
   const errors = consoleErrors(page);
   await context.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  // The server must read the tests' own locations file, or this test would add a location to the real list: a name
+  // written only in that file has to come back from the server, else the test does not run.
+  const organisation = (JSON.parse(sessionCookie!) as { organisation: string }).organisation;
+  const marker = `Mumbai ${randomBytes(3).toString("hex")}`;
+  writeFileSync(FILE, JSON.stringify({ organisations: { [organisation]: [{ id: "mumbai", name: marker, storeys: 1 }] } }));
+  const listed = (await (await page.request.get("/api/locations")).json()) as { data?: { locations: { name: string }[] } };
+  reset();
+  test.skip(!listed.data?.locations.some((l) => l.name === marker), "The server does not read the tests' locations file (LOCATIONS_FILE): start it with the tests' environment.");
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto("/");
   await expect(page.getByTestId("locations-page")).toBeVisible({ timeout: 60_000 });
