@@ -117,7 +117,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     // The master account's own sub-users, and nobody else.
     const listRes = await context.request.get("/api/admin/iosense-sub-users");
     expect(listRes.ok(), await listRes.text()).toBeTruthy();
-    const list = (await listRes.json()).data as { master: { userId: string; email: string }; users: { userId: string; email: string; roleIds: string[]; configured: unknown }[]; roles: { id: string; name: string; people: number }[] };
+    const list = (await listRes.json()).data as { master: { userId: string; email: string }; users: { userId: string; email: string; roleIds: string[]; configured: { id: string } | null }[]; roles: { id: string; name: string; people: number }[] };
     expect(list.master.email).toBe(account.email);
     expect(list.users.length).toBe(account.subUsers ?? list.users.length);
     for (const u of list.users) expect(u.userId || u.email).toBeTruthy();
@@ -161,7 +161,8 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("subuser-add")).toHaveCount(0);
     const rows = page.getByTestId("subuser-list").locator("button[data-name]");
     await expect.poll(() => rows.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(list.users.length);
-    await expect(page.getByTestId("role-list").locator("button[data-name]")).toHaveCount(list.roles.length);
+    // The roles are a drop-down: "All sub-users", then every IOsense role of the account.
+    await expect(page.getByTestId("role-select").locator("option")).toHaveCount(list.roles.length + 1);
     console.log(`[roles] ${list.roles.length} IOsense roles: ${list.roles.map((r) => `${r.name} (${r.people})`).join(", ")}`);
     await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
     // A reload keeps the tab.
@@ -181,9 +182,14 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       await search.fill("");
       await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(list.users.length);
 
-      // The role: Gurgaon to view, for everybody in it.
+      // The role chosen in the drop-down: only its people are listed, and its access opens. Gurgaon to view, for everybody in it.
       const roleId = person.roleIds[0];
-      await page.getByTestId(`role-${roleId}`).click();
+      const inRole = list.users.filter((u) => u.roleIds.includes(roleId));
+      await page.getByTestId("role-select").selectOption(roleId);
+      await expect(page.getByTestId("subuser-list")).toHaveAttribute("data-role", roleId);
+      await expect(rows).toHaveCount(inRole.length);
+      await expect(page.getByTestId("subuser-count")).toHaveText(`${inRole.length} of ${await page.getByTestId("subuser-list").getAttribute("data-count")}`);
+      for (const member of inRole) await expect(page.getByTestId(member.configured ? `subuser-${member.configured.id}` : `subuser-io-${member.userId}`)).toBeVisible();
       const rolePanel = page.getByTestId("role-panel");
       await expect(rolePanel).toHaveAttribute("data-role", roleId);
       await rolePanel.getByTestId("access-gurgaon-all-view").check();
@@ -227,7 +233,9 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       await panel.getByTestId("access-from-role").check();
       await panel.getByTestId("access-save").click();
       await expect(picked).toHaveAttribute("data-from", "role");
-      await page.getByTestId(`role-${roleId}`).click();
+      // The role is still chosen: Set access opens its access again.
+      await page.getByTestId("role-open").click();
+      await expect(rolePanel).toHaveAttribute("data-role", roleId);
       await rolePanel.getByTestId("access-gurgaon-all-view").uncheck();
       await rolePanel.getByTestId("role-save").click();
       await expect(rolePanel.getByTestId("role-saved")).toBeVisible();

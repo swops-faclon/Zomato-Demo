@@ -21,6 +21,8 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
   const { people } = iosense;
   const [picked, setPicked] = useState<Picked>(null);
   const [query, setQuery] = useState("");
+  // The role chosen in the drop-down: the list shows the people in it ("" = everybody).
+  const [roleId, setRoleId] = useState("");
   const panel = useRef<HTMLDivElement>(null);
 
   // Every person: the master account's IOsense sub-users, then the people set up here that IOsense does not list.
@@ -33,8 +35,10 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
   }, [people, data.users]);
   const roles = useMemo(() => people?.roles ?? [], [people]);
 
+  const inRole = roles.find((r) => r.id === roleId) ?? null;
+  const members = inRole ? rows.filter((r) => r.roleIds.includes(inRole.id)) : rows;
   const words = query.trim().toLowerCase();
-  const shown = words ? rows.filter((r) => [r.name, r.email, ...r.roles].some((text) => text.toLowerCase().includes(words))) : rows;
+  const shown = words ? members.filter((r) => [r.name, r.email, ...r.roles].some((text) => text.toLowerCase().includes(words))) : members;
   const person = picked?.kind === "person" ? (rows.find((r) => r.key === picked.key) ?? null) : null;
   const role = picked?.kind === "role" ? (roles.find((r) => r.id === picked.id) ?? null) : null;
 
@@ -53,6 +57,12 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
     onData(next);
   };
   const changed = () => reread(false);
+  // A role chosen: its people are listed and its access opens on the right. "All sub-users": the whole list again.
+  const chooseRole = (id: string) => {
+    setRoleId(id);
+    if (id) open({ kind: "role", id });
+    else if (picked?.kind === "role") setPicked(null);
+  };
   // A person never set up here is set up first (the server checks them against IOsense again), so they can be suspended or given Custom access.
   const ensureRecord = async (row: PersonRow): Promise<SubUser> => {
     if (row.record) return row.record;
@@ -81,29 +91,36 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
         {people?.warning ? <p role="status" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-2.5 text-[13px] text-[#7A5600]">{people.warning} The list is shown as far as it was read.</p> : null}
         <div className="flex flex-wrap items-start gap-5">
           <div className="flex min-w-0 max-w-full flex-1 basis-[300px] flex-col gap-4 lg:max-w-[360px]">
-            <section data-testid="role-list" className="flex flex-col gap-2 rounded-lg border border-[#CBD5E2] bg-white p-4">
-              <h4 className="text-[16px] font-bold text-[#192839]">IOsense roles</h4>
-              {!people && iosense.loading ? <p role="status" className="text-[13px] text-[#40566D]">Reading the roles from IOsense…</p> : null}
-              {people && roles.length === 0 ? <p className="text-[13px] text-[#40566D]">IOsense gave no role for this master account.</p> : null}
-              {roles.map((r) => (
-                <button key={r.id} type="button" data-testid={`role-${r.id}`} data-name={r.name} aria-current={role?.id === r.id} onClick={() => open({ kind: "role", id: r.id })} className={`flex min-h-[44px] cursor-pointer flex-col gap-0.5 rounded border px-3 py-2 text-left ${role?.id === r.id ? "border-[#2F55D4] bg-[#E6EBFA]" : "border-[#CBD5E2] bg-white hover:bg-[#F1F5FA]"}`}>
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-[14px] font-semibold text-[#192839]">{r.name}</span>
-                    <span className="shrink-0 text-[12px] text-[#40566D]">{r.people} {r.people === 1 ? "person" : "people"}</span>
-                  </span>
-                  <span className="text-[12px] text-[#40566D]">{summary(r.access, data.locations)}</span>
-                </button>
-              ))}
-            </section>
-            <section data-testid="subuser-list" data-count={rows.length} className="flex flex-col gap-2 rounded-lg border border-[#CBD5E2] bg-white p-4">
+            <section data-testid="subuser-list" data-count={rows.length} data-role={inRole?.id ?? ""} className="flex flex-col gap-2 rounded-lg border border-[#CBD5E2] bg-white p-4">
               <div className="flex items-baseline justify-between gap-2">
                 <h4 className="text-[16px] font-bold text-[#192839]">Sub-users</h4>
-                <span data-testid="subuser-count" className="text-[12px] text-[#40566D]">{words ? `${shown.length} of ${rows.length}` : `${rows.length}`}</span>
+                <span data-testid="subuser-count" className="text-[12px] text-[#40566D]">{words || inRole ? `${shown.length} of ${rows.length}` : `${rows.length}`}</span>
               </div>
+              <label className="block text-[12.5px] font-semibold text-[#40566D]">
+                IOsense role
+                <select value={inRole ? roleId : ""} disabled={!people} data-testid="role-select" onChange={(e) => chooseRole(e.target.value)} className={`${field} cursor-pointer`}>
+                  <option value="">{people ? `All sub-users (${rows.length})` : "Reading the roles from IOsense…"}</option>
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>{`${r.name} (${r.people} ${r.people === 1 ? "person" : "people"})`}</option>
+                  ))}
+                </select>
+              </label>
+              {people && roles.length === 0 ? <p className="text-[13px] text-[#40566D]">IOsense gave no role for this master account.</p> : null}
+              {inRole ? (
+                <div data-testid="role-summary" className="flex items-center justify-between gap-3 rounded border border-[#CBD5E2] bg-[#F1F5FA] px-3 py-2">
+                  <span className="min-w-0 text-[12.5px] text-[#40566D]">
+                    Role access: <b className="font-semibold text-[#192839]">{summary(inRole.access, data.locations)}</b>
+                  </span>
+                  <button type="button" data-testid="role-open" aria-pressed={role?.id === inRole.id} onClick={() => open({ kind: "role", id: inRole.id })} className={`${plain} min-h-[34px] shrink-0 px-2.5 text-[13px]`}>
+                    {role?.id === inRole.id ? "Editing" : "Set access"}
+                  </button>
+                </div>
+              ) : null}
               <input type="search" value={query} placeholder="Search name, e-mail or role" aria-label="Search the sub-users" data-testid="subuser-search" onChange={(e) => setQuery(e.target.value)} className={`${field} mt-0`} />
               {!people && iosense.loading ? <p role="status" className="text-[13px] text-[#40566D]">Reading the sub-users from IOsense…</p> : null}
               {people && rows.length === 0 ? <p data-testid="subuser-none" className="text-[13px] text-[#40566D]">This master account has no sub-users in IOsense. Add them in IOsense user management, then press Refresh.</p> : null}
-              {words && shown.length === 0 ? <p data-testid="subuser-no-match" className="text-[13px] text-[#40566D]">Nobody matches “{query.trim()}”.</p> : null}
+              {inRole && members.length === 0 ? <p data-testid="role-empty" className="text-[13px] text-[#40566D]">Nobody is in this role in IOsense.</p> : null}
+              {words && members.length > 0 && shown.length === 0 ? <p data-testid="subuser-no-match" className="text-[13px] text-[#40566D]">Nobody matches “{query.trim()}”{inRole ? ` in ${inRole.name}` : ""}.</p> : null}
               {shown.map((r) => (
                 <button key={r.key} type="button" data-testid={r.record ? `subuser-${r.record.id}` : `subuser-io-${r.userId}`} data-name={r.name} data-from={r.from} aria-current={person?.key === r.key} onClick={() => open({ kind: "person", key: r.key })} className={`flex min-h-[44px] cursor-pointer flex-col gap-1 rounded border px-3 py-2 text-left ${person?.key === r.key ? "border-[#2F55D4] bg-[#E6EBFA]" : "border-[#CBD5E2] bg-white hover:bg-[#F1F5FA]"}`}>
                   <span className="flex flex-wrap items-center justify-between gap-1.5">
@@ -127,7 +144,7 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
               <RolePanel key={role.id} role={role} members={rows.filter((r) => r.roleIds.includes(role.id))} locations={data.locations} onChanged={changed} />
             ) : (
               <p data-testid="admin-config-hint" className={`rounded-lg border bg-white px-5 py-4 text-[14px] leading-relaxed ${quiet}`}>
-                Pick an <b className="text-[#192839]">IOsense role</b> to set what everybody in it may view, edit and delete on each location and floor, or pick a <b className="text-[#192839]">sub-user</b> to see their access, give them Custom access or suspend them.
+                Choose an <b className="text-[#192839]">IOsense role</b> in the drop-down to see the sub-users in it and set what everybody in it may view, edit and delete on each location and floor, or pick a <b className="text-[#192839]">sub-user</b> to see their access, give them Custom access or suspend them.
               </p>
             )}
           </div>
