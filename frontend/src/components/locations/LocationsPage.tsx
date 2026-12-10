@@ -71,7 +71,7 @@ function LocationCard({ location, signedIn, manage, anonymous }: { location: Loc
       </div>
       {empty ? (
         <p className="rounded border border-[#CBD5E2] bg-[#F1F5FA] p-3 text-[13px] leading-relaxed text-[#40566D]">
-          <b className="text-[#192839]">No floor yet.</b> {signedIn ? (manage ? "Open the location to add its floors. No reading is shown until a real IOsense device is mapped." : "The master user (Admin) sets this location up.") : anonymous ? "Sign in to open this location." : "Sign in to IOsense to set this location up."}
+          <b className="text-[#192839]">No floor yet.</b> {signedIn ? (manage ? "Open the location to add its floors. No reading is shown until a real IOsense device is mapped." : "The master account sets this location up.") : anonymous ? "Sign in with IOsense to open this location." : "Sign in to IOsense to set this location up."}
         </p>
       ) : (
         <div className="grid grid-cols-3 gap-2 border-t border-[#CBD5E2] pt-3">
@@ -119,18 +119,18 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
         </div>
         {account}
         {viewer.kind === "blocked" ? (
-          <p role="status" data-testid="locations-blocked" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Your access is suspended. Ask the master user (Admin).</p>
+          <p role="status" data-testid="locations-blocked" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Your access is suspended. Ask your IOsense master account.</p>
         ) : null}
         {denied && viewer.kind !== "blocked" ? (
           <p role="alert" data-testid="locations-denied" className="rounded border border-[#B42318] bg-[#FDF5F4] px-4 py-3 text-[14px] font-semibold text-[#B42318]">{DENIED_MESSAGE}</p>
         ) : null}
         {anonymous ? (
-          <p role="status" data-testid="locations-sign-in" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">Choose Open dashboards or 3D view on a location. You sign in first, then that view opens.</p>
+          <p role="status" data-testid="locations-sign-in" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">Sign in with IOsense: open this application from the IOsense portal. The locations and floors you were given then open here.</p>
         ) : !signedIn ? (
           <p role="status" data-testid="locations-signed-out" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Not signed in to IOsense, so no values are shown. Open this dashboard with your SSO token to see live data.</p>
         ) : null}
         {viewer.kind === "sub" && locations.length === 0 ? (
-          <p role="status" data-testid="locations-none" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">No location was given to you yet. Ask the master user (Admin).</p>
+          <p role="status" data-testid="locations-none" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">No location was given to you yet. Ask your IOsense master account.</p>
         ) : null}
         {locations.length ? (
           <>

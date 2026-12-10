@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { getSession } from "@/auth/session";
-import { AccessSignIn } from "@/components/admin/AccessSignIn";
+import { IOSENSE_PORTAL_URL } from "@/auth/config";
+import { SsoSignIn } from "@/components/admin/SsoSignIn";
 import { AdminPage } from "@/components/admin/AdminPage";
 import { adminData } from "@/security/adminApi";
 import { isSecurityModeOn } from "@/security/mode";
@@ -11,14 +12,14 @@ import { viewerOf } from "@/security/viewer";
 export const metadata: Metadata = { title: "Administration · Zomato Demo" };
 
 /**
- * /admin: the master user's page. Nobody else gets anything of it: without the Admin's verified
- * session the page is the sign-in and carries no data (a sub-user is sent away by proxy.ts), and
+ * /admin: the master user's page (the IOsense master account, signed in with SSO). Nobody else gets
+ * anything of it: without it the page is the SSO sign-in and carries no data (a sub-user is sent away by proxy.ts), and
  * the page's APIs (/api/admin/) refuse everybody but the master user.
  */
 async function Admin() {
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);
-  if (viewer?.kind !== "master") return <AccessSignIn />;
+  if (viewer?.kind !== "master") return <SsoSignIn portal={IOSENSE_PORTAL_URL} admin />;
   const session = await getSession();
   return (
     // The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for.

@@ -68,7 +68,7 @@ test.describe("who an SSO sign-in makes", () => {
     await context.close();
   });
 
-  test("signed out, the navigation page has no account panel and no sub-user list", async ({ browser, baseURL }) => {
+  test("signed out, the navigation page has no account panel and no sub-user list, and the sign-in is IOsense SSO only", async ({ browser, baseURL }) => {
     const context = await nobody(browser, baseURL!);
     const page = await context.newPage();
     const errors = consoleErrors(page);
@@ -76,6 +76,17 @@ test.describe("who an SSO sign-in makes", () => {
     await expect(page.getByTestId("locations-page")).toBeVisible();
     await expect(page.getByTestId("account-panel")).toHaveCount(0);
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
+    // The sign-in is IOsense SSO only: no user ID, no password, a way to the portal. The same on the Administration page.
+    for (const path of ["/signin", "/admin"]) {
+      await page.goto(path);
+      await expect(page.getByTestId("sso-signin-page"), path).toBeVisible();
+      await expect(page.locator("input"), path).toHaveCount(0);
+      await expect(page.getByTestId("sso-portal-link"), path).toHaveAttribute("href", /^https?:\/\//);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/signin");
+    await expect(page.getByTestId("sso-signin-page")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/signin-sso-1280.png` });
     expect(errors).toEqual([]);
     await context.close();
   });

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { NO_GRANT, type Access, type Grant, type Need } from "@/security/grants";
 import type { SubUser } from "@/security/subUsers";
-import { PASSWORD_RULE, PasswordField } from "./PasswordField";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 
 export interface AdminData {
@@ -23,7 +22,7 @@ const label = "block text-[12.5px] font-semibold text-[#40566D]";
 const plain = "min-h-[40px] cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 text-[14px] font-semibold text-[#2F55D4] hover:bg-[#F1F5FA] disabled:cursor-not-allowed disabled:opacity-50";
 const primary = "min-h-[40px] cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50";
 const chip = "whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold";
-const kindChip = (kind: SubUser["kind"]) => <span className={`${chip} ${kind === "iosense" ? "border-[#2F55D4] bg-[#E6EBFA] text-[#2F55D4]" : "border-[#CBD5E2] bg-[#F1F5FA] text-[#40566D]"}`}>{kind === "iosense" ? "IOsense login" : "App account"}</span>;
+const kindChip = (kind: SubUser["kind"]) => <span className={`${chip} ${kind === "iosense" ? "border-[#2F55D4] bg-[#E6EBFA] text-[#2F55D4]" : "border-[#CBD5E2] bg-[#F1F5FA] text-[#40566D]"}`}>{kind === "iosense" ? "IOsense login" : "App account · cannot sign in"}</span>;
 
 /** Ticking Edit or Delete ticks View with it; unticking View clears the other two. */
 function toggled(grant: Grant, need: Need): Grant {
@@ -102,13 +101,9 @@ async function send(url: string, method: string, body?: unknown): Promise<AdminD
 
 /** The form that adds a sub-user: an IOsense login (by its e-mail address) or an app account (a login name and a password). */
 function AddSubUser({ onAdded, onClose }: { onAdded: (data: AdminData, user: SubUser) => void; onClose: () => void }) {
-  const [kind, setKind] = useState<SubUser["kind"]>("iosense");
-  const [name, setName] = useState("");
   const [person, setPerson] = useState("");
   const iosense = useIOsensePeople();
   const free = (iosense.people?.users ?? []).filter((u) => !u.configured);
-  const [loginId, setLoginId] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -116,14 +111,9 @@ function AddSubUser({ onAdded, onClose }: { onAdded: (data: AdminData, user: Sub
     setBusy(true);
     setError("");
     try {
-      if (kind === "iosense") {
-        if (!person) throw new Error("Pick a sub-user of your IOsense master account.");
-        const { user } = await setUpIOsensePerson(person);
-        onAdded(await send("/api/admin/sub-users", "GET"), user);
-        return;
-      }
-      const data = await send("/api/admin/sub-users", "POST", { kind, name, loginId, password });
-      onAdded(data, data.user as SubUser);
+      if (!person) throw new Error("Pick a sub-user of your IOsense master account.");
+      const { user } = await setUpIOsensePerson(person);
+      onAdded(await send("/api/admin/sub-users", "GET"), user);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -132,45 +122,17 @@ function AddSubUser({ onAdded, onClose }: { onAdded: (data: AdminData, user: Sub
   return (
     <form data-testid="subuser-add-form" className="flex flex-col gap-3 rounded-lg border border-[#2F55D4] bg-white p-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <h3 className="text-[15px] font-bold text-[#192839]">Add a sub-user</h3>
-      <fieldset className="flex flex-col gap-2 text-[13px] text-[#192839]">
-        <legend className={label}>HOW THE PERSON SIGNS IN</legend>
-        <label className="mt-1.5 flex cursor-pointer items-start gap-2">
-          <input type="radio" name="subuser-kind" checked={kind === "iosense"} data-testid="subuser-kind-iosense" onChange={() => setKind("iosense")} className="mt-[3px] accent-[#2F55D4]" />
-          <span><b>IOsense login.</b> A sub-user of your IOsense master account. The person opens the application from the IOsense portal; the password stays in IOsense.</span>
-        </label>
-        <label className="flex cursor-pointer items-start gap-2">
-          <input type="radio" name="subuser-kind" checked={kind === "app"} data-testid="subuser-kind-app" onChange={() => setKind("app")} className="mt-[3px] accent-[#2F55D4]" />
-          <span><b>App account.</b> The person’s e-mail address as the login and a password made here, for a person with no IOsense login.</span>
-        </label>
-      </fieldset>
-      {kind === "iosense" ? (
-        <label className={label}>
-          SUB-USER OF YOUR IOSENSE MASTER ACCOUNT
-          <select value={person} disabled={iosense.loading || !!iosense.error} data-testid="subuser-iosense-pick" onChange={(e) => setPerson(e.target.value)} className={`${field} cursor-pointer`}>
-            <option value="">{iosense.loading ? "Reading IOsense…" : free.length ? "Choose a person" : "Nobody left to set up"}</option>
-            {free.map((u) => (
-              <option key={u.userId} value={u.userId}>{u.name ? `${u.name} · ${u.email}` : u.email}</option>
-            ))}
-          </select>
-          <span className="mt-1.5 block text-[12px] font-normal leading-relaxed">{iosense.error || "Read from IOsense sub-user management: only the sub-users of the master account are offered."}</span>
-        </label>
-      ) : (
-        <>
-          <label className={label}>
-            NAME
-            <input type="text" value={name} maxLength={60} data-testid="subuser-name" onChange={(e) => setName(e.target.value)} className={field} />
-          </label>
-          <label className={label}>
-            EMAIL (USED AS THE LOGIN)
-            <input type="email" autoComplete="off" placeholder="name@company.com" value={loginId} maxLength={120} data-testid="subuser-login" onChange={(e) => setLoginId(e.target.value)} className={field} />
-          </label>
-          <label className={label}>
-            PASSWORD
-            <PasswordField autoComplete="new-password" value={password} maxLength={200} data-testid="subuser-password" onChange={(e) => setPassword(e.target.value)} className={field} />
-            <span data-testid="subuser-password-rule" className="mt-1 block text-[12px] font-normal normal-case tracking-normal text-[#40566D]">{PASSWORD_RULE}</span>
-          </label>
-        </>
-      )}
+      <p className="text-[13px] leading-relaxed text-[#40566D]">Sub-users sign in with their own IOsense login, from the IOsense portal. Pick one of the sub-users of your IOsense master account.</p>
+      <label className={label}>
+        SUB-USER OF YOUR IOSENSE MASTER ACCOUNT
+        <select value={person} disabled={iosense.loading || !!iosense.error} data-testid="subuser-iosense-pick" onChange={(e) => setPerson(e.target.value)} className={`${field} cursor-pointer`}>
+          <option value="">{iosense.loading ? "Reading IOsense…" : free.length ? "Choose a person" : "Nobody left to set up"}</option>
+          {free.map((u) => (
+            <option key={u.userId} value={u.userId}>{u.name ? `${u.name} · ${u.email}` : u.email}</option>
+          ))}
+        </select>
+        <span className="mt-1.5 block text-[12px] font-normal leading-relaxed">{iosense.error || "Read from IOsense sub-user management: only the sub-users of the master account are offered."}</span>
+      </label>
       {error ? <p role="alert" data-testid="subuser-add-error" className="text-[13px] text-[#B42318]">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" disabled={busy} data-testid="subuser-add-cancel" onClick={onClose} className={plain}>Cancel</button>
@@ -269,7 +231,6 @@ export function SubUserPanel({ user, locations, onData }: { user: SubUser; locat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [newPassword, setNewPassword] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const changed = JSON.stringify(draft) !== JSON.stringify(user.access);
   const run = async (work: () => Promise<AdminData>, done?: () => void) => {
@@ -296,25 +257,13 @@ export function SubUserPanel({ user, locations, onData }: { user: SubUser; locat
             {kindChip(user.kind)}
             <span data-testid="subuser-state" className={`${chip} ${user.suspended ? "border-[#B42318] bg-[#FDF5F4] text-[#B42318]" : "border-[#008542] bg-[#F3FBF4] text-[#008542]"}`}>{user.suspended ? "Suspended" : "Active"}</span>
           </div>
-          <p className="mt-0.5 truncate text-[13px] text-[#40566D]">{user.kind === "iosense" ? `${user.email} · the password is managed in IOsense` : `Login: ${user.loginId} · the password is set and never shown`}</p>
+          <p className="mt-0.5 break-words text-[13px] text-[#40566D]">{user.kind === "iosense" ? `${user.email} · the password is managed in IOsense` : `${user.loginId ?? ""} · made before sign-in became IOsense SSO only: it cannot sign in. Remove it, or set the person up from IOsense.`}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} data-testid="subuser-suspend" onClick={() => void run(() => send(url, "PUT", { suspended: !user.suspended }))} className={plain}>{user.suspended ? "Resume" : "Suspend"}</button>
-          {user.kind === "app" ? <button type="button" disabled={busy} data-testid="subuser-reset" onClick={() => setNewPassword("")} className={plain}>Reset password</button> : null}
           <button type="button" disabled={busy} data-testid="subuser-remove" onClick={() => setRemoving(true)} className={`${plain} text-[#B42318]`}>Remove sub-user</button>
         </div>
       </div>
-      {newPassword !== null ? (
-        <form className="flex flex-wrap items-end gap-3 rounded-lg border border-[#CBD5E2] bg-white px-5 py-4" onSubmit={(e) => { e.preventDefault(); void run(() => send(url, "PUT", { password: newPassword }), () => setNewPassword(null)); }}>
-          <label className={`${label} min-w-[220px] flex-1`}>
-            NEW PASSWORD
-            <PasswordField autoComplete="new-password" value={newPassword} maxLength={200} data-testid="subuser-new-password" onChange={(e) => setNewPassword(e.target.value)} className={field} />
-            <span className="mt-1 block text-[12px] font-normal normal-case tracking-normal text-[#40566D]">{PASSWORD_RULE}</span>
-          </label>
-          <button type="button" disabled={busy} onClick={() => setNewPassword(null)} className={plain}>Cancel</button>
-          <button type="submit" disabled={busy} data-testid="subuser-new-password-save" className={primary}>Save password</button>
-        </form>
-      ) : null}
       {removing ? (
         <div role="alertdialog" aria-label="Remove sub-user" data-testid="subuser-remove-confirm" className="flex flex-wrap items-center gap-3 rounded-lg border border-[#B42318] bg-[#FDF5F4] px-5 py-4 text-[14px] text-[#192839]">
           <p className="min-w-0 flex-1">Remove <b>{user.name}</b>? The person can no longer open any location. No floor and no other user is changed.</p>

@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
+import { createHmac, randomBytes } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 
 /**
@@ -11,10 +10,27 @@ import { expect, test, type APIRequestContext, type BrowserContext, type Page } 
  */
 const sessionCookie = process.env.E2E_SESSION_COOKIE;
 const SHOTS = process.env.E2E_SHOTS;
-const ADMIN_ID = "Aaditya01";
-const ADMIN_PASSWORD = `L-${randomBytes(9).toString("base64url")}$1`;
-const SUB_LOGIN = `viewer-${randomBytes(3).toString("hex")}@example.com`;
-const SUB_PASSWORD = `S-${randomBytes(9).toString("base64url")}$2`;
+// Sign-in is by IOsense SSO only. After an SSO sign-in the server leaves a signed cookie that says
+// who IOsense named (api/auth/sso); the tests make the same cookie with the tests' own key.
+const MASTER_ID = `e2e${randomBytes(10).toString("hex")}m`;
+const SUB_ID = `e2e${randomBytes(10).toString("hex")}s`;
+const SUB_EMAIL = `viewer-${randomBytes(3).toString("hex")}@example.com`;
+const SUB_RECORD = `su${randomBytes(5).toString("hex")}`;
+const organisation = (() => {
+  try {
+    return (JSON.parse(sessionCookie ?? "{}") as { organisation?: string }).organisation ?? "";
+  } catch {
+    return "";
+  }
+})();
+function ioUser(data: object): string {
+  const body = Buffer.from(JSON.stringify({ ...data, organisation, kind: "iouser", exp: Date.now() + 60 * 60 * 1000 })).toString("base64url");
+  return `${body}.${createHmac("sha256", Buffer.from(process.env.ACCESS_SECRET!)).update(body).digest("base64url")}`;
+}
+const asMaster = (context: BrowserContext, baseURL: string) =>
+  context.addCookies([{ name: "iosense_user", value: ioUser({ userId: MASTER_ID, email: "master@example.com", name: "E2E Master", role: "master", masters: [] }), url: baseURL, httpOnly: true }]);
+const asSub = (context: BrowserContext, baseURL: string, masters: string[]) =>
+  context.addCookies([{ name: "iosense_user", value: ioUser({ userId: SUB_ID, email: SUB_EMAIL, name: "Test Viewer", role: "sub", masters }), url: baseURL, httpOnly: true }]);
 
 const DENIED = "You do not have permission to access this section. Please contact your administrator.";
 /** A browser nobody is signed in on (the other tests run as the master user, playwright.config.ts). */
@@ -44,12 +60,6 @@ async function clearNewLocations(context: BrowserContext) {
 
 test.beforeAll(async ({ browser, baseURL }) => {
   rmSync(process.env.SUBUSERS_FILE!, { force: true });
-  const env = { ...process.env, USER_PASSWORD: ADMIN_PASSWORD };
-  try {
-    execFileSync("node", ["scripts/set-user.mjs", ADMIN_ID, "admin", "Aaditya"], { env, stdio: "pipe" });
-  } catch {
-    execFileSync("node", ["scripts/set-user.mjs", ADMIN_ID, "admin", "Aaditya", "--update"], { env, stdio: "pipe" });
-  }
   const context = await browser.newContext({ baseURL });
   await signIn(context, baseURL!);
   await clearNewLocations(context);
@@ -152,7 +162,7 @@ test("one click sets up Mumbai with one floor and Bangalore with three, each wit
   expect(errors).toEqual([]);
 });
 
-test("Administration: only the right password opens it, and a sub-user is held to the access given", async ({ browser, baseURL }) => {
+test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the access the master account gave", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const owner = await browser.newContext({ baseURL });
   await signIn(owner, baseURL!);
@@ -160,12 +170,14 @@ test("Administration: only the right password opens it, and a sub-user is held t
   const mumbai = await floorsOf(owner.request, "mumbai");
   expect(bangalore.length).toBe(3);
   await owner.close();
+  // A sub-user of the master account in IOsense, set up here with no access yet (as "Set up access" leaves one).
+  writeFileSync(process.env.SUBUSERS_FILE!, JSON.stringify({ organisations: { [organisation]: { users: [{ id: SUB_RECORD, kind: "iosense", name: "Test Viewer", email: SUB_EMAIL, iosenseUserId: SUB_ID, masterUserId: MASTER_ID, suspended: false, access: {}, createdAt: new Date().toISOString() }], seen: [] } } }));
   const admin = await browser.newContext({ baseURL, storageState: NOBODY });
   await signIn(admin, baseURL!);
   const page = await admin.newPage();
 
   // 1, 2. Nobody is signed in: the locations page shows the three cards with nothing saved for them,
-  // every data API refuses, and Open dashboards and 3D view both lead to the sign-in, which remembers the view.
+  // every data API refuses, and Open dashboards and 3D view both lead to the sign-in, which is IOsense SSO.
   await page.goto("/");
   await expect(page.getByTestId("locations-page")).toHaveAttribute("data-viewer", "open");
   for (const id of ["gurgaon", "mumbai", "bangalore"]) await expect(page.getByTestId(`location-card-${id}`)).toBeVisible();
@@ -175,30 +187,28 @@ test("Administration: only the right password opens it, and a sub-user is held t
   }
   await page.getByTestId("location-open-gurgaon").click();
   await expect(page).toHaveURL(/\/signin\?next=%2Fgurgaon$/);
-  await expect(page.getByTestId("access-signin-page")).toBeVisible();
+  await expect(page.getByTestId("sso-signin-page")).toBeVisible();
+  // No user ID and no password anywhere: the way in is the IOsense portal.
+  await expect(page.locator("input")).toHaveCount(0);
+  await expect(page.getByTestId("sso-portal-link")).toHaveAttribute("href", /^https?:\/\//);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/signin-sso.png`, fullPage: true });
   for (const [url, next] of [["/bangalore", "%2Fbangalore"], [`/mumbai?floor=${mumbai[0].id}`, `%2Fmumbai%3Ffloor%3D${mumbai[0].id}`], ["/test", "%2Ftest"], ["/test?location=mumbai", "%2Ftest%3Flocation%3Dmumbai"], ["/ups", "%2Fups"]]) {
     await page.goto(url);
     await expect(page, url).toHaveURL(new RegExp(`/signin\\?next=${next}$`));
     await expect(page.getByTestId("dashboard-floor4")).toHaveCount(0);
     await expect(page.getByTestId("t3-page")).toHaveCount(0);
   }
+  // The password sign-in of sub-users is gone.
+  expect((await admin.request.post("/api/access/sub-login", { data: { loginId: SUB_EMAIL, password: "Any-Password-1!" } })).ok()).toBe(false);
 
-  // Without a sign-in the Administration page is the sign-in form, and its API gives nothing.
+  // Without a sign-in the Administration page is the SSO sign-in, and its API gives nothing.
   await page.goto("/admin");
-  await expect(page.getByTestId("access-signin-page")).toBeVisible();
+  await expect(page.getByTestId("sso-signin-page")).toBeVisible();
+  await expect(page.locator("input")).toHaveCount(0);
   expect((await admin.request.get("/api/admin/sub-users")).status()).toBe(401);
-  await page.getByTestId("signin-id").fill(ADMIN_ID);
-  await page.getByTestId("signin-password").fill("not-the-password");
-  await page.getByTestId("signin-submit").click();
-  await expect(page.getByTestId("signin-error")).toBeVisible();
-  await expect(page.getByTestId("admin-page")).toHaveCount(0);
-  // 3. The master user signs in from the 3D view they asked for, and lands on that very view; the dashboards open too.
+  // 3. The IOsense master account, signed in with SSO: the 3D view and the dashboards open.
+  await asMaster(admin, baseURL!);
   await page.goto("/test?location=bangalore");
-  await expect(page).toHaveURL(/\/signin\?next=/);
-  await page.getByTestId("signin-id").fill(ADMIN_ID);
-  await page.getByTestId("signin-password").fill(ADMIN_PASSWORD);
-  await page.getByTestId("signin-submit").click();
-  await expect(page).toHaveURL(/\/test\?location=bangalore$/, { timeout: 30_000 });
   await expect(page.getByTestId("t3-page")).toHaveAttribute("data-location", "bangalore", { timeout: 90_000 });
   await page.goto("/mumbai");
   await expect(page.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
@@ -208,26 +218,13 @@ test("Administration: only the right password opens it, and a sub-user is held t
   await page.goto("/signin?next=%2Fadmin");
   await expect(page.getByTestId("admin-page")).toBeVisible({ timeout: 30_000 });
 
-  // The master user adds a sub-user with an app account.
-  await page.getByTestId("subuser-add").click();
-  await page.getByTestId("subuser-kind-app").click();
-  await page.getByTestId("subuser-name").fill("Test Viewer");
-  await page.getByTestId("subuser-login").fill(SUB_LOGIN);
-  await page.getByTestId("subuser-password").fill(SUB_PASSWORD);
-  // The eye button shows what is typed and hides it again.
-  await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "password");
-  await page.getByTestId("subuser-password-eye").click();
-  await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "text");
-  await expect(page.getByTestId("subuser-password")).toHaveValue(SUB_PASSWORD);
-  await page.getByTestId("subuser-password-eye").click();
-  await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "password");
-  // A password with no upper-case letter, number or special character is refused by the server.
-  for (const weak of ["alllowercase1!", "NoNumberHere!", "NoSpecial123"]) {
-    const refused = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Weak", loginId: `weak-${weak.length}@example.com`, password: weak } });
-    expect(refused.status(), weak).toBe(400);
-  }
-  await page.getByTestId("subuser-add-save").click();
+  // The sub-user set up from IOsense is listed; an app account with a password is refused.
+  await page.getByTestId(`subuser-${SUB_RECORD}`).click();
   await expect(page.getByTestId("access-table")).toBeVisible();
+  await expect(page.getByTestId("subuser-reset")).toHaveCount(0);
+  const app = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Plain", loginId: "plain@example.com", password: "Strong-Pass-1!" } });
+  expect(app.status()).toBe(400);
+  expect((await app.json()).error).toContain("IOsense SSO only");
   // Access: all of Mumbai to view, one floor of Bangalore to edit.
   await page.getByTestId("access-mumbai-all-view").check();
   // Mumbai: the dashboards only, not the 3D view. Bangalore: both.
@@ -239,17 +236,6 @@ test("Administration: only the right password opens it, and a sub-user is held t
   await page.getByTestId("access-save").click();
   await expect(page.getByTestId("access-saved")).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-access.png`, fullPage: true });
-  // No password, and no hash of one, is on the page or in the answer of the API.
-  const listed = await (await admin.request.get("/api/admin/sub-users")).text();
-  for (const text of [await page.content(), listed]) {
-    expect(text).not.toContain(SUB_PASSWORD);
-    expect(text).not.toMatch(/"hash"|"salt"/);
-  }
-  // The login is an e-mail address: a plain name is refused.
-  expect((await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Plain", loginId: "plain-name", password: SUB_PASSWORD } })).status()).toBe(400);
-  // The same login name is not taken twice, and the first sub-user is not written over.
-  const twice = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Other", loginId: SUB_LOGIN, password: SUB_PASSWORD } });
-  expect(twice.status()).toBe(400);
   // The locations tab gives information only: floors and devices, no control to add a floor.
   await page.getByTestId("admin-tab-locations").click();
   await expect(page.getByTestId("admin-locations")).toBeVisible();
@@ -257,23 +243,16 @@ test("Administration: only the right password opens it, and a sub-user is held t
   await expect(page.getByTestId("admin-locations").getByRole("button", { name: /add/i })).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-locations.png`, fullPage: true });
 
-  // The sub-user signs in with the app account.
-  // 4. The sub-user presses Open on Mumbai, signs in, and lands on Mumbai's dashboards.
+  // 4. The sub-user signs in with SSO. Only while IOsense names this master account as theirs are they signed in here.
   const sub = await browser.newContext({ baseURL, storageState: NOBODY });
   const view = await sub.newPage();
-  await view.goto("/");
-  await view.getByTestId("location-open-mumbai").click();
-  await expect(view).toHaveURL(/\/signin\?next=%2Fmumbai$/);
-  await view.getByTestId("signin-tab-sub").click();
-  await view.getByTestId("signin-id").fill(SUB_LOGIN);
-  await view.getByTestId("signin-password").fill("Wrong-Password-1!");
-  await view.getByTestId("signin-submit").click();
-  await expect(view.getByTestId("signin-error")).toBeVisible();
-  await view.getByTestId("signin-password").fill(SUB_PASSWORD);
-  await view.getByTestId("signin-submit").click();
-  await expect(view).toHaveURL(/\/mumbai/, { timeout: 30_000 });
-  // The tests keep no IOsense session on the server, so the sub-user's browser gets the test session.
   await signIn(sub, baseURL!);
+  await asSub(sub, baseURL!, []);
+  await view.goto("/");
+  await expect(view.getByTestId("locations-page")).toHaveAttribute("data-viewer", "open");
+  await asSub(sub, baseURL!, [MASTER_ID]);
+  await view.goto("/mumbai");
+  await expect(view).toHaveURL(/\/mumbai/, { timeout: 30_000 });
   await view.goto("/");
   await expect(view.getByTestId("viewer-chip")).toContainText("Test Viewer");
   await expect(view.getByTestId("location-card-gurgaon")).toHaveCount(0);
@@ -319,7 +298,7 @@ test("Administration: only the right password opens it, and a sub-user is held t
   expect((await sub.request.delete(`/api/floors/${bangalore[0].id}`)).status()).toBe(403);
   expect((await sub.request.delete(`/api/floors/${mumbai[0].id}`)).status()).toBe(403);
   expect((await sub.request.post("/api/locations/mumbai/setup")).status()).toBe(403);
-  expect((await sub.request.post("/api/admin/sub-users", { data: { kind: "app", name: "x", loginId: "x-one@example.com", password: SUB_PASSWORD } })).status()).toBe(403);
+  expect((await sub.request.post("/api/admin/iosense-sub-users", { data: { userId: SUB_ID } })).status()).toBe(403);
   const seen = await floorsOf(sub.request, "bangalore");
   expect(seen.map((f) => f.id)).toEqual([bangalore[0].id]);
 
@@ -360,7 +339,7 @@ test("Administration: only the right password opens it, and a sub-user is held t
   await view.goto("/mumbai");
   await expect(view.getByTestId("dashboard-floor4")).toHaveCount(0);
 
-  // Logout: the master user's session is cleared, and the next view asks for the sign-in again.
+  // Sign out: who the browser signed in as with SSO is cleared, and the next view asks for the sign-in again.
   await page.goto("/");
   await page.getByTestId("access-signout").click();
   await expect(page.getByTestId("locations-page")).toHaveAttribute("data-viewer", "open");

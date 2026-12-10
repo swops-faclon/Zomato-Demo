@@ -3,7 +3,7 @@ import path from "node:path";
 import { HOME_LOCATION, findLocation } from "@/services/dashboard/locations";
 import { ACCESS_COOKIE, readAccessToken, readToken, signToken } from "./access";
 import { grantOf, opensSurface, seesLocation, type Access, type Need, type Surface, type ViewerInfo } from "./grants";
-import { findIosenseSubUser, findSubUser } from "./subUsers";
+import { findIosenseSubUser } from "./subUsers";
 
 /**
  * Who is using the application, as far as access goes. One place, used by the route guard
@@ -12,9 +12,9 @@ import { findIosenseSubUser, findSubUser } from "./subUsers";
  * - master: the Admin, verified with the Admin's password (the access session of security/access.ts), or
  *   the IOsense master account itself, signed in with SSO (IOsense says it has no master above it).
  *   The master user owns the account: every location and floor, and the Administration page.
- * - sub: a sub-user the master user added. Signed in with an app account (SUB_COOKIE) or with their
- *   own IOsense login (IOUSER_COOKIE, set at SSO sign-in). Held to their grants on every page and
- *   every API, whatever Security Mode is.
+ * - sub: a sub-user the master account set up, signed in with their own IOsense login (IOUSER_COOKIE,
+ *   set at SSO sign-in). Held to their grants on every page and every API, whatever Security Mode is.
+ *   Sign-in is by IOsense SSO only (2026-12-10): the app accounts with a password of before sign in no more.
  * - blocked: a sub-user who is suspended. Nothing is shown and no data is given.
  * - null: nobody is identified. The application's other rules decide (Security Mode).
  * Every cookie here is signed by the server and httpOnly: a browser can neither make nor change one.
@@ -25,10 +25,8 @@ export type Viewer =
   | { kind: "blocked"; name: string }
   | null;
 
-/** The session of an app-account sub-user. */
+/** The session cookie of the app-account sub-users of before SSO-only sign-in: no longer read, only cleared at sign-out. */
 export const SUB_COOKIE = "bms_sub";
-export const SUB_MAX_AGE_SECONDS = 60 * 60 * 8;
-export const makeSubToken = (id: string): string => signToken("sub", { id }, SUB_MAX_AGE_SECONDS);
 
 /**
  * The IOsense login of this browser's own SSO sign-in, signed. It says who signed in; it carries no token.
@@ -53,12 +51,6 @@ type Jar = (name: string) => string | undefined;
 export function viewerOf(cookie: Jar): Viewer {
   const admin = readAccessToken(cookie(ACCESS_COOKIE));
   if (admin?.role === "admin") return { kind: "master", name: admin.displayName, signIn: "app" };
-  const sub = readToken<{ id: string }>("sub", cookie(SUB_COOKIE));
-  if (sub) {
-    const found = findSubUser(sub.id);
-    // Removed since the sign-in: the session is worth nothing.
-    if (found) return found.user.suspended ? { kind: "blocked", name: found.user.name } : { kind: "sub", id: found.user.id, name: found.user.name, organisation: found.organisation, signIn: "app", access: found.user.access };
-  }
   const io = readToken<IoUser>("iouser", cookie(IOUSER_COOKIE));
   if (io) {
     // The IOsense master account: the owner of the account, so the master user of its organisation.

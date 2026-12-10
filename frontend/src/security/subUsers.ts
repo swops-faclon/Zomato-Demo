@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LOCATIONS } from "@/services/dashboard/locations";
@@ -8,11 +8,11 @@ import { cleanGrant, type Access } from "./grants";
  * The sub-users of an organisation: the people the master user (the Admin) gives access to.
  * Kept on the server (data/sub-users.json, out of git), apart for every organisation.
  *
- * A sub-user signs in one of two ways:
- * - "iosense": with their own IOsense login. They are known by the e-mail address (or user id) of
- *   that login; their password is IOsense's and is never seen here.
- * - "app": with a login name and a password made here. The password is kept as a salted scrypt
- *   hash only; it is never stored, logged or sent anywhere as text.
+ * A sub-user signs in with IOsense SSO only (the rule of 2026-12-10): "iosense", one of the master
+ * account's own sub-users in IOsense, known by the IOsense user id and e-mail address. Their password
+ * is IOsense's and is never seen here.
+ * "app" records (a login name and a password made here) are from before that rule: they cannot sign
+ * in any more, are only listed so the master user can remove them, and no new one is made.
  * Nothing of this file reaches a browser except through the Admin's own pages, without any hash.
  */
 export interface SubUser {
@@ -133,44 +133,15 @@ export function findIosenseSubUser(organisation: string | undefined, who: { user
 }
 
 const line = (raw: unknown, max: number) => (typeof raw === "string" ? raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max + 1) : "");
-const hashOf = (password: string) => {
-  const salt = randomBytes(16);
-  return { algorithm: "scrypt" as const, salt: salt.toString("hex"), hash: scryptSync(password, salt, 64).toString("hex") };
-};
-function passwordOf(raw: unknown): string {
-  if (typeof raw !== "string" || raw.length < 8) throw new SubUserError("Give a password of at least 8 characters.");
-  // The rule of 2026-12-10: an upper-case letter, a number and a special character.
-  if (!/[A-Z]/.test(raw) || !/[0-9]/.test(raw) || !/[^A-Za-z0-9\s]/.test(raw)) throw new SubUserError("The password needs an upper-case letter, a number and a special character (for example @, #, ! or $).");
-  if (raw.length > 200) throw new SubUserError("The password is too long.");
-  return raw;
-}
 const known = (organisation: string | undefined): string => {
   if (!organisation) throw new SubUserError("Your organisation is not known. Sign in to IOsense with a new SSO token, then manage the sub-users.");
   return organisation;
 };
 
-/** Adds a sub-user. An existing one is never overwritten: a login name or e-mail address in use is refused. */
-export function addSubUser(organisation: string | undefined, sent: { kind?: unknown; name?: unknown; loginId?: unknown; email?: unknown; password?: unknown; access?: unknown }): SubUser {
-  const org = known(organisation);
-  const all = readAll();
-  const users = all[org]?.users ?? [];
-  if (users.length >= SUB_USER_MAX) throw new SubUserError(`An organisation can have at most ${SUB_USER_MAX} sub-users.`);
-  const name = line(sent.name, 60);
-  if (!name) throw new SubUserError("Give the sub-user a name.");
-  if (name.length > 60) throw new SubUserError("A name can have at most 60 characters.");
-  // An IOsense login is picked from the master account's own sub-users in IOsense (addIosenseSubUser), never typed here.
-  if (sent.kind === "iosense") throw new SubUserError("Pick the person from the sub-users of your IOsense master account.");
-  // The login name of an app account is the person's e-mail address (the rule of 2026-12-10).
-  const loginId = line(sent.loginId, 120).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(loginId)) throw new SubUserError("Give the person's e-mail address as the login, for example name@company.com.");
-  // A login name is one person's in the whole application, so a sign-in finds one account only.
-  if (Object.values(all).some((o) => o.users.some((u) => u.loginId === loginId))) throw new SubUserError("This e-mail address is in use as a login. Choose another one.");
-  const user: Stored = { id: `su${randomBytes(5).toString("hex")}`, kind: "app", name, loginId, password: hashOf(passwordOf(sent.password)), suspended: false, access: cleanAccess(sent.access), createdAt: new Date().toISOString() };
-  write(org, (old) => ({ ...old, users: [...old.users, user] }));
-  return open(user);
-}
+/** App accounts with a password are gone: sign-in is by IOsense SSO only. */
+export const SSO_ONLY = "Sub-users sign in with IOsense SSO only. Set one up from the sub-users of your IOsense master account.";
 
-/** Changes a sub-user: the name, the grants, suspended or not, and (app accounts) a new password. Nothing else. */
+/** Changes a sub-user: the name, the grants, suspended or not. Nothing else (there is no password here). */
 export function changeSubUser(organisation: string | undefined, id: unknown, sent: { name?: unknown; access?: unknown; suspended?: unknown; password?: unknown }): SubUser {
   const org = known(organisation);
   const user = (readAll()[org]?.users ?? []).find((u) => u.id === id);
@@ -183,10 +154,7 @@ export function changeSubUser(organisation: string | undefined, id: unknown, sen
   }
   if (sent.access !== undefined) next.access = cleanAccess(sent.access);
   if (sent.suspended !== undefined) next.suspended = sent.suspended === true;
-  if (sent.password !== undefined) {
-    if (user.kind !== "app") throw new SubUserError("This sub-user signs in with IOsense: the password is IOsense’s.");
-    next.password = hashOf(passwordOf(sent.password));
-  }
+  if (sent.password !== undefined) throw new SubUserError("Sub-users sign in with IOsense: the password is IOsense’s.");
   write(org, (old) => ({ ...old, users: old.users.map((u) => (u.id === user.id ? next : u)) }));
   return open(next);
 }
@@ -229,29 +197,6 @@ export function removeSubUser(organisation: string | undefined, id: unknown) {
   const org = known(organisation);
   if (!(readAll()[org]?.users ?? []).some((u) => u.id === id)) throw new SubUserError("This sub-user is not in your list.");
   write(org, (old) => ({ ...old, users: old.users.filter((u) => u.id !== id) }));
-}
-
-// Compared against when the login name is unknown, so an unknown name takes as long as a wrong password.
-const DUMMY_SALT = Buffer.alloc(16, 9);
-const DUMMY_HASH = scryptSync("not-a-password", DUMMY_SALT, 64);
-
-/** The app-account sub-user, when the login name exists and the password is right; otherwise null. A suspended account does not sign in. */
-export function verifySubUser(loginId: string, password: string): { user: SubUser; organisation: string } | null {
-  const wanted = loginId.trim().toLowerCase();
-  let found: { user: Stored; organisation: string } | null = null;
-  for (const [organisation, org] of Object.entries(readAll())) {
-    const user = org.users.find((u) => u.kind === "app" && u.loginId === wanted && u.password?.algorithm === "scrypt");
-    if (user) found = { user, organisation };
-  }
-  try {
-    const salt = found ? Buffer.from(found.user.password!.salt, "hex") : DUMMY_SALT;
-    const expected = found ? Buffer.from(found.user.password!.hash, "hex") : DUMMY_HASH;
-    const given = scryptSync(password, salt, expected.length || 64);
-    const same = expected.length === given.length && timingSafeEqual(expected, given);
-    return found && same && !found.user.suspended ? { user: open(found.user), organisation: found.organisation } : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Notes an IOsense login that signed in, so the master user can pick it; a sub-user known by e-mail gets its IOsense user id. */

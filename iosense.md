@@ -1115,7 +1115,7 @@ No new IOsense call. No device ID, sensor ID, mapping or calculation is changed.
 - **Sub-user** of a master account: signed in here only when the master user has set them up, and only while IOsense still names that master account as theirs (checked at their SSO sign-in, kept in the signed `iosense_user` cookie). Their browser reads with their own IOsense session, so IOsense still decides which devices they see. Their session is never kept for the organisation.
 - **IOsense did not say** (the master check failed): held as a sub-user, never as a master; their session is kept only when the organisation has none yet.
 - The user id is the one of the token's own profile (`getUserDetails`). The SSO answer names the master account even when a sub-user signs in, so it is used for a master account only.
-- The Admin with the password stays a master user too ("Admin sign-in · SSO session kept on the server"); then the kept master session is used for the account and its sub-users.
+- Sign-in is by IOsense SSO only (see the next section). The Admin password is left only at the 3D page's reception, which is reached with Security Mode ON; such an Admin is a master user ("Admin sign-in · SSO session kept on the server") and uses the kept master session.
 - Sign out (`/api/access/logout`) now also ends an SSO identity (master account or sub-user); the next one comes from the portal.
 - Security Mode is unchanged: with it ON, an SSO master account is held to its rules like anybody without the reception-verified Admin session.
 
@@ -1146,3 +1146,12 @@ Response shapes were checked on 2026-12-10 against the IOsense catalogue (`subus
 Both answer 409 when the IOsense session in use is a sub-user's, and 401 (`expired: true`) when IOsense refuses the token.
 
 Tests: `frontend/src/tests/subUserManagement.spec.ts` (sign-in rules and refusals without IOsense; the account and its sub-users with `E2E_SESSION_COOKIE`; the portal launch with `IOSENSE_SSO_TOKEN`).
+
+## Sign-in by IOsense SSO only (2026-12-10)
+
+No new IOsense call. The user's rule: "remove this sign in, it will be based on SSO".
+
+- `/signin` and `/admin` (for anybody but the master user) show "Sign in with IOsense": no user ID, no password, a link to the IOsense portal (`IOSENSE_PORTAL_URL`, default the `IOSENSE_ORGANISATION` address). The portal opens the application with `?token=<sso>` and `/api/auth/sso` decides who it is (previous section).
+- Removed: the password form (Master user (Admin) / Sub-user), `POST /api/access/sub-login`, app accounts with a password (`POST /api/admin/sub-users` answers 400; no password can be set), and the reading of their session cookie (`bms_sub`, still cleared at sign-out). An app account saved before is listed on the Administration page as "App account · cannot sign in", so the master user can remove it.
+- Kept: the 3D page's reception sign-in with Security Mode ON (`/api/access/login`, Admin / Employer / Visitor), which is that feature's own.
+- Tests: `frontend/src/tests/subUserManagement.spec.ts` (the sign-in pages have no input and link to the portal), `frontend/src/tests/locations.spec.ts` (the Administration journey as the IOsense master account and an IOsense sub-user tied to it).
