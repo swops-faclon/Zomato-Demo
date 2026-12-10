@@ -9,7 +9,8 @@ import { findIosenseSubUser, findSubUser } from "./subUsers";
  * Who is using the application, as far as access goes. One place, used by the route guard
  * (proxy.ts), the pages and the APIs.
  *
- * - master: the Admin, verified with the Admin's password (the access session of security/access.ts).
+ * - master: the Admin, verified with the Admin's password (the access session of security/access.ts), or
+ *   the IOsense master account itself, signed in with SSO (IOsense says it has no master above it).
  *   The master user owns the account: every location and floor, and the Administration page.
  * - sub: a sub-user the master user added. Signed in with an app account (SUB_COOKIE) or with their
  *   own IOsense login (IOUSER_COOKIE, set at SSO sign-in). Held to their grants on every page and
@@ -19,7 +20,7 @@ import { findIosenseSubUser, findSubUser } from "./subUsers";
  * Every cookie here is signed by the server and httpOnly: a browser can neither make nor change one.
  */
 export type Viewer =
-  | { kind: "master"; name: string }
+  | { kind: "master"; name: string; signIn: "app" | "iosense"; /** iosense: the organisation of that SSO sign-in. */ organisation?: string }
   | { kind: "sub"; id: string; name: string; organisation: string; signIn: "app" | "iosense"; access: Access }
   | { kind: "blocked"; name: string }
   | null;
@@ -29,32 +30,49 @@ export const SUB_COOKIE = "bms_sub";
 export const SUB_MAX_AGE_SECONDS = 60 * 60 * 8;
 export const makeSubToken = (id: string): string => signToken("sub", { id }, SUB_MAX_AGE_SECONDS);
 
-/** The IOsense login of this browser's own SSO sign-in, signed. It says who signed in; it carries no token. */
+/**
+ * The IOsense login of this browser's own SSO sign-in, signed. It says who signed in; it carries no token.
+ * role: what IOsense said at that sign-in (master: an account with no master above it; sub: a sub-user
+ * of `masters`; unknown: IOsense did not say, held as a sub-user). A cookie from before 2026-12-10 has no role.
+ */
 export const IOUSER_COOKIE = "iosense_user";
 export const IOUSER_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
-export const makeIoUserToken = (who: { userId: string; email: string; organisation: string }): string => signToken("iouser", who, IOUSER_MAX_AGE_SECONDS);
+export interface IoUser {
+  userId: string;
+  email: string;
+  organisation: string;
+  role?: "master" | "sub" | "unknown";
+  name?: string;
+  /** The IOsense user ids of the master accounts above a sub-user. */
+  masters?: string[];
+}
+export const makeIoUserToken = (who: IoUser): string => signToken("iouser", who, IOUSER_MAX_AGE_SECONDS);
 
 type Jar = (name: string) => string | undefined;
 
 export function viewerOf(cookie: Jar): Viewer {
   const admin = readAccessToken(cookie(ACCESS_COOKIE));
-  if (admin?.role === "admin") return { kind: "master", name: admin.displayName };
+  if (admin?.role === "admin") return { kind: "master", name: admin.displayName, signIn: "app" };
   const sub = readToken<{ id: string }>("sub", cookie(SUB_COOKIE));
   if (sub) {
     const found = findSubUser(sub.id);
     // Removed since the sign-in: the session is worth nothing.
     if (found) return found.user.suspended ? { kind: "blocked", name: found.user.name } : { kind: "sub", id: found.user.id, name: found.user.name, organisation: found.organisation, signIn: "app", access: found.user.access };
   }
-  const io = readToken<{ userId: string; email: string; organisation: string }>("iouser", cookie(IOUSER_COOKIE));
+  const io = readToken<IoUser>("iouser", cookie(IOUSER_COOKIE));
   if (io) {
+    // The IOsense master account: the owner of the account, so the master user of its organisation.
+    if (io.role === "master") return { kind: "master", name: io.name || io.email || "IOsense master account", signIn: "iosense", organisation: io.organisation };
     const user = findIosenseSubUser(io.organisation, io);
-    if (user) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access: user.access };
+    // Tied to a master account: only while IOsense, at this person's sign-in, named that account as their master.
+    const underMaster = !user?.masterUserId || (Array.isArray(io.masters) && io.masters.includes(user.masterUserId));
+    if (user && underMaster) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access: user.access };
   }
   return null;
 }
 
 /** What a page may know of the viewer. */
-export const viewerInfo = (viewer: Viewer): ViewerInfo => (viewer === null ? { kind: "open", name: "" } : viewer.kind === "sub" ? { kind: "sub", name: viewer.name, signIn: viewer.signIn, access: viewer.access } : { kind: viewer.kind, name: viewer.name });
+export const viewerInfo = (viewer: Viewer): ViewerInfo => (viewer === null ? { kind: "open", name: "" } : viewer.kind === "sub" ? { kind: "sub", name: viewer.name, signIn: viewer.signIn, access: viewer.access } : viewer.kind === "master" ? { kind: "master", name: viewer.name, signIn: viewer.signIn } : { kind: viewer.kind, name: viewer.name });
 
 /** May the viewer do this on a floor (floor null: on the location as a whole)? Nobody identified: the other rules decide, so yes here. */
 export function can(viewer: Viewer, location: string, floor: string | null, need: Need): boolean {

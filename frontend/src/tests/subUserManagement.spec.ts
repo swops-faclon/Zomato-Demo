@@ -1,0 +1,181 @@
+import { createHmac } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+
+/**
+ * SSO lock-in and sub-user management on the navigation page (2026-12-10).
+ *
+ * - Without IOsense: who an SSO sign-in makes (a master account is the master user; anybody else
+ *   only as a sub-user the master set up), and that the new APIs refuse everybody but the master.
+ * - With a real IOsense session (E2E_SESSION_COOKIE, the master account's): the account panel shows
+ *   the account as IOsense gives it, and the sub-user list is the master account's own, live.
+ * - With a fresh SSO token (IOSENSE_SSO_TOKEN, one use): the portal launch lands on the navigation
+ *   page as the master account. No mock anywhere: every IOsense answer is the real one.
+ */
+const sessionCookie = process.env.E2E_SESSION_COOKIE;
+const ssoToken = process.env.IOSENSE_SSO_TOKEN;
+const NOBODY = { cookies: [], origins: [{ origin: `http://localhost:${process.env.E2E_PORT || 3100}`, localStorage: [{ name: "bms-loader", value: "off" }] }] };
+const SHOTS = "test-results/screenshots";
+mkdirSync(SHOTS, { recursive: true });
+
+/** A value signed as the server signs one (security/access.ts), with the tests' own key. */
+function signed(kind: string, data: object, key = process.env.ACCESS_SECRET!): string {
+  const body = Buffer.from(JSON.stringify({ ...data, kind, exp: Date.now() + 60 * 60 * 1000 })).toString("base64url");
+  return `${body}.${createHmac("sha256", Buffer.from(key)).update(body).digest("base64url")}`;
+}
+
+function consoleErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(e.message));
+  return errors;
+}
+
+async function nobody(browser: Browser, baseURL: string): Promise<BrowserContext> {
+  return browser.newContext({ baseURL, storageState: NOBODY });
+}
+
+test.describe("who an SSO sign-in makes", () => {
+  test("an IOsense master account is the master user; anybody else only as a sub-user set up by the master", async ({ browser, baseURL }) => {
+    const context = await nobody(browser, baseURL!);
+    const me = async (value: string | null) => {
+      await context.clearCookies();
+      if (value) await context.addCookies([{ name: "iosense_user", value, url: baseURL!, httpOnly: true }]);
+      return ((await (await context.request.get("/api/access/me")).json()) as { data: { kind: string; name: string; signIn?: string } }).data;
+    };
+    const who = { userId: "e2e0000000000000000000aa", email: "owner@e2e.example", organisation: "e2e-org", name: "E2E Owner" };
+
+    // IOsense said: no master above this account.
+    expect(await me(signed("iouser", { ...who, role: "master", masters: [] }))).toEqual({ kind: "master", name: "E2E Owner", signIn: "iosense" });
+    // A sub-user nobody set up, a role IOsense did not give, and a cookie from before roles: not signed in.
+    expect((await me(signed("iouser", { ...who, role: "sub", masters: ["e2e0000000000000000000bb"] }))).kind).toBe("open");
+    expect((await me(signed("iouser", { ...who, role: "unknown", masters: [] }))).kind).toBe("open");
+    expect((await me(signed("iouser", who))).kind).toBe("open");
+    // A value the server did not sign is nothing.
+    expect((await me(signed("iouser", { ...who, role: "master" }, "not-the-server-key"))).kind).toBe("open");
+    await context.close();
+  });
+
+  test("the account and sub-user APIs answer the master user only", async ({ browser, baseURL }) => {
+    const context = await nobody(browser, baseURL!);
+    for (const path of ["/api/admin/account", "/api/admin/iosense-sub-users"]) {
+      expect((await context.request.get(path)).status(), `${path} signed out`).toBe(401);
+    }
+    expect((await context.request.post("/api/admin/iosense-sub-users", { data: { userId: "e2e0000000000000000000cc" } })).status()).toBe(401);
+    // A sub-user session that names nobody is nobody: refused the same way.
+    await context.addCookies([{ name: "bms_sub", value: signed("sub", { id: "su0000000000" }), url: baseURL!, httpOnly: true }]);
+    expect((await context.request.get("/api/admin/iosense-sub-users")).status()).toBe(401);
+    await context.close();
+  });
+
+  test("signed out, the navigation page has no account panel and no sub-user list", async ({ browser, baseURL }) => {
+    const context = await nobody(browser, baseURL!);
+    const page = await context.newPage();
+    const errors = consoleErrors(page);
+    await page.goto("/");
+    await expect(page.getByTestId("locations-page")).toBeVisible();
+    await expect(page.getByTestId("account-panel")).toHaveCount(0);
+    await expect(page.getByTestId("subuser-management")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+});
+
+test.describe("the account and its sub-users, live from IOsense", () => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE (the IOsense session of the master account)");
+
+  test("the navigation page shows the account IOsense gives, and its own sub-users", async ({ page, context, baseURL }) => {
+    test.setTimeout(180_000);
+    const errors = consoleErrors(page);
+    await context.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+
+    // The account, as IOsense gives it for this token.
+    const accountRes = await context.request.get("/api/admin/account");
+    expect(accountRes.ok(), await accountRes.text()).toBeTruthy();
+    const account = (await accountRes.json()).data as { role: string; email: string; devices: number; clusters: number | null; subUsers: number | null; devicesChecked: boolean; locations: { id: string; mapped: number; found: number; missingCount: number }[] };
+    expect(account.role).toBe("master");
+    expect(account.devices).toBeGreaterThan(0);
+    expect(account.devicesChecked).toBe(true);
+    expect(account.locations.map((l) => l.id)).toEqual(["gurgaon", "mumbai", "bangalore"]);
+    for (const l of account.locations) expect(l.found + l.missingCount).toBe(l.mapped);
+    console.log(`[account] role=${account.role} devices=${account.devices} clusters=${account.clusters} subUsers=${account.subUsers} mapped=${account.locations.map((l) => `${l.id}:${l.found}/${l.mapped}`).join(",")}`);
+
+    // The master account's own sub-users, and nobody else.
+    const listRes = await context.request.get("/api/admin/iosense-sub-users");
+    expect(listRes.ok(), await listRes.text()).toBeTruthy();
+    const list = (await listRes.json()).data as { master: { email: string }; users: { userId: string; email: string; configured: unknown }[] };
+    expect(list.master.email).toBe(account.email);
+    expect(list.users.length).toBe(account.subUsers ?? list.users.length);
+    for (const u of list.users) expect(u.userId || u.email).toBeTruthy();
+    console.log(`[sub-users] ${list.users.length} under the master account`);
+
+    // Somebody IOsense does not list under this master account is refused; so is a typed IOsense login.
+    const stranger = await context.request.post("/api/admin/iosense-sub-users", { data: { userId: "000000000000000000000000" } });
+    expect(stranger.status()).toBe(400);
+    expect((await stranger.json()).error).toContain("not a sub-user of your IOsense master account");
+    const typed = await context.request.post("/api/admin/sub-users", { data: { kind: "iosense", name: "Typed", email: "typed@e2e.example" } });
+    expect(typed.status()).toBe(400);
+
+    // The navigation page: the account panel and the sub-user management, with the same numbers.
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/");
+    await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("account-role")).toHaveText("Master account");
+    await expect(page.getByTestId("account-devices")).toHaveText(String(account.devices));
+    await expect(page.getByTestId("account-email")).toHaveText(account.email);
+    await expect(page.getByTestId("subuser-management")).toHaveAttribute("data-count", String(list.users.length), { timeout: 60_000 });
+    if (list.users.length === 0) await expect(page.getByTestId("subuser-management-empty")).toBeVisible();
+    else await expect(page.getByTestId("subuser-management-table").locator("tbody tr")).toHaveCount(list.users.length);
+    await page.screenshot({ path: `${SHOTS}/navigation-account-subusers-1440.png`, fullPage: true });
+
+    // One of the master's sub-users: set up, given Gurgaon's dashboards, then taken away again.
+    const person = list.users.find((u) => u.userId && !u.configured);
+    if (person) {
+      await page.getByTestId(`iosense-subuser-setup-${person.userId}`).click();
+      const panel = page.getByTestId("subuser-management-panel");
+      await expect(panel).toBeVisible();
+      await panel.getByTestId("access-gurgaon-all-view").check();
+      await panel.getByTestId("access-save").click();
+      await expect(panel.getByTestId("access-saved")).toBeVisible();
+      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toHaveAttribute("data-configured", "true");
+      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toContainText("Gurgaon");
+      await page.screenshot({ path: `${SHOTS}/navigation-subuser-access-1440.png`, fullPage: true });
+      await panel.getByTestId("subuser-remove").click();
+      await panel.getByTestId("subuser-remove-yes").click();
+      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toHaveAttribute("data-configured", "false");
+    }
+
+    // Phone width: nothing runs off the side.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.screenshot({ path: `${SHOTS}/navigation-account-subusers-390.png`, fullPage: true });
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("portal launch with a fresh SSO token", () => {
+  test.skip(!ssoToken, "needs IOSENSE_SSO_TOKEN (one use, about 60 seconds)");
+
+  test("the master account lands on the navigation page, locked to its account", async ({ browser, baseURL }) => {
+    test.setTimeout(120_000);
+    const context = await nobody(browser, baseURL!);
+    const page = await context.newPage();
+    const errors = consoleErrors(page);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`/?token=${encodeURIComponent(ssoToken!)}`);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByTestId("viewer-chip")).toContainText("Master account");
+    await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("account-panel")).toHaveAttribute("data-sign-in", "iosense");
+    await expect(page.getByTestId("subuser-management")).not.toHaveAttribute("data-count", "-1", { timeout: 60_000 });
+    await page.screenshot({ path: `${SHOTS}/sso-navigation-page-1440.png`, fullPage: true });
+    // The token left the address, and the master opens Administration too.
+    expect(page.url()).not.toContain("token=");
+    await page.getByTestId("admin-link").click();
+    await expect(page.getByTestId("admin-page")).toBeVisible();
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+});

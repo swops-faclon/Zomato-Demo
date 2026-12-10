@@ -2,6 +2,8 @@
 export { IOsenseError } from "./client";
 export { validateSSOToken } from "./sso";
 export { getUserDetails, type UserProfile } from "./user";
+export { getMasterAccounts, getSubUsers, listAccountSubUsers, type AccountRef, type IOsenseSubUser, type IOsenseSubUserList } from "./subUsers";
+export { accountDetails, accountIdentity, accountDeviceIds, type AccountDetails, type AccountIdentity, type AccountRole } from "./account";
 export { findUserDevices, type Device, type DevicePage, type DeviceSensor } from "./devices";
 export {
   getLastDataPoints,

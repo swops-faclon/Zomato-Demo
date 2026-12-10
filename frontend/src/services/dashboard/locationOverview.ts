@@ -63,10 +63,13 @@ function devicesIn(value: unknown, found: Set<string>, key = ""): Set<string> {
   return found;
 }
 
+/** The device ids saved for a floor of the 4th floor's kind (its mapping and its equipment). */
+const layoutDevices = (store: string) => devicesIn(readFloor4Equipment(store), devicesIn(readFloor4Mapping(store), new Set<string>()));
+
 function layoutFloor(organisation: string, key: string, name: string, number: number, href: string): FloorOverview {
   const store = key === "4" ? organisation : floorKey(organisation, key);
   const layout = readFloor4Layout(store);
-  const devices = devicesIn(readFloor4Equipment(store), devicesIn(readFloor4Mapping(store), new Set<string>()));
+  const devices = layoutDevices(store);
   return { key, name, number, href, devices: devices.size, equipment: floor4EquipmentList(layout).length, zones: layout.zones.length };
 }
 
@@ -111,4 +114,25 @@ export function locationsOverview(organisation: string | undefined, viewer: View
       ...(withSubUsers ? { subUsers: subs.filter((u) => seen.some((f) => grantOf(u.access, location.id, f.key).view)).length } : {}),
     };
   });
+}
+
+/**
+ * The device ids saved in this application for each location of an organisation (every floor that
+ * still has a dashboard). The master user's account check compares them with the account's own devices.
+ */
+export function mappedDevicesByLocation(organisation: string): Record<string, string[]> {
+  const added = readFloors(organisation);
+  const result: Record<string, string[]> = {};
+  for (const location of LOCATIONS) {
+    const ids = new Set<string>();
+    if (location.builtIn) {
+      for (const built of BUILT_IN_FLOORS) {
+        if (readFloorSettings(organisation, built.key).dashboardDeleted) continue;
+        for (const id of built.key === "5" ? devicesIn(floor5ConfigFor(organisation), new Set<string>()) : layoutDevices(organisation)) ids.add(id);
+      }
+    }
+    for (const floor of floorsOf(added, location.id)) for (const id of layoutDevices(floorKey(organisation, floor.id))) ids.add(id);
+    result[location.id] = [...ids].sort();
+  }
+  return result;
 }

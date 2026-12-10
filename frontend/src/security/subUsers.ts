@@ -25,6 +25,8 @@ export interface SubUser {
   email?: string;
   /** iosense: the user id IOsense gave at sign-in, when it is known. */
   iosenseUserId?: string;
+  /** iosense: the IOsense master account the person is a sub-user of (picked from that account's list). They sign in only while IOsense still names it as their master. */
+  masterUserId?: string;
   suspended: boolean;
   access: Access;
   createdAt: string;
@@ -39,9 +41,17 @@ export interface SeenUser {
   name: string;
   at: string;
 }
+/** The IOsense master account of the organisation: the last one that signed in with SSO. */
+export interface MasterAccount {
+  userId: string;
+  email: string;
+  name: string;
+  at: string;
+}
 interface Org {
   users: Stored[];
   seen: SeenUser[];
+  master?: MasterAccount;
 }
 
 export class SubUserError extends Error {}
@@ -62,6 +72,7 @@ function readAll(): Record<string, Org> {
       all[organisation] = {
         users: (Array.isArray(org?.users) ? org.users : []).filter((u) => u && typeof u.id === "string" && ID.test(u.id) && (u.kind === "app" || u.kind === "iosense") && typeof u.name === "string"),
         seen: (Array.isArray(org?.seen) ? org.seen : []).filter((s) => s && typeof s.userId === "string" && typeof s.email === "string"),
+        ...(org?.master && typeof org.master.userId === "string" && org.master.userId ? { master: org.master } : {}),
       };
     }
     return all;
@@ -80,7 +91,7 @@ function write(organisation: string, change: (org: Org) => Org) {
   renameSync(/* turbopackIgnore: true */ draft, target);
 }
 
-const open = ({ id, kind, name, loginId, email, iosenseUserId, suspended, access, createdAt }: Stored): SubUser => ({ id, kind, name, ...(loginId ? { loginId } : {}), ...(email ? { email } : {}), ...(iosenseUserId ? { iosenseUserId } : {}), suspended: suspended === true, access: cleanAccess(access), createdAt });
+const open = ({ id, kind, name, loginId, email, iosenseUserId, masterUserId, suspended, access, createdAt }: Stored): SubUser => ({ id, kind, name, ...(loginId ? { loginId } : {}), ...(email ? { email } : {}), ...(iosenseUserId ? { iosenseUserId } : {}), ...(masterUserId ? { masterUserId } : {}), suspended: suspended === true, access: cleanAccess(access), createdAt });
 
 /** Only known locations, and for each floor a clean grant. */
 export function cleanAccess(raw: unknown): Access {
@@ -101,6 +112,7 @@ export function cleanAccess(raw: unknown): Access {
 
 export const readSubUsers = (organisation: string | undefined): SubUser[] => (organisation ? (readAll()[organisation]?.users ?? []).map(open) : []);
 export const readSeenUsers = (organisation: string | undefined): SeenUser[] => (organisation ? (readAll()[organisation]?.seen ?? []) : []);
+export const readMasterAccount = (organisation: string | undefined): MasterAccount | null => (organisation ? (readAll()[organisation]?.master ?? null) : null);
 
 /** A sub-user by id, in whatever organisation it is, with that organisation. */
 export function findSubUser(id: unknown): { user: SubUser; organisation: string } | null {
@@ -146,23 +158,14 @@ export function addSubUser(organisation: string | undefined, sent: { kind?: unkn
   const name = line(sent.name, 60);
   if (!name) throw new SubUserError("Give the sub-user a name.");
   if (name.length > 60) throw new SubUserError("A name can have at most 60 characters.");
-  const user: Stored = { id: `su${randomBytes(5).toString("hex")}`, kind: sent.kind === "iosense" ? "iosense" : "app", name, suspended: false, access: cleanAccess(sent.access), createdAt: new Date().toISOString() };
-  if (user.kind === "iosense") {
-    const email = line(sent.email, 120).toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw new SubUserError("Give the e-mail address of the person’s IOsense login.");
-    if (users.some((u) => u.kind === "iosense" && u.email === email)) throw new SubUserError("This IOsense login is a sub-user already.");
-    user.email = email;
-    const seen = (all[org]?.seen ?? []).find((s) => s.email.toLowerCase() === email);
-    if (seen) user.iosenseUserId = seen.userId;
-  } else {
-    // The login name of an app account is the person's e-mail address (the rule of 2026-12-10).
-    const loginId = line(sent.loginId, 120).toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(loginId)) throw new SubUserError("Give the person's e-mail address as the login, for example name@company.com.");
-    // A login name is one person's in the whole application, so a sign-in finds one account only.
-    if (Object.values(all).some((o) => o.users.some((u) => u.loginId === loginId))) throw new SubUserError("This e-mail address is in use as a login. Choose another one.");
-    user.loginId = loginId;
-    user.password = hashOf(passwordOf(sent.password));
-  }
+  // An IOsense login is picked from the master account's own sub-users in IOsense (addIosenseSubUser), never typed here.
+  if (sent.kind === "iosense") throw new SubUserError("Pick the person from the sub-users of your IOsense master account.");
+  // The login name of an app account is the person's e-mail address (the rule of 2026-12-10).
+  const loginId = line(sent.loginId, 120).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(loginId)) throw new SubUserError("Give the person's e-mail address as the login, for example name@company.com.");
+  // A login name is one person's in the whole application, so a sign-in finds one account only.
+  if (Object.values(all).some((o) => o.users.some((u) => u.loginId === loginId))) throw new SubUserError("This e-mail address is in use as a login. Choose another one.");
+  const user: Stored = { id: `su${randomBytes(5).toString("hex")}`, kind: "app", name, loginId, password: hashOf(passwordOf(sent.password)), suspended: false, access: cleanAccess(sent.access), createdAt: new Date().toISOString() };
   write(org, (old) => ({ ...old, users: [...old.users, user] }));
   return open(user);
 }
@@ -186,6 +189,40 @@ export function changeSubUser(organisation: string | undefined, id: unknown, sen
   }
   write(org, (old) => ({ ...old, users: old.users.map((u) => (u.id === user.id ? next : u)) }));
   return open(next);
+}
+
+/**
+ * Sets up a sub-user of the IOsense master account: `person` must come from that account's own
+ * sub-user list in IOsense, read by the server with the master's token (never from a browser).
+ * A person already set up (by IOsense user id or by e-mail address) is not added twice: the record
+ * is tied to the master account and its IOsense user id, and its access is kept.
+ */
+export function addIosenseSubUser(organisation: string | undefined, person: { userId: string; email: string; name: string }, masterUserId: string): SubUser {
+  const org = known(organisation);
+  const email = person.email.trim().toLowerCase();
+  if (!person.userId || !masterUserId) throw new SubUserError("IOsense did not name this person or the master account. Refresh the list and try again.");
+  const users = readAll()[org]?.users ?? [];
+  const same = users.find((u) => u.kind === "iosense" && ((!!email && u.email === email) || u.iosenseUserId === person.userId));
+  if (same) {
+    const next: Stored = { ...same, iosenseUserId: person.userId, masterUserId, ...(email ? { email } : {}) };
+    write(org, (old) => ({ ...old, users: old.users.map((u) => (u.id === same.id ? next : u)) }));
+    return open(next);
+  }
+  if (users.length >= SUB_USER_MAX) throw new SubUserError(`An organisation can have at most ${SUB_USER_MAX} sub-users.`);
+  const name = line(person.name, 60) || line(email, 60) || "IOsense sub-user";
+  const user: Stored = { id: `su${randomBytes(5).toString("hex")}`, kind: "iosense", name: name.slice(0, 60), ...(email ? { email } : {}), iosenseUserId: person.userId, masterUserId, suspended: false, access: {}, createdAt: new Date().toISOString() };
+  write(org, (old) => ({ ...old, users: [...old.users, user] }));
+  return open(user);
+}
+
+/** Notes the IOsense master account of an organisation, at its SSO sign-in. */
+export function noteMasterAccount(organisation: string | undefined, who: { userId: string; email: string; name: string }) {
+  if (!organisation || !who.userId) return;
+  try {
+    write(organisation, (old) => ({ ...old, master: { userId: who.userId, email: who.email.trim().toLowerCase(), name: who.name.slice(0, 80), at: new Date().toISOString() } }));
+  } catch (e) {
+    console.error("[sub-users] could not note the master account:", (e as Error)?.message);
+  }
 }
 
 export function removeSubUser(organisation: string | undefined, id: unknown) {
@@ -223,6 +260,7 @@ export function noteSeenUser(organisation: string | undefined, who: { userId?: s
   const email = (who.email ?? "").trim().toLowerCase();
   try {
     write(organisation, (old) => ({
+      ...old,
       users: old.users.map((u) => (u.kind === "iosense" && !!email && u.email === email && u.iosenseUserId !== who.userId ? { ...u, iosenseUserId: who.userId } : u)),
       seen: [{ userId: who.userId as string, email, name: (who.name ?? "").slice(0, 80), at: new Date().toISOString() }, ...old.seen.filter((s) => s.userId !== who.userId)].slice(0, SEEN_MAX),
     }));

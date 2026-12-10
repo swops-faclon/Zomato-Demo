@@ -1106,3 +1106,43 @@ No new IOsense call. No device ID, sensor ID, mapping or calculation is changed.
 - **Checked on the server**: `/<location>` needs `dashboard`, `/test?location=<id>` needs `threeD` (pages), and every data API is checked against the floor's grant (`proxy.ts`). The data APIs serve both views, so they are checked against the floors given, not against the view. Refused: "You do not have permission to access this section. Please contact your administrator." (page: `/?denied=1`; API: 403). Access is read from the store on every request, so a change by the master user holds at the next request.
 - **Sign out** (`/api/access/logout`) clears the application's session; the next view asks for the sign-in again.
 - Tests: `frontend/src/tests/locations.spec.ts`; the other feature tests run as the signed-in master user (`frontend/playwright.config.ts`).
+
+## SSO lock-in, account panel and sub-user management on the navigation page (2026-12-10)
+
+**Flow, start to end.** The IOsense portal opens the application with `?token=<sso>` → `/api/auth/sso` exchanges it (`validateSSOToken`) → IOsense is asked who owns the token and whether that user has a master account above it → the browser lands on the navigation page (`/`).
+
+- **Master account** (IOsense names no master above it): the master user of its organisation in this application (chip "Master account"), with the Administration page. Its session is the one the server keeps for the organisation (`data/iosense-session.json`). The organisation notes it as its master account (`data/sub-users.json`, `master`).
+- **Sub-user** of a master account: signed in here only when the master user has set them up, and only while IOsense still names that master account as theirs (checked at their SSO sign-in, kept in the signed `iosense_user` cookie). Their browser reads with their own IOsense session, so IOsense still decides which devices they see. Their session is never kept for the organisation.
+- **IOsense did not say** (the master check failed): held as a sub-user, never as a master; their session is kept only when the organisation has none yet.
+- The user id is the one of the token's own profile (`getUserDetails`). The SSO answer names the master account even when a sub-user signs in, so it is used for a master account only.
+- The Admin with the password stays a master user too ("Admin sign-in · SSO session kept on the server"); then the kept master session is used for the account and its sub-users.
+- Sign out (`/api/access/logout`) now also ends an SSO identity (master account or sub-user); the next one comes from the portal.
+- Security Mode is unchanged: with it ON, an SSO master account is held to its rules like anybody without the reception-verified Admin session.
+
+**New IOsense calls** (`connector.iosense.io`, the signed-in user's own token, read only):
+
+| functionId | Method | Endpoint | Code | Use |
+|---|---|---|---|---|
+| `getMasterUserList` | GET | `/api/account/subuser/getMasterUserList` → `data [{ _id, email }]` | `services/iosense/subUsers.ts` `getMasterAccounts` | Empty: the caller is a master account. At SSO sign-in and before any sub-user list is read. |
+| `getSubUsers` | GET | `/api/account/subuser/getSubUsers` → `data [{ _id, email }]` | `subUsers.ts` `getSubUsers` | The master account's own sub-users: the list. |
+| `fetchSubUserRoles` | PUT | `/api/account/subuser/fetchRole/1/200` body `{ search: {} }` → `data { data: [{ _id, roleName, subUsers: [ids] }], totalCount, totalSubUsersCount }` | `subUsers.ts` | Roles of each sub-user. |
+| `fetchRoleSubUsers` | PUT | `/api/account/subuser/child/{roleID}/1/500` body `{}` → `data { data: [{ _id, email, userDetail.personalDetails.name, status }] }` | `subUsers.ts` | Name and status of each sub-user. A role that cannot be read leaves its people without a name, never out of the list. |
+| `getUserDetails` | GET | `/api/account/getUserDetails` | `services/iosense/user.ts` (as before) | Who owns the token. |
+| `findUserDevices` | PUT | `/api/account/devices/{page}/100`, every page | `services/iosense/account.ts` `accountDeviceIds` | Every device id of the account. |
+| `loadEntitiesGen` | PUT | `/api/account/load-entities-gen/{page}/200` | `services/iosense/clusters.ts` (as before) | How many clusters the account has. |
+
+Response shapes were checked on 2026-12-10 against the IOsense catalogue (`subuser_list`, `subuser_list_master_users`, `subuser_role_list`). Identity and account answers are kept 5 minutes per token in server memory (`services/iosense/account.ts`).
+
+**Navigation page (`/`), master user only:**
+- **IOsense account** panel: name, e-mail address, organisation, Master account, how the master signed in; devices in the account, clusters, sub-users in IOsense; and for each location the device IDs saved in this application checked against the account's own devices ("Every device ID is in this account" or the IDs that are not). Nothing is changed by the check.
+- **Sub-user management**: the sub-users of the signed-in master account, read live from IOsense (name, e-mail address, IOsense role, IOsense status), each with the access set up here. "Set up access" adds the person here with no access; "Edit access" opens the same View / Edit / Delete, Dashboard and 3D View ticks as the Administration page. Nobody but the master account's own sub-users is listed or accepted: the server reads the IOsense list again on every set-up and refuses anybody else. An IOsense login can no longer be typed by e-mail address (the Administration page's "IOsense login" option now picks from the same list). People set up before who are not under this master account in IOsense are named in a note; they cannot sign in through IOsense.
+
+| API | Who | Use |
+|---|---|---|
+| `GET /api/admin/account` | master user | the account panel's data |
+| `GET /api/admin/iosense-sub-users` | master user | the master account's sub-users from IOsense, with the access set up here |
+| `POST /api/admin/iosense-sub-users { userId }` | master user | sets up one of them (no access yet); 400 for anybody IOsense does not list under the master account |
+
+Both answer 409 when the IOsense session in use is a sub-user's, and 401 (`expired: true`) when IOsense refuses the token.
+
+Tests: `frontend/src/tests/subUserManagement.spec.ts` (sign-in rules and refusals without IOsense; the account and its sub-users with `E2E_SESSION_COOKIE`; the portal launch with `IOSENSE_SSO_TOKEN`).

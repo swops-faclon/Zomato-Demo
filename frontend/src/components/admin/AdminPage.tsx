@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { NO_GRANT, type Access, type Grant, type Need } from "@/security/grants";
 import type { SubUser } from "@/security/subUsers";
 import { PASSWORD_RULE, PasswordField } from "./PasswordField";
@@ -34,7 +34,7 @@ function toggled(grant: Grant, need: Need): Grant {
 }
 
 /** One line under a sub-user's name: where they have access. */
-function summary(access: Access, locations: LocationOverview[]): string {
+export function summary(access: Access, locations: LocationOverview[]): string {
   const parts = locations
     .map((l) => {
       const place = access[l.id];
@@ -45,6 +45,54 @@ function summary(access: Access, locations: LocationOverview[]): string {
   return parts.length ? parts.join(", ") : "No access yet";
 }
 
+/** One of the master account's sub-users, as IOsense sub-user management lists them, with the access set up here. */
+export interface IOsensePerson {
+  userId: string;
+  email: string;
+  name: string;
+  status: string;
+  roles: string[];
+  configured: SubUser | null;
+}
+export interface IOsensePeople {
+  master: { userId: string; email: string; name: string };
+  users: IOsensePerson[];
+  notInAccount: SubUser[];
+  warning?: string;
+}
+
+/** The master account's sub-users from IOsense; reload() asks again. */
+export function useIOsensePeople() {
+  const [people, setPeople] = useState<IOsensePeople | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/iosense-sub-users", { cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) throw new Error(json?.error || "IOsense did not give the sub-users.");
+      setPeople(json.data as IOsensePeople);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read of an outside system
+  useEffect(() => void reload(), [reload]);
+  return { people, error, loading, reload, setPeople };
+}
+
+/** Sets up one of the master account's IOsense sub-users here (no access yet); the server checks the person against IOsense. */
+export async function setUpIOsensePerson(userId: string): Promise<IOsensePeople & { user: SubUser }> {
+  const res = await fetch("/api/admin/iosense-sub-users", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId }) });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) throw new Error(json?.error || "The sub-user could not be set up.");
+  return json.data as IOsensePeople & { user: SubUser };
+}
+
 async function send(url: string, method: string, body?: unknown): Promise<AdminData & { user?: SubUser }> {
   const res = await fetch(url, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
   const json = await res.json().catch(() => null);
@@ -53,10 +101,12 @@ async function send(url: string, method: string, body?: unknown): Promise<AdminD
 }
 
 /** The form that adds a sub-user: an IOsense login (by its e-mail address) or an app account (a login name and a password). */
-function AddSubUser({ seen, onAdded, onClose }: { seen: AdminData["seen"]; onAdded: (data: AdminData, user: SubUser) => void; onClose: () => void }) {
+function AddSubUser({ onAdded, onClose }: { onAdded: (data: AdminData, user: SubUser) => void; onClose: () => void }) {
   const [kind, setKind] = useState<SubUser["kind"]>("iosense");
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [person, setPerson] = useState("");
+  const iosense = useIOsensePeople();
+  const free = (iosense.people?.users ?? []).filter((u) => !u.configured);
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -66,7 +116,13 @@ function AddSubUser({ seen, onAdded, onClose }: { seen: AdminData["seen"]; onAdd
     setBusy(true);
     setError("");
     try {
-      const data = await send("/api/admin/sub-users", "POST", kind === "iosense" ? { kind, name, email } : { kind, name, loginId, password });
+      if (kind === "iosense") {
+        if (!person) throw new Error("Pick a sub-user of your IOsense master account.");
+        const { user } = await setUpIOsensePerson(person);
+        onAdded(await send("/api/admin/sub-users", "GET"), user);
+        return;
+      }
+      const data = await send("/api/admin/sub-users", "POST", { kind, name, loginId, password });
       onAdded(data, data.user as SubUser);
     } catch (e) {
       setError((e as Error).message);
@@ -80,30 +136,30 @@ function AddSubUser({ seen, onAdded, onClose }: { seen: AdminData["seen"]; onAdd
         <legend className={label}>HOW THE PERSON SIGNS IN</legend>
         <label className="mt-1.5 flex cursor-pointer items-start gap-2">
           <input type="radio" name="subuser-kind" checked={kind === "iosense"} data-testid="subuser-kind-iosense" onChange={() => setKind("iosense")} className="mt-[3px] accent-[#2F55D4]" />
-          <span><b>IOsense login.</b> The person opens the application from the IOsense portal. The password stays in IOsense.</span>
+          <span><b>IOsense login.</b> A sub-user of your IOsense master account. The person opens the application from the IOsense portal; the password stays in IOsense.</span>
         </label>
         <label className="flex cursor-pointer items-start gap-2">
           <input type="radio" name="subuser-kind" checked={kind === "app"} data-testid="subuser-kind-app" onChange={() => setKind("app")} className="mt-[3px] accent-[#2F55D4]" />
           <span><b>App account.</b> The person’s e-mail address as the login and a password made here, for a person with no IOsense login.</span>
         </label>
       </fieldset>
-      <label className={label}>
-        NAME
-        <input type="text" value={name} maxLength={60} data-testid="subuser-name" onChange={(e) => setName(e.target.value)} className={field} />
-      </label>
       {kind === "iosense" ? (
         <label className={label}>
-          E-MAIL ADDRESS OF THE IOSENSE LOGIN
-          <input type="email" list="subuser-seen" value={email} maxLength={120} data-testid="subuser-email" onChange={(e) => setEmail(e.target.value)} className={field} />
-          <datalist id="subuser-seen">
-            {seen.filter((s) => s.email).map((s) => (
-              <option key={s.email} value={s.email}>{s.name}</option>
+          SUB-USER OF YOUR IOSENSE MASTER ACCOUNT
+          <select value={person} disabled={iosense.loading || !!iosense.error} data-testid="subuser-iosense-pick" onChange={(e) => setPerson(e.target.value)} className={`${field} cursor-pointer`}>
+            <option value="">{iosense.loading ? "Reading IOsense…" : free.length ? "Choose a person" : "Nobody left to set up"}</option>
+            {free.map((u) => (
+              <option key={u.userId} value={u.userId}>{u.name ? `${u.name} · ${u.email}` : u.email}</option>
             ))}
-          </datalist>
-          <span className="mt-1.5 block text-[12px] font-normal leading-relaxed">IOsense logins that opened this application are offered as you type.</span>
+          </select>
+          <span className="mt-1.5 block text-[12px] font-normal leading-relaxed">{iosense.error || "Read from IOsense sub-user management: only the sub-users of the master account are offered."}</span>
         </label>
       ) : (
         <>
+          <label className={label}>
+            NAME
+            <input type="text" value={name} maxLength={60} data-testid="subuser-name" onChange={(e) => setName(e.target.value)} className={field} />
+          </label>
           <label className={label}>
             EMAIL (USED AS THE LOGIN)
             <input type="email" autoComplete="off" placeholder="name@company.com" value={loginId} maxLength={120} data-testid="subuser-login" onChange={(e) => setLoginId(e.target.value)} className={field} />
@@ -208,7 +264,7 @@ function AccessTable({ locations, draft, onChange }: { locations: LocationOvervi
 }
 
 /** One sub-user: who they are, suspend, a new password (app account), remove, and their grants. */
-function SubUserPanel({ user, locations, onData }: { user: SubUser; locations: LocationOverview[]; onData: (data: AdminData) => void }) {
+export function SubUserPanel({ user, locations, onData }: { user: SubUser; locations: LocationOverview[]; onData: (data: AdminData) => void }) {
   const [draft, setDraft] = useState<Access>(user.access);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -419,7 +475,7 @@ export function AdminPage({ initial, master }: { initial: AdminData; master: str
             </div>
             <div className="min-w-0 flex-[999] basis-[560px]">
               {adding ? (
-                <AddSubUser seen={data.seen} onClose={() => setAdding(false)} onAdded={(next, added) => { setData(next); setPicked(added.id); setAdding(false); }} />
+                <AddSubUser onClose={() => setAdding(false)} onAdded={(next, added) => { setData(next); setPicked(added.id); setAdding(false); }} />
               ) : user ? (
                 <SubUserPanel key={user.id} user={user} locations={data.locations} onData={(next) => { setData(next); if (!next.users.some((u) => u.id === picked)) setPicked(next.users[0]?.id ?? null); }} />
               ) : (

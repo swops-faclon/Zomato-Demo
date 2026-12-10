@@ -67,7 +67,7 @@ export interface ViewerInfo {
   /** master: the Admin who owns the account. sub: a sub-user. blocked: a suspended sub-user. open: nobody is identified. */
   kind: "master" | "sub" | "blocked" | "open";
   name: string;
-  /** How a sub-user signed in. */
+  /** How the master user or a sub-user signed in: the application's own sign-in, or IOsense SSO. */
   signIn?: "app" | "iosense";
   /** A sub-user's grants. */
   access?: Access;
