@@ -10,7 +10,7 @@ const failed = (e: unknown, what: string) => {
   return NextResponse.json({ success: false, error: `The sub-user could not be ${what}d.` }, { status: 500 });
 };
 
-/** PUT /api/admin/sub-users/<id> { name?, access?, suspended?, password? }: changes what is sent, nothing else. */
+/** PUT /api/admin/sub-users/<id> { name?, access? (own ticks: Custom), accessFrom? ("role" | "custom"), suspended? }: changes what is sent, nothing else. */
 export async function PUT(request: Request, { params }: Context) {
   const who = await master();
   if (who instanceof NextResponse) return who;

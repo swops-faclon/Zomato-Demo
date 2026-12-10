@@ -153,6 +153,17 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await page.getByTestId("location-floor-4").click();
   await expect(page).toHaveURL(/\/gurgaon\?floor=4$/);
 
+  // A wide screen: the page takes its whole width, and the three cards share it (no empty column).
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto("/");
+  await expect(page.getByTestId("location-card-gurgaon")).toBeVisible();
+  expect((await page.getByTestId("locations-main").boundingBox())!.width).toBeGreaterThan(1880);
+  const wide = (await page.getByTestId("location-card-gurgaon").boundingBox())!;
+  expect(wide.width).toBeGreaterThan(420);
+  const right = (await page.getByTestId("location-add").boundingBox())!;
+  expect(right.x + right.width).toBeGreaterThan(1880);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/location-cards-1920.png` });
+
   // Phone width: one card for each row, nothing off the side.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

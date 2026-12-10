@@ -3,7 +3,7 @@ import path from "node:path";
 import { HOME_LOCATION, locationOf } from "@/services/dashboard/locations";
 import { ACCESS_COOKIE, readAccessToken, readToken, signToken } from "./access";
 import { grantOf, opensSurface, seesLocation, type Access, type Need, type Surface, type ViewerInfo } from "./grants";
-import { findIosenseSubUser } from "./subUsers";
+import { resolveIosensePerson } from "./subUsers";
 
 /**
  * Who is using the application, as far as access goes. One place, used by the route guard
@@ -12,8 +12,10 @@ import { findIosenseSubUser } from "./subUsers";
  * - master: the Admin, verified with the Admin's password (the access session of security/access.ts), or
  *   the IOsense master account itself, signed in with SSO (IOsense says it has no master above it).
  *   The master user owns the account: every location and floor, and the Administration page.
- * - sub: a sub-user the master account set up, signed in with their own IOsense login (IOUSER_COOKIE,
- *   set at SSO sign-in). Held to their grants on every page and every API, whatever Security Mode is.
+ * - sub: a sub-user of the master account in IOsense, signed in with their own IOsense login (IOUSER_COOKIE,
+ *   set at SSO sign-in): one the master user set up here, or one in the master account's IOsense list with a
+ *   role. Their grants are the access of their IOsense roles, or their own (Custom). Held to them on every
+ *   page and every API, whatever Security Mode is.
  *   Sign-in is by IOsense SSO only (2026-12-10): the app accounts with a password of before sign in no more.
  * - blocked: a sub-user who is suspended. Nothing is shown and no data is given.
  * - null: nobody is identified. The application's other rules decide (Security Mode).
@@ -55,10 +57,18 @@ export function viewerOf(cookie: Jar): Viewer {
   if (io) {
     // The IOsense master account: the owner of the account, so the master user of its organisation.
     if (io.role === "master") return { kind: "master", name: io.name || io.email || "IOsense master account", signIn: "iosense", organisation: io.organisation, ...(io.email ? { email: io.email } : {}) };
-    const user = findIosenseSubUser(io.organisation, io);
-    // Tied to a master account: only while IOsense, at this person's sign-in, named that account as their master.
-    const underMaster = !user?.masterUserId || (Array.isArray(io.masters) && io.masters.includes(user.masterUserId));
-    if (user && underMaster) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access: user.access, ...(io.email ? { email: io.email } : {}) };
+    // Their access: their own ticks (Custom), or what their IOsense roles are given (security/subUsers.ts).
+    const { user, listed, access } = resolveIosensePerson(io.organisation, io);
+    const masters = Array.isArray(io.masters) ? io.masters : [];
+    const email = io.email ? { email: io.email } : {};
+    if (user) {
+      // Tied to a master account: only while IOsense, at this person's sign-in, named that account as their master.
+      const underMaster = !user.masterUserId || masters.includes(user.masterUserId);
+      if (underMaster) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access, ...email };
+    } else if (listed && masters.includes(listed.masterUserId)) {
+      // Never set up here, but in the master account's IOsense list: the access of their IOsense roles.
+      return { kind: "sub", id: `io:${listed.userId || listed.email}`, name: listed.name || io.name || io.email || "IOsense sub-user", organisation: io.organisation, signIn: "iosense", access, ...email };
+    }
   }
   return null;
 }

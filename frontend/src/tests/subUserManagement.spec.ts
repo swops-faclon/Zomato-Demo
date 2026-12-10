@@ -117,7 +117,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     // The master account's own sub-users, and nobody else.
     const listRes = await context.request.get("/api/admin/iosense-sub-users");
     expect(listRes.ok(), await listRes.text()).toBeTruthy();
-    const list = (await listRes.json()).data as { master: { email: string }; users: { userId: string; email: string; configured: unknown }[] };
+    const list = (await listRes.json()).data as { master: { userId: string; email: string }; users: { userId: string; email: string; roleIds: string[]; configured: unknown }[]; roles: { id: string; name: string; people: number }[] };
     expect(list.master.email).toBe(account.email);
     expect(list.users.length).toBe(account.subUsers ?? list.users.length);
     for (const u of list.users) expect(u.userId || u.email).toBeTruthy();
@@ -150,40 +150,90 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("subuser-management")).toBeHidden();
     await page.screenshot({ path: `${SHOTS}/admin-overview-1440.png`, fullPage: true });
 
-    // User management tab: the Administration configuration only (the IOsense sub-user table and the master user card were taken away on 2026-12-10).
+    // User management tab: access by IOsense role. Every sub-user of the master account is listed, with a search,
+    // and every IOsense role of the account (the IOsense sub-user table and the master user card were taken away on 2026-12-10).
     await page.getByTestId("admin-tab-users").click();
     await expect(page).toHaveURL(/\/admin\?tab=users$/);
     await expect(page.getByTestId("account-panel")).toBeHidden();
     await expect(page.getByTestId("admin-config")).toBeVisible();
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
     await expect(page.getByTestId("admin-master")).toHaveCount(0);
-    await expect(page.getByTestId("subuser-add")).toBeVisible();
+    await expect(page.getByTestId("subuser-add")).toHaveCount(0);
+    const rows = page.getByTestId("subuser-list").locator("button[data-name]");
+    await expect.poll(() => rows.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(list.users.length);
+    await expect(page.getByTestId("role-list").locator("button[data-name]")).toHaveCount(list.roles.length);
+    console.log(`[roles] ${list.roles.length} IOsense roles: ${list.roles.map((r) => `${r.name} (${r.people})`).join(", ")}`);
     await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
     // A reload keeps the tab.
     await page.reload();
     await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("admin-config")).toBeVisible();
+    await expect.poll(() => rows.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(list.users.length);
 
-    // One of the master's sub-users: added with + Add sub-user (picked from the IOsense list), given Gurgaon, then taken away again.
-    const person = list.users.find((u) => u.userId && !u.configured);
+    // One of the master's sub-users with an IOsense role, never set up here: found with the search, given access by their role.
+    const person = list.users.find((u) => u.userId && u.email && u.roleIds.length && !u.configured);
     if (person) {
-      await page.getByTestId("subuser-add").click();
-      const pick = page.getByTestId("subuser-iosense-pick");
-      await expect(pick.locator(`option[value="${person.userId}"]`)).toHaveCount(1, { timeout: 60_000 });
-      await pick.selectOption(person.userId);
-      await page.getByTestId("subuser-add-save").click();
-      const panel = page.getByTestId("admin-config").getByTestId("subuser-panel");
-      await expect(panel).toBeVisible();
-      await panel.getByTestId("access-gurgaon-all-view").check();
+      const search = page.getByTestId("subuser-search");
+      await search.fill(person.email.toUpperCase());
+      await expect(page.getByTestId(`subuser-io-${person.userId}`)).toBeVisible();
+      await expect(page.getByTestId("subuser-count")).toContainText(" of ");
+      await search.fill("nobody-matches-this-e2e");
+      await expect(page.getByTestId("subuser-no-match")).toBeVisible();
+      await search.fill("");
+      await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(list.users.length);
+
+      // The role: Gurgaon to view, for everybody in it.
+      const roleId = person.roleIds[0];
+      await page.getByTestId(`role-${roleId}`).click();
+      const rolePanel = page.getByTestId("role-panel");
+      await expect(rolePanel).toHaveAttribute("data-role", roleId);
+      await rolePanel.getByTestId("access-gurgaon-all-view").check();
+      await rolePanel.getByTestId("role-save").click();
+      await expect(rolePanel.getByTestId("role-saved")).toBeVisible();
+      await expect(page.getByTestId(`subuser-io-${person.userId}`)).toContainText("Gurgaon");
+      await page.screenshot({ path: `${SHOTS}/admin-role-access-1440.png`, fullPage: true });
+
+      // The person signs in (the signed cookie SSO sign-in leaves: IOsense named them and their master): Gurgaon, by their role.
+      const organisation = (JSON.parse(sessionCookie!) as { organisation: string }).organisation;
+      const them = await nobody(page.context().browser()!, baseURL!);
+      await them.addCookies([
+        { name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true },
+        { name: "iosense_user", value: signed("iouser", { userId: person.userId, email: person.email, organisation, role: "sub", name: "Role Person", masters: [list.master.userId] }), url: baseURL!, httpOnly: true },
+      ]);
+      const view = await them.newPage();
+      await view.goto("/");
+      await expect(view.getByTestId("locations-page")).toHaveAttribute("data-viewer", "sub");
+      await expect(view.getByTestId("location-card-gurgaon")).toBeVisible();
+      await expect(view.getByTestId("location-card-mumbai")).toHaveCount(0);
+
+      // The person: their role's access, shown only; Custom gives them Mumbai instead; the role is not changed.
+      await page.getByTestId(`subuser-io-${person.userId}`).click();
+      const panel = page.getByTestId("subuser-panel");
+      await expect(panel.getByTestId("access-table")).toHaveAttribute("data-read-only", "true");
+      await expect(panel.getByTestId("access-gurgaon-all-view")).toBeChecked();
+      await panel.getByTestId("access-from-custom").check();
+      await panel.getByTestId("access-gurgaon-all-view").uncheck();
+      await panel.getByTestId("access-mumbai-all-view").check();
       await panel.getByTestId("access-save").click();
       await expect(panel.getByTestId("access-saved")).toBeVisible();
-      const listed = page.locator('button[data-testid^="subuser-"][data-name][aria-current="true"]');
-      await expect(listed).toContainText("Gurgaon");
-      await page.screenshot({ path: `${SHOTS}/admin-subuser-access-1440.png`, fullPage: true });
-      const count = await page.locator('button[data-testid^="subuser-"][data-name]').count();
-      await panel.getByTestId("subuser-remove").click();
-      await panel.getByTestId("subuser-remove-yes").click();
-      await expect(page.locator('button[data-testid^="subuser-"][data-name]')).toHaveCount(count - 1);
+      const picked = page.getByTestId("subuser-list").locator('button[aria-current="true"]');
+      await expect(picked).toHaveAttribute("data-from", "custom");
+      await expect(picked).toContainText("Mumbai");
+      await page.screenshot({ path: `${SHOTS}/admin-subuser-custom-1440.png`, fullPage: true });
+      await view.goto("/");
+      await expect(view.getByTestId("location-card-mumbai")).toBeVisible();
+      await expect(view.getByTestId("location-card-gurgaon")).toHaveCount(0);
+
+      // Back to the role's access, then the role is given nothing again: the person sees no location.
+      await panel.getByTestId("access-from-role").check();
+      await panel.getByTestId("access-save").click();
+      await expect(picked).toHaveAttribute("data-from", "role");
+      await page.getByTestId(`role-${roleId}`).click();
+      await rolePanel.getByTestId("access-gurgaon-all-view").uncheck();
+      await rolePanel.getByTestId("role-save").click();
+      await expect(rolePanel.getByTestId("role-saved")).toBeVisible();
+      await view.goto("/");
+      await expect(view.getByTestId("locations-none")).toBeVisible();
+      await them.close();
     }
 
     // Nobody signed in in this browser, even with an IOsense session cookie: the fresh SSO-token sign-in, never the

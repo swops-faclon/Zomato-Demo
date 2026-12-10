@@ -5,6 +5,7 @@ import { safeNextPath } from "@/auth/safeNext";
 import { encodeSession, sessionCookieOptions } from "@/auth/session";
 import { makeOrgCookie, ORG_COOKIE, ORG_COOKIE_MAX_AGE_SECONDS, readSharedSession, saveSharedSession } from "@/auth/sharedSession";
 import { noteMasterAccount, noteSeenUser } from "@/security/subUsers";
+import { refreshRoster } from "@/security/iosenseSubUsers";
 import { IOUSER_COOKIE, IOUSER_MAX_AGE_SECONDS, makeIoUserToken, viewerOf } from "@/security/viewer";
 import { accountIdentity, type AccountIdentity } from "@/services/iosense/account";
 import { validateSSOToken } from "@/services/iosense/sso";
@@ -52,11 +53,13 @@ async function signIn(token: string, next: string, back: "/login" | "/signin") {
     const name = identity?.name ?? "";
     const userId = identity?.userId || (role === "master" ? (session.userId ?? "") : "");
     const masters = (identity?.masters ?? []).map((m) => m.userId).filter(Boolean);
+    // A sub-user's access follows their IOsense roles: who has which role is read again first (with the master account's kept session).
+    if (role !== "master") await refreshRoster(session.organisation);
     // Who signed in, signed by the server (security/viewer.ts), and what the application makes of it.
     const who = userId || email ? makeIoUserToken({ userId, email, organisation: session.organisation, role, name, masters }) : "";
     const viewer = who ? viewerOf((cookie) => (cookie === IOUSER_COOKIE ? who : undefined)) : null;
     if (viewer === null) {
-      return refuse(`${email || "This IOsense login"} is not the master account and is not set up as a sub-user here. Ask your IOsense master account to set you up.`);
+      return refuse(`${email || "This IOsense login"} is not the master account and not one of its sub-users with access here. Ask your IOsense master account to give your role access.`);
     }
     if (viewer.kind === "blocked") return refuse("Your access is suspended. Ask your IOsense master account.");
 

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LOCATION_ID } from "@/services/dashboard/locations";
-import { cleanGrant, type Access } from "./grants";
+import { cleanGrant, unionAccess, type Access } from "./grants";
 
 /**
  * The sub-users of an organisation: the people the master user (the Admin) gives access to.
@@ -28,10 +28,14 @@ export interface SubUser {
   /** iosense: the IOsense master account the person is a sub-user of (picked from that account's list). They sign in only while IOsense still names it as their master. */
   masterUserId?: string;
   suspended: boolean;
+  /** Where the person's access comes from: their IOsense role (the access set for that role), or their own ticks (`access`). */
+  accessFrom: "role" | "custom";
+  /** The person's own ticks, used when accessFrom is "custom". */
   access: Access;
   createdAt: string;
 }
-interface Stored extends SubUser {
+interface Stored extends Omit<SubUser, "accessFrom"> {
+  accessFrom?: unknown;
   password?: { algorithm: "scrypt"; salt: string; hash: string };
 }
 /** An IOsense login that signed in to this application: the master user can pick it as a sub-user. */
@@ -48,10 +52,33 @@ export interface MasterAccount {
   name: string;
   at: string;
 }
+/** One person of the master account's IOsense sub-user list, with the ids of their IOsense roles. */
+export interface RosterPerson {
+  userId: string;
+  email: string;
+  name: string;
+  /** As IOsense gave it (active, inactive, suspended); missing in a reading saved before 2026-12-10. */
+  status?: string;
+  roleIds: string[];
+}
+/**
+ * Who has which IOsense role, as last read from the master account's sub-user management (when the
+ * Administration page reads it, and at a sub-user's sign-in). Access by role is checked against it.
+ */
+export interface Roster {
+  at: string;
+  masterUserId: string;
+  roles: { id: string; name: string }[];
+  people: RosterPerson[];
+}
+/** The access this application gives the people of one IOsense role, by role id. */
+export type RoleAccess = Record<string, { name: string; access: Access }>;
 interface Org {
   users: Stored[];
   seen: SeenUser[];
   master?: MasterAccount;
+  roster?: Roster;
+  roleAccess?: RoleAccess;
 }
 
 export class SubUserError extends Error {}
@@ -73,6 +100,8 @@ function readAll(): Record<string, Org> {
         users: (Array.isArray(org?.users) ? org.users : []).filter((u) => u && typeof u.id === "string" && ID.test(u.id) && (u.kind === "app" || u.kind === "iosense") && typeof u.name === "string"),
         seen: (Array.isArray(org?.seen) ? org.seen : []).filter((s) => s && typeof s.userId === "string" && typeof s.email === "string"),
         ...(org?.master && typeof org.master.userId === "string" && org.master.userId ? { master: org.master } : {}),
+        ...(org?.roster && Array.isArray(org.roster.people) && Array.isArray(org.roster.roles) && typeof org.roster.masterUserId === "string" ? { roster: org.roster } : {}),
+        ...(org?.roleAccess && typeof org.roleAccess === "object" ? { roleAccess: org.roleAccess } : {}),
       };
     }
     return all;
@@ -91,7 +120,12 @@ function write(organisation: string, change: (org: Org) => Org) {
   renameSync(/* turbopackIgnore: true */ draft, target);
 }
 
-const open = ({ id, kind, name, loginId, email, iosenseUserId, masterUserId, suspended, access, createdAt }: Stored): SubUser => ({ id, kind, name, ...(loginId ? { loginId } : {}), ...(email ? { email } : {}), ...(iosenseUserId ? { iosenseUserId } : {}), ...(masterUserId ? { masterUserId } : {}), suspended: suspended === true, access: cleanAccess(access), createdAt });
+/** A person saved before access by role came has their own ticks, when they were given any; otherwise their role's access. */
+const accessFromOf = (accessFrom: unknown, access: Access): SubUser["accessFrom"] => (accessFrom === "role" || accessFrom === "custom" ? accessFrom : Object.keys(access).length ? "custom" : "role");
+const open = ({ id, kind, name, loginId, email, iosenseUserId, masterUserId, suspended, accessFrom, access, createdAt }: Stored): SubUser => {
+  const own = cleanAccess(access);
+  return { id, kind, name, ...(loginId ? { loginId } : {}), ...(email ? { email } : {}), ...(iosenseUserId ? { iosenseUserId } : {}), ...(masterUserId ? { masterUserId } : {}), suspended: suspended === true, accessFrom: accessFromOf(accessFrom, own), access: own, createdAt };
+};
 
 /** Only well-formed location ids (the locations of an organisation change, so the ids are not checked against a list), and for each floor a clean grant. */
 export function cleanAccess(raw: unknown): Access {
@@ -124,14 +158,6 @@ export function findSubUser(id: unknown): { user: SubUser; organisation: string 
   return null;
 }
 
-/** The sub-user an IOsense login is, in its own organisation: by e-mail address, or by the IOsense user id. */
-export function findIosenseSubUser(organisation: string | undefined, who: { userId?: string; email?: string }): SubUser | null {
-  if (!organisation) return null;
-  const email = who.email?.trim().toLowerCase();
-  const user = (readAll()[organisation]?.users ?? []).find((u) => u.kind === "iosense" && ((!!email && u.email === email) || (!!who.userId && u.iosenseUserId === who.userId)));
-  return user ? open(user) : null;
-}
-
 const line = (raw: unknown, max: number) => (typeof raw === "string" ? raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max + 1) : "");
 const known = (organisation: string | undefined): string => {
   if (!organisation) throw new SubUserError("Your organisation is not known. Sign in to IOsense with a new SSO token, then manage the sub-users.");
@@ -142,7 +168,7 @@ const known = (organisation: string | undefined): string => {
 export const SSO_ONLY = "Sub-users sign in with IOsense SSO only. Set one up from the sub-users of your IOsense master account.";
 
 /** Changes a sub-user: the name, the grants, suspended or not. Nothing else (there is no password here). */
-export function changeSubUser(organisation: string | undefined, id: unknown, sent: { name?: unknown; access?: unknown; suspended?: unknown; password?: unknown }): SubUser {
+export function changeSubUser(organisation: string | undefined, id: unknown, sent: { name?: unknown; access?: unknown; accessFrom?: unknown; suspended?: unknown; password?: unknown }): SubUser {
   const org = known(organisation);
   const user = (readAll()[org]?.users ?? []).find((u) => u.id === id);
   if (!user) throw new SubUserError("This sub-user is not in your list.");
@@ -152,7 +178,15 @@ export function changeSubUser(organisation: string | undefined, id: unknown, sen
     if (!name || name.length > 60) throw new SubUserError("Give the sub-user a name of at most 60 characters.");
     next.name = name;
   }
-  if (sent.access !== undefined) next.access = cleanAccess(sent.access);
+  // Own ticks sent: the person's access is their own from now on. "role": back to the access of their IOsense role (the ticks are kept).
+  if (sent.access !== undefined) {
+    next.access = cleanAccess(sent.access);
+    next.accessFrom = "custom";
+  }
+  if (sent.accessFrom !== undefined) {
+    if (sent.accessFrom !== "role" && sent.accessFrom !== "custom") throw new SubUserError("Access comes from the IOsense role or is set for the person.");
+    next.accessFrom = sent.accessFrom;
+  }
   if (sent.suspended !== undefined) next.suspended = sent.suspended === true;
   if (sent.password !== undefined) throw new SubUserError("Sub-users sign in with IOsense: the password is IOsense’s.");
   write(org, (old) => ({ ...old, users: old.users.map((u) => (u.id === user.id ? next : u)) }));
@@ -212,4 +246,79 @@ export function noteSeenUser(organisation: string | undefined, who: { userId?: s
   } catch (e) {
     console.error("[sub-users] could not note the IOsense login:", (e as Error)?.message);
   }
+}
+
+/* Access by IOsense role. */
+
+const ROLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const lower = (v: string | undefined) => (v ?? "").trim().toLowerCase();
+
+/** Saves who has which IOsense role, as just read from the master account's sub-user management. */
+export function saveRoster(organisation: string | undefined, masterUserId: string, list: { users: { userId: string; email: string; name: string; status?: string; roleIds: string[] }[]; roles: { id: string; name: string }[] }) {
+  if (!organisation || !masterUserId) return;
+  const roster: Roster = {
+    at: new Date().toISOString(),
+    masterUserId,
+    roles: list.roles.filter((r) => ROLE_ID.test(r.id)).map((r) => ({ id: r.id, name: r.name.slice(0, 80) })),
+    people: list.users.filter((p) => p.userId || p.email).map((p) => ({ userId: p.userId, email: lower(p.email), name: p.name.slice(0, 80), status: (p.status ?? "").slice(0, 20), roleIds: p.roleIds.filter((id) => ROLE_ID.test(id)) })),
+  };
+  try {
+    write(organisation, (old) => ({ ...old, roster }));
+  } catch (e) {
+    console.error("[sub-users] could not save the roles read from IOsense:", (e as Error)?.message);
+  }
+}
+
+export const readRoster = (organisation: string | undefined): Roster | null => (organisation ? (readAll()[organisation]?.roster ?? null) : null);
+
+/** The access set for each IOsense role, cleaned. */
+export function readRoleAccess(organisation: string | undefined): RoleAccess {
+  const saved = organisation ? (readAll()[organisation]?.roleAccess ?? {}) : {};
+  const out: RoleAccess = {};
+  for (const [id, role] of Object.entries(saved)) if (ROLE_ID.test(id) && role && typeof role === "object") out[id] = { name: typeof role.name === "string" ? role.name : id, access: cleanAccess(role.access) };
+  return out;
+}
+
+/** Sets the access of the people of one IOsense role. The role must be one IOsense gave for the master account. */
+export function setRoleAccess(organisation: string | undefined, roleId: unknown, access: unknown): { id: string; name: string; access: Access } {
+  const org = known(organisation);
+  const role = readRoster(org)?.roles.find((r) => r.id === roleId);
+  if (!role) throw new SubUserError("This role is not one of your IOsense roles. Refresh the list and try again.");
+  const clean = cleanAccess(access);
+  write(org, (old) => ({ ...old, roleAccess: { ...(old.roleAccess ?? {}), [role.id]: { name: role.name, access: clean } } }));
+  return { id: role.id, name: role.name, access: clean };
+}
+
+const sameLogin = (who: { userId?: string; email?: string }) => (p: { userId?: string; email?: string; iosenseUserId?: string }) => (!!who.userId && (p.userId === who.userId || p.iosenseUserId === who.userId)) || (!!who.email && lower(p.email) === lower(who.email));
+
+/**
+ * An IOsense login as this application sees it, from one reading of the file: the person set up
+ * here (null when never set up), the person in the master account's list of roles (null when not
+ * listed), and the access that follows: their own ticks when they have Custom access, otherwise
+ * everything their IOsense roles are given.
+ */
+export function resolveIosensePerson(organisation: string | undefined, who: { userId?: string; email?: string }): { user: SubUser | null; listed: (RosterPerson & { masterUserId: string }) | null; access: Access; from: SubUser["accessFrom"] } {
+  const org = organisation ? readAll()[organisation] : undefined;
+  if (!org) return { user: null, listed: null, access: {}, from: "role" };
+  const stored = org.users.find((u) => u.kind === "iosense" && sameLogin(who)(u));
+  const user = stored ? open(stored) : null;
+  const person = org.roster?.people.find(sameLogin(who)) ?? (user ? org.roster?.people.find(sameLogin({ userId: user.iosenseUserId, email: user.email })) : undefined);
+  const listed = person && org.roster ? { ...person, masterUserId: org.roster.masterUserId } : null;
+  if (user?.accessFrom === "custom") return { user, listed, access: user.access, from: "custom" };
+  const roles = org.roleAccess ?? {};
+  return { user, listed, access: unionAccess((person?.roleIds ?? []).map((id) => cleanAccess(roles[id]?.access))), from: "role" };
+}
+
+/** Everybody who may be given access: the people of the master account's list and the people set up here, each with the access that follows. */
+export function everyonesAccess(organisation: string | undefined): { suspended: boolean; access: Access }[] {
+  const org = organisation ? readAll()[organisation] : undefined;
+  if (!org) return [];
+  const people = org.roster?.people ?? [];
+  const records = org.users.map(open);
+  const out = people.map((p) => {
+    const found = resolveIosensePerson(organisation, p);
+    return { suspended: found.user?.suspended ?? false, access: found.access };
+  });
+  for (const user of records) if (!people.some(sameLogin({ userId: user.iosenseUserId, email: user.email }))) out.push({ suspended: user.suspended, access: user.accessFrom === "custom" ? user.access : {} });
+  return out;
 }

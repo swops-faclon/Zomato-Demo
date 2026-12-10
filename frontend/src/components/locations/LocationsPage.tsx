@@ -135,7 +135,8 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
         <h1 className="text-[18px] font-bold text-[#192839]">Building Management System</h1>
         <AccessButtons viewer={viewer} />
       </header>
-      <main className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-5 px-1 py-4 sm:px-4">
+      {/* The whole width of the screen: the cards share it. */}
+      <main data-testid="locations-main" className="flex w-full flex-1 flex-col gap-5 px-2 py-4 sm:px-6">
         {viewer.kind === "blocked" ? (
           <p role="status" data-testid="locations-blocked" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Your access is suspended. Ask your IOsense master account.</p>
         ) : null}
@@ -166,7 +167,7 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
               ))}
             </div>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
-              <div data-testid="locations-grid" className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fill,minmax(290px,1fr))] items-stretch gap-4">
+              <div data-testid="locations-grid" className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(290px,1fr))] items-stretch gap-4">
                 {locations.map((location) => (
                   <LocationCard key={location.id} location={location} signedIn={signedIn} edit={edit} />
                 ))}

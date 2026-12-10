@@ -337,7 +337,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
 
   // 8, 9. The master user takes Bangalore's dashboards away and gives Mumbai's 3D view: both hold at the next request.
   await page.getByTestId("admin-tab-users").click();
-  if (!(await page.getByTestId("subuser-suspend").count())) await page.locator('[data-testid^="subuser-su"]').first().click();
+  // The test's own person (the list starts with the master account's IOsense sub-users).
+  await page.getByTestId(`subuser-${SUB_RECORD}`).click();
   await page.getByTestId("access-bangalore-dashboard").uncheck();
   await page.getByTestId("access-mumbai-threeD").check();
   await page.getByTestId("access-save").click();

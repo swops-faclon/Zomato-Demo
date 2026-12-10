@@ -1,7 +1,7 @@
 import "server-only";
 import type { Viewer } from "@/security/viewer";
 import { can, opens, seesAny } from "@/security/viewer";
-import { readSubUsers } from "@/security/subUsers";
+import { everyonesAccess } from "@/security/subUsers";
 import { grantOf } from "@/security/grants";
 import { floor4EquipmentList } from "./floor4";
 import { readFloor4Equipment } from "./floor4EquipmentStore";
@@ -92,7 +92,8 @@ function fifthFloor(organisation: string): FloorOverview {
  */
 export function locationsOverview(organisation: string | undefined, viewer: Viewer, withSubUsers = false): LocationOverview[] {
   const added = readFloors(organisation);
-  const subs = withSubUsers ? readSubUsers(organisation).filter((u) => !u.suspended) : [];
+  // Everybody who may be given access: their IOsense role's access, or their own.
+  const subs = withSubUsers ? everyonesAccess(organisation).filter((u) => !u.suspended) : [];
   return readLocations(organisation).filter((location) => seesAny(viewer, location.id)).map((location) => {
     const floors: FloorOverview[] = [];
     if (location.builtIn) {

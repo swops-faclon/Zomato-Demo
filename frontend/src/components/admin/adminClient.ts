@@ -19,11 +19,24 @@ export interface IOsensePerson {
   name: string;
   status: string;
   roles: string[];
+  roleIds: string[];
   configured: SubUser | null;
+  /** Where the person's access comes from (their IOsense roles, or their own ticks), and that access. */
+  from: SubUser["accessFrom"];
+  access: Access;
+}
+/** One IOsense role of the master account, with the access this application gives its people. */
+export interface IOsenseRole {
+  id: string;
+  name: string;
+  people: number;
+  access: Access;
 }
 export interface IOsensePeople {
   master: { userId: string; email: string; name: string };
   users: IOsensePerson[];
+  roles: IOsenseRole[];
+  rolesReadAt: string | null;
   notInAccount: SubUser[];
   warning?: string;
 }
@@ -40,19 +53,19 @@ export function summary(access: Access, locations: LocationOverview[]): string {
   return parts.length ? parts.join(", ") : "No access yet";
 }
 
-/** The master account's sub-users from IOsense; reload() asks again. */
+/** The master account's sub-users from IOsense; reload() asks IOsense again, reload(true) only rebuilds the list (with the access as it is now) from the last reading. */
 export function useIOsensePeople() {
   const [people, setPeople] = useState<IOsensePeople | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   // Several reads can be in flight (one after each change): only the latest one asked is shown.
   const latest = useRef(0);
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (saved = false) => {
     const ask = ++latest.current;
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/iosense-sub-users", { cache: "no-store" });
+      const res = await fetch(`/api/admin/iosense-sub-users${saved ? "?saved=1" : ""}`, { cache: "no-store" });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || "IOsense did not give the sub-users.");
       if (ask === latest.current) setPeople(json.data as IOsensePeople);

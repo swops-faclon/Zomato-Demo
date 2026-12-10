@@ -62,6 +62,33 @@ export function opensSurface(access: Access | undefined, location: string, surfa
   return seesLocation(access, location) && access?.[location]?.[surface] !== false;
 }
 
+const either = (a: Grant, b: Grant): Grant => ({ view: a.view || b.view, edit: a.edit || b.edit, delete: a.delete || b.delete });
+
+/**
+ * The access of a person in several IOsense roles: everything any of the roles gives. A floor gets
+ * the most any role gives it (its own setting, or its location's); a way into a location (Dashboard,
+ * 3D View) is open when a role that shows something of the location opens it.
+ */
+export function unionAccess(list: Access[]): Access {
+  const out: Access = {};
+  for (const access of list) {
+    for (const [id, place] of Object.entries(access)) {
+      const shows = seesLocation(access, id);
+      const had = out[id];
+      if (!had) {
+        out[id] = { all: { ...place.all }, floors: { ...place.floors }, dashboard: shows && place.dashboard !== false, threeD: shows && place.threeD !== false };
+        continue;
+      }
+      const floors: LocationAccess["floors"] = {};
+      for (const key of new Set([...Object.keys(had.floors), ...Object.keys(place.floors)])) floors[key] = either(had.floors[key] ?? had.all, place.floors[key] ?? place.all);
+      out[id] = { all: either(had.all, place.all), floors, dashboard: had.dashboard || (shows && place.dashboard !== false), threeD: had.threeD || (shows && place.threeD !== false) };
+    }
+  }
+  // A location no role shows keeps both ways open (as a setting without them), so it reads the same as before it was joined.
+  for (const [id, place] of Object.entries(out)) if (!seesLocation({ [id]: { ...place, dashboard: true, threeD: true } }, id)) out[id] = { ...place, dashboard: true, threeD: true };
+  return out;
+}
+
 /** What a page shows of the person using it (never a password, never another user's data). */
 export interface ViewerInfo {
   /** master: the Admin who owns the account. sub: a sub-user. blocked: a suspended sub-user. open: nobody is identified. */

@@ -26,12 +26,17 @@ export interface IOsenseSubUser {
   name: string;
   /** As IOsense gives it (active, inactive, suspended); empty when no role names it. */
   status: string;
-  /** The IOsense roles the person is in. */
+  /** The IOsense roles the person is in, by name and (in the same order of reading) by id. */
   roles: string[];
+  roleIds: string[];
 }
 
 export interface IOsenseSubUserList {
   users: IOsenseSubUser[];
+  /** Every role of the account (also one nobody is in), by id and name. */
+  roles: { id: string; name: string }[];
+  /** False when IOsense did not give the roles: the people are listed without them. */
+  rolesRead: boolean;
   /** Set when a part of the list could not be read: the list is shown, but may lack names or roles. */
   warning?: string;
 }
@@ -109,7 +114,7 @@ export async function listAccountSubUsers(token: string): Promise<IOsenseSubUser
   const byId = new Map<string, IOsenseSubUser>();
   const byEmail = new Map<string, IOsenseSubUser>();
   for (const ref of own.value) {
-    const user: IOsenseSubUser = { userId: ref.userId, email: ref.email, name: "", status: "", roles: [] };
+    const user: IOsenseSubUser = { userId: ref.userId, email: ref.email, name: "", status: "", roles: [], roleIds: [] };
     if (ref.userId) byId.set(ref.userId, user);
     if (ref.email) byEmail.set(ref.email, user);
   }
@@ -118,9 +123,13 @@ export async function listAccountSubUsers(token: string): Promise<IOsenseSubUser
     const members = await Promise.allSettled(roleList.value.roles.map((role) => fetchMembers(token, role.id)));
     roleList.value.roles.forEach((role, i) => {
       // Who is in the role, by id (from the role) and with name and status (from its members).
+      const join = (user: IOsenseSubUser) => {
+        if (role.name && !user.roles.includes(role.name)) user.roles.push(role.name);
+        if (!user.roleIds.includes(role.id)) user.roleIds.push(role.id);
+      };
       for (const id of role.members) {
         const user = byId.get(id);
-        if (user && role.name && !user.roles.includes(role.name)) user.roles.push(role.name);
+        if (user) join(user);
       }
       const answer = members[i];
       if (answer.status === "rejected") {
@@ -132,12 +141,13 @@ export async function listAccountSubUsers(token: string): Promise<IOsenseSubUser
         if (!user) continue;
         user.name ||= nameOf(row);
         user.status ||= str(row.status).toLowerCase();
-        if (role.name && !user.roles.includes(role.name)) user.roles.push(role.name);
+        join(user);
       }
     });
   } else {
     problems.push("the roles");
   }
   const users = [...new Set([...byId.values(), ...byEmail.values()])].sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email));
-  return { users, ...(problems.length ? { warning: `IOsense did not give ${problems.join(", ")}.` } : {}) };
+  const roles = roleList.status === "fulfilled" ? roleList.value.roles.map(({ id, name }) => ({ id, name: name || id })) : [];
+  return { users, roles, rolesRead: roleList.status === "fulfilled", ...(problems.length ? { warning: `IOsense did not give ${problems.join(", ")}.` } : {}) };
 }
