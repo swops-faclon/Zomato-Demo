@@ -1220,3 +1220,9 @@ The user's rule: when the picture of a dashboard design is uploaded, its element
 - Code: `frontend/src/services/dashboard/design.ts` (model, `designWidgets`), `designReader.ts`, `floor4Layout.ts` (`saveFloorDesign`, `editFloorDesign`, `dropFloorDesign`), `floorStore.ts` (`createFloor` reads the picture), `frontend/src/app/api/floor4/design/route.ts`, `Floor4Dashboard.tsx`, `AddFloorDialog.tsx`.
 - Tests: `frontend/src/tests/floorDesign.spec.ts` (signed out: 401 on every call; with `E2E_SESSION_COOKIE`: a designed picture added with Add New Floor gives its 4 cards, 9 tiles, legend and 4 names in their places, no standard card; three elements mapped to a real device sensor show live values; a trend opens; EDIT DESIGN renames and removes, the mapping stays; a new reading keeps the ids; a plain plan is the plan alone and Build it by hand opens the old editors), `floors.spec.ts` and `floorTools.spec.ts` (a floor added with a plain plan).
 
+## Administration drop-down in the header (2026-12-10)
+
+No new IOsense call. The user's rule: the header's Administration button is a drop-down with Overview and User management, with an icon that shows it is a drop-down. The button carries a shield icon and a chevron that turns when the menu is open; the menu's two items (each with its icon and a line on what it holds) open that tab of the Administration page (`/admin`, `/admin?tab=users`). Keyboard: Enter, Space or ↓ open it, ↑ ↓ Home End move, Escape closes it. The Administration page now takes its tab from the address each time it is opened, so the menu always opens the tab chosen.
+
+- Code: `frontend/src/components/locations/AdminMenu.tsx`, `AccessButtons.tsx`, `frontend/src/components/admin/AdminPage.tsx`.
+- Tests: `frontend/src/tests/locations.spec.ts` (the menu by press and keyboard, Escape, a press outside, both items open their tab), `subUserManagement.spec.ts`.

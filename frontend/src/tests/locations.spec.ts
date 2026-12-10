@@ -233,6 +233,37 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await expect(page.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("button", { name: "EDIT FLOOR LAYOUT" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete Dashboard" }).first()).toBeVisible();
+  // The header's Administration button is a drop-down (its chevron turns when open) with Overview and User management.
+  await page.goto("/");
+  const adminButton = page.getByTestId("admin-link");
+  await expect(adminButton).toHaveAttribute("aria-haspopup", "menu");
+  await expect(adminButton).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("admin-chevron")).toBeVisible();
+  await expect(page.getByTestId("admin-menu")).toHaveCount(0);
+  await adminButton.click();
+  await expect(adminButton).toHaveAttribute("aria-expanded", "true");
+  const adminMenu = page.getByTestId("admin-menu");
+  await expect(adminMenu.getByRole("menuitem")).toHaveText([/Overview/, /User management/]);
+  await page.keyboard.press("Escape");
+  await expect(adminMenu).toHaveCount(0);
+  await expect(adminButton).toBeFocused();
+  // The keyboard: ↓ opens it on Overview, ↓ moves to User management; a press outside closes it.
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("admin-menu-overview")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("admin-menu-users")).toBeFocused();
+  await page.getByTestId("locations-main").click({ position: { x: 5, y: 5 } });
+  await expect(adminMenu).toHaveCount(0);
+  // User management opens that tab of the Administration page; Overview the first tab.
+  await adminButton.click();
+  await page.getByTestId("admin-menu-users").click();
+  await expect(page).toHaveURL(/\/admin\?tab=users$/);
+  await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("admin-back").click();
+  await page.getByTestId("admin-link").click();
+  await page.getByTestId("admin-menu-overview").click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByTestId("admin-tab-overview")).toHaveAttribute("aria-selected", "true");
   // Signed in already: the sign-in page is not shown again.
   await page.goto("/signin?next=%2Fadmin");
   await expect(page.getByTestId("admin-page")).toBeVisible({ timeout: 30_000 });

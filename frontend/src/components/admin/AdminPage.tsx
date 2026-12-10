@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import type { ViewerInfo } from "@/security/grants";
 import { AccessButtons } from "@/components/locations/AccessButtons";
@@ -19,13 +20,15 @@ const TABS: { value: AdminTab; text: string }[] = [
  *   as `overview`), and the locations with their floors, as information.
  * - User management: the Administration configuration: the sub-users set up here (added from
  *   the master account's IOsense sub-users) and what each may view, edit and delete on every location and floor.
- * The tab is kept in the address (?tab=users), so a reload opens the same one.
+ * The tab is kept in the address (?tab=users), so a reload or the header's Administration menu opens that one.
  */
-export function AdminPage({ initial, viewer, tab: firstTab, overview }: { initial: AdminData; viewer: ViewerInfo; tab: AdminTab; overview: ReactNode }) {
+export function AdminPage({ initial, viewer, overview }: { initial: AdminData; viewer: ViewerInfo; overview: ReactNode }) {
   const [data, setData] = useState(initial);
-  const [tab, setTab] = useState<AdminTab>(firstTab);
+  // The tab is the address's: Next.js keeps this page's state when it is opened again (from the header's
+  // Administration menu, or Back), so the tab is read from the address each time, never kept on its own.
+  const tab: AdminTab = useSearchParams().get("tab") === "users" ? "users" : "overview";
   const choose = (value: AdminTab) => {
-    setTab(value);
+    // Next.js follows replaceState: useSearchParams gives the new tab, with no new request to the server.
     window.history.replaceState(null, "", value === "overview" ? "/admin" : `/admin?tab=${value}`);
   };
   return (

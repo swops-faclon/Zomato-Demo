@@ -140,6 +140,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
 
     // Administration, Overview tab (the first): the account panel, with the numbers IOsense gave, and the locations.
     await page.getByTestId("admin-link").click();
+    await page.getByTestId("admin-menu-overview").click();
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByTestId("admin-tab-overview")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
@@ -320,6 +321,7 @@ test.describe("sign-in with a fresh SSO token", () => {
     // The token was in no address. Administration: the account (Overview) and the sub-users (User management).
     expect(page.url()).not.toContain(ssoToken!);
     await page.getByTestId("admin-link").click();
+    await page.getByTestId("admin-menu-overview").click();
     await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("account-panel")).toHaveAttribute("data-sign-in", "iosense");
     await page.getByTestId("admin-tab-users").click();

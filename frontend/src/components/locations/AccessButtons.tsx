@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { ViewerInfo } from "@/security/grants";
+import { AdminMenu } from "./AdminMenu";
 
 const plain = "inline-flex min-h-[40px] shrink-0 cursor-pointer items-center rounded border border-[#CBD5E2] bg-white px-3.5 text-[14px] font-semibold text-[#2F55D4] hover:bg-[#F1F5FA] disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
- * Who is signed in to the application, with the way in and out: the master user gets the link to
- * the Administration page (on that page, the way back to the locations), an identified person can
+ * Who is signed in to the application, with the way in and out: the master user gets the Administration
+ * drop-down, with Overview and User management (on that page, the way back to the locations), an identified person can
  * sign out, and nobody identified gets Sign in.
  * Signing out ends who the browser is signed in as and its own IOsense session, and opens the fresh SSO token sign-in.
  */
@@ -42,9 +43,7 @@ export function AccessButtons({ viewer, admin = false }: { viewer: ViewerInfo; /
           ← All locations
         </Link>
       ) : viewer.kind === "master" ? (
-        <Link href="/admin" prefetch={false} data-testid="admin-link" className={plain}>
-          Administration
-        </Link>
+        <AdminMenu className={plain} />
       ) : null}
       {viewer.kind === "open" ? (
         <Link href="/signin" prefetch={false} data-testid="access-signin" className={plain}>
