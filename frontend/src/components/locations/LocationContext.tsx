@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import { mayManage, mayOn, type ViewerInfo } from "@/security/grants";
-import { findLocation, homeLocation, type LocationInfo } from "@/services/dashboard/locations";
+import { DEFAULT_LOCATIONS, homeLocation, type LocationInfo } from "@/services/dashboard/locations";
 
 /**
  * The location a page of the main dashboard is drawn for, and who is looking at it. Set by the
@@ -11,15 +11,18 @@ import { findLocation, homeLocation, type LocationInfo } from "@/services/dashbo
  */
 interface Place {
   location: LocationInfo;
+  /** The organisation's locations, for the way to another one. */
+  locations: LocationInfo[];
   viewer: ViewerInfo | null;
 }
-const PlaceContext = createContext<Place>({ location: homeLocation(), viewer: null });
+const PlaceContext = createContext<Place>({ location: homeLocation(), locations: DEFAULT_LOCATIONS, viewer: null });
 
-export function LocationProvider({ location, viewer, children }: { location: string; viewer: ViewerInfo | null; children: ReactNode }) {
-  return <PlaceContext.Provider value={{ location: findLocation(location) ?? homeLocation(), viewer }}>{children}</PlaceContext.Provider>;
+export function LocationProvider({ location, locations, viewer, children }: { location: LocationInfo; locations: LocationInfo[]; viewer: ViewerInfo | null; children: ReactNode }) {
+  return <PlaceContext.Provider value={{ location, locations, viewer }}>{children}</PlaceContext.Provider>;
 }
 
 export const useLocation = (): LocationInfo => useContext(PlaceContext).location;
+export const useLocations = (): LocationInfo[] => useContext(PlaceContext).locations;
 export const useViewer = (): ViewerInfo | null => useContext(PlaceContext).viewer;
 
 /**

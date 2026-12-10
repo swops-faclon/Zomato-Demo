@@ -7,7 +7,8 @@ import { forgetFloor4Layout, LayoutError, saveFloor4Image, startFloorFromStandar
 import { forgetFloor4Mapping } from "./floor4Mapping";
 import { forgetFloorSettings } from "./floorSettingsStore";
 import { FLOOR_ID, FLOOR_NAME_MAX, floorKey, type FloorRecord } from "./floors";
-import { findLocation, floorsOf, HOME_LOCATION, locationOf, type LocationInfo } from "./locations";
+import { findLocationFor, readLocations } from "./locationStore";
+import { floorsOf, HOME_LOCATION, locationIn, locationOf } from "./locations";
 
 /**
  * The list of the floors an organisation added. Kept on the server (data/, out of git), apart for
@@ -30,12 +31,14 @@ function readAll(): Record<string, FloorRecord[]> {
     const all: Record<string, FloorRecord[]> = {};
     for (const [organisation, list] of Object.entries(parsed?.organisations ?? {})) {
       if (!Array.isArray(list)) continue;
+      // The organisation's own locations: a floor of a location it does not have is not read.
+      const places = readLocations(organisation);
       // A level holds one floor in its own location; the same level of another location is another floor.
       const levels = new Set<string>();
       all[organisation] = list.filter((f): f is FloorRecord => {
         if (typeof f !== "object" || f === null || typeof f.id !== "string" || !FLOOR_ID.test(f.id) || typeof f.name !== "string" || !f.name) return false;
-        if (f.location !== undefined && !findLocation(f.location)) return false;
-        const location = findLocation(locationOf(f)) as LocationInfo;
+        const location = locationIn(places, locationOf(f));
+        if (!location || (f.location !== undefined && f.location !== location.id)) return false;
         const place = `${location.id}:${f.number}`;
         const ok = location.levels.includes(f.number) && !levels.has(place);
         if (ok) levels.add(place);
@@ -88,7 +91,7 @@ const known = (session: { organisation?: string }, what: string): string => {
  */
 export function createFloor(session: { organisation?: string }, sent: { name?: unknown; number?: unknown; location?: unknown }, image: Buffer | "standard" | null): FloorRecord {
   const organisation = known(session, "a floor cannot be added");
-  const location = sent.location === undefined || sent.location === null || sent.location === "" ? findLocation(HOME_LOCATION) : findLocation(sent.location);
+  const location = findLocationFor(organisation, sent.location === undefined || sent.location === null || sent.location === "" ? HOME_LOCATION : sent.location);
   if (!location) throw new FloorError("This location is not known.");
   const every = readFloors(organisation);
   // A floor's name and level are its own within its location; another location has its own.
@@ -125,7 +128,7 @@ export function createFloor(session: { organisation?: string }, sent: { name?: u
  */
 export function setUpLocation(session: { organisation?: string }, locationId: unknown): FloorRecord[] {
   const organisation = known(session, "the location cannot be set up");
-  const location = findLocation(locationId);
+  const location = findLocationFor(organisation, locationId);
   if (!location || location.builtIn) throw new FloorError("This location cannot be set up in one step.");
   if (floorsOf(readFloors(organisation), location.id).length) throw new FloorError(`${location.name} has a floor already. Add another floor with the + button.`);
   return location.levels.map((number) => createFloor(session, { name: `Floor ${number}`, number, location: location.id }, "standard"));

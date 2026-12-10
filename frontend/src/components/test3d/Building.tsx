@@ -23,9 +23,9 @@ export let FLOORS = HOME_FLOORS;
 export let LIVE_FLOOR = 5;
 /** The 4th floor: its BMS layout is drawn, with no values until its devices are mapped. */
 export let LAYOUT_FLOOR = 4;
-/** `levels` null: Gurgaon's building. Otherwise the levels of another location's building. */
-export const setBuilding = (levels: number[] | null) => {
-  FLOORS = levels ?? HOME_FLOORS;
+/** `levels` null: Gurgaon's building, with `homeStoreys` levels (nine unless the master user changed it). Otherwise the levels of another location's building. */
+export const setBuilding = (levels: number[] | null, homeStoreys = HOME_FLOORS.length) => {
+  FLOORS = levels ?? (homeStoreys === HOME_FLOORS.length ? HOME_FLOORS : Array.from({ length: homeStoreys }, (_, i) => i + 1));
   LIVE_FLOOR = levels ? NO_FLOOR : 5;
   LAYOUT_FLOOR = levels ? NO_FLOOR : 4;
   RECEPTION_FLOOR = levels ? NO_FLOOR : 1;

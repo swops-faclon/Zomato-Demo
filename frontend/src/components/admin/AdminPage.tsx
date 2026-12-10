@@ -17,8 +17,8 @@ const TABS: { value: AdminTab; text: string }[] = [
  * The Administration page, for the master user only, in two tabs:
  * - Overview: the IOsense account the application is locked to (read on the server and given here
  *   as `overview`), and the locations with their floors, as information.
- * - User management: the master account's sub-users from IOsense, and the Administration
- *   configuration with what each may view, edit and delete on every location and floor.
+ * - User management: the Administration configuration: the sub-users set up here (added from
+ *   the master account's IOsense sub-users) and what each may view, edit and delete on every location and floor.
  * The tab is kept in the address (?tab=users), so a reload opens the same one.
  */
 export function AdminPage({ initial, viewer, tab: firstTab, overview }: { initial: AdminData; viewer: ViewerInfo; tab: AdminTab; overview: ReactNode }) {
@@ -52,7 +52,7 @@ export function AdminPage({ initial, viewer, tab: firstTab, overview }: { initia
           <LocationsInfo locations={data.locations} />
         </div>
         <div role="tabpanel" id="admin-panel-users" aria-labelledby="admin-tab-users" hidden={tab !== "users"}>
-          <UserManagement data={data} onData={setData} master={viewer.name} email={viewer.email} />
+          <UserManagement data={data} onData={setData} />
         </div>
       </main>
     </div>

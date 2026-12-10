@@ -32,7 +32,7 @@ import { fetchEnergyMeters } from "./energyMeters";
 import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
 import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels, setBuilding, setNoDashboardLevels } from "./Building";
 import { mayOn, mayOpen as mayOpenView, type ViewerInfo } from "@/security/grants";
-import { findLocation, floorsOf, homeLocation, locationHref } from "@/services/dashboard/locations";
+import { floorsOf, homeLocation, locationHref, type LocationInfo } from "@/services/dashboard/locations";
 import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
 import { useFloors } from "@/components/floors/useFloors";
 import { useFloorSettings } from "@/components/floors/useFloorSettings";
@@ -171,7 +171,7 @@ export function TestDashboard({
   security = false,
   access = null,
   accounts = null,
-  location = "gurgaon",
+  location,
   viewer = null,
   modeOn,
 }: {
@@ -180,7 +180,7 @@ export function TestDashboard({
   initialData: DashboardData;
   live: boolean;
   /** The location whose building is shown: Gurgaon's nine levels, or another location's own levels with its added floors. */
-  location?: string;
+  location?: LocationInfo;
   /** Who is looking: a sub-user is shown the floors they were given, the others are shut. */
   viewer?: ViewerInfo | null;
   security?: boolean;
@@ -188,9 +188,9 @@ export function TestDashboard({
   accounts?: Record<Role, PublicUser | null> | null;
 }) {
   const router = useRouter();
-  const place = findLocation(location) ?? homeLocation();
+  const place = location ?? homeLocation();
   // The building of this location, set before anything of it is drawn or listed.
-  setBuilding(place.builtIn ? null : place.levels);
+  setBuilding(place.builtIn ? null : place.levels, place.storeys);
   // The user verified in this visit, until the server's page says the same.
   const [granted, setGranted] = useState<PublicUser | null>(null);
   const user = access ?? granted;

@@ -11,7 +11,8 @@ import { floor5ConfigFor } from "./floor5Store";
 import { readFloorSettings } from "./floorSettingsStore";
 import { readFloors } from "./floorStore";
 import { floorHref, floorKey } from "./floors";
-import { BUILT_IN_FLOORS, floorsOf, LOCATIONS, location3dHref, locationHref } from "./locations";
+import { readLocations } from "./locationStore";
+import { BUILT_IN_FLOORS, floorsOf, HOME_STOREYS_MIN, location3dHref, locationHref } from "./locations";
 
 /**
  * What the locations page and the Administration page show of each location and floor: names,
@@ -39,6 +40,11 @@ export interface LocationOverview {
   href3d: string;
   /** The levels of the building, for its drawing. */
   storeys: number;
+  /** The fewest floors the building may be changed to: the highest level that has a floor (Gurgaon: 5 at least). */
+  minStoreys: number;
+  /** The address of the location's picture, or null for none. */
+  image: string | null;
+  builtIn: boolean;
   floors: FloorOverview[];
   devices: number;
   equipment: number;
@@ -87,7 +93,7 @@ function fifthFloor(organisation: string): FloorOverview {
 export function locationsOverview(organisation: string | undefined, viewer: Viewer, withSubUsers = false): LocationOverview[] {
   const added = readFloors(organisation);
   const subs = withSubUsers ? readSubUsers(organisation).filter((u) => !u.suspended) : [];
-  return LOCATIONS.filter((location) => seesAny(viewer, location.id)).map((location) => {
+  return readLocations(organisation).filter((location) => seesAny(viewer, location.id)).map((location) => {
     const floors: FloorOverview[] = [];
     if (location.builtIn) {
       for (const built of BUILT_IN_FLOORS) {
@@ -104,7 +110,10 @@ export function locationsOverview(organisation: string | undefined, viewer: View
       name: location.name,
       href: locationHref(location.id),
       href3d: location3dHref(location.id),
-      storeys: location.builtIn ? 9 : location.levels.length,
+      storeys: location.storeys,
+      minStoreys: Math.max(location.builtIn ? HOME_STOREYS_MIN : 1, ...floorsOf(added, location.id).map((f) => f.number)),
+      image: location.image,
+      builtIn: location.builtIn,
       dashboard: opens(viewer, location.id, "dashboard"),
       threeD: opens(viewer, location.id, "threeD"),
       floors: seen,
@@ -123,7 +132,7 @@ export function locationsOverview(organisation: string | undefined, viewer: View
 export function mappedDevicesByLocation(organisation: string): Record<string, string[]> {
   const added = readFloors(organisation);
   const result: Record<string, string[]> = {};
-  for (const location of LOCATIONS) {
+  for (const location of readLocations(organisation)) {
     const ids = new Set<string>();
     if (location.builtIn) {
       for (const built of BUILT_IN_FLOORS) {

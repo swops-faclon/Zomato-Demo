@@ -150,39 +150,40 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("subuser-management")).toBeHidden();
     await page.screenshot({ path: `${SHOTS}/admin-overview-1440.png`, fullPage: true });
 
-    // User management tab: the master account's sub-users from IOsense, and the Administration configuration under them.
+    // User management tab: the Administration configuration only (the IOsense sub-user table and the master user card were taken away on 2026-12-10).
     await page.getByTestId("admin-tab-users").click();
     await expect(page).toHaveURL(/\/admin\?tab=users$/);
     await expect(page.getByTestId("account-panel")).toBeHidden();
-    await expect(page.getByTestId("subuser-management")).toHaveAttribute("data-count", String(list.users.length), { timeout: 60_000 });
-    if (list.users.length === 0) await expect(page.getByTestId("subuser-management-empty")).toBeVisible();
-    else await expect(page.getByTestId("subuser-management-table").locator("tbody tr")).toHaveCount(list.users.length);
     await expect(page.getByTestId("admin-config")).toBeVisible();
-    await expect(page.getByTestId("admin-master")).toBeVisible();
+    await expect(page.getByTestId("subuser-management")).toHaveCount(0);
+    await expect(page.getByTestId("admin-master")).toHaveCount(0);
     await expect(page.getByTestId("subuser-add")).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
     // A reload keeps the tab.
     await page.reload();
     await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("subuser-management")).toBeVisible();
+    await expect(page.getByTestId("admin-config")).toBeVisible();
 
-    // One of the master's sub-users: set up from the IOsense list, opened in the configuration, given Gurgaon, then taken away again.
+    // One of the master's sub-users: added with + Add sub-user (picked from the IOsense list), given Gurgaon, then taken away again.
     const person = list.users.find((u) => u.userId && !u.configured);
     if (person) {
-      await page.getByTestId(`iosense-subuser-setup-${person.userId}`).click();
+      await page.getByTestId("subuser-add").click();
+      const pick = page.getByTestId("subuser-iosense-pick");
+      await expect(pick.locator(`option[value="${person.userId}"]`)).toHaveCount(1, { timeout: 60_000 });
+      await pick.selectOption(person.userId);
+      await page.getByTestId("subuser-add-save").click();
       const panel = page.getByTestId("admin-config").getByTestId("subuser-panel");
       await expect(panel).toBeVisible();
-      await expect(panel).toBeInViewport();
       await panel.getByTestId("access-gurgaon-all-view").check();
       await panel.getByTestId("access-save").click();
       await expect(panel.getByTestId("access-saved")).toBeVisible();
-      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toHaveAttribute("data-configured", "true");
-      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toContainText("Gurgaon");
-      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toHaveAttribute("aria-current", "true");
+      const listed = page.locator('button[data-testid^="subuser-"][data-name][aria-current="true"]');
+      await expect(listed).toContainText("Gurgaon");
       await page.screenshot({ path: `${SHOTS}/admin-subuser-access-1440.png`, fullPage: true });
+      const count = await page.locator('button[data-testid^="subuser-"][data-name]').count();
       await panel.getByTestId("subuser-remove").click();
       await panel.getByTestId("subuser-remove-yes").click();
-      await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toHaveAttribute("data-configured", "false");
+      await expect(page.locator('button[data-testid^="subuser-"][data-name]')).toHaveCount(count - 1);
     }
 
     // Nobody signed in in this browser, even with an IOsense session cookie: the fresh SSO-token sign-in, never the
@@ -227,7 +228,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await page.screenshot({ path: `${SHOTS}/admin-overview-390.png`, fullPage: true });
     await page.getByTestId("admin-tab-users").click();
-    await expect(page.getByTestId("subuser-management")).not.toHaveAttribute("data-count", "-1", { timeout: 60_000 });
+    await expect(page.getByTestId("admin-config")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await page.screenshot({ path: `${SHOTS}/admin-user-management-390.png`, fullPage: true });
     expect(errors).toEqual([]);
@@ -256,7 +257,7 @@ test.describe("sign-in with a fresh SSO token", () => {
     await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("account-panel")).toHaveAttribute("data-sign-in", "iosense");
     await page.getByTestId("admin-tab-users").click();
-    await expect(page.getByTestId("subuser-management")).not.toHaveAttribute("data-count", "-1", { timeout: 60_000 });
+    await expect(page.getByTestId("admin-config")).toBeVisible();
     expect(errors).toEqual([]);
     await context.close();
   });

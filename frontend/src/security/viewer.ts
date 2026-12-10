@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { HOME_LOCATION, findLocation } from "@/services/dashboard/locations";
+import { HOME_LOCATION, locationOf } from "@/services/dashboard/locations";
 import { ACCESS_COOKIE, readAccessToken, readToken, signToken } from "./access";
 import { grantOf, opensSurface, seesLocation, type Access, type Need, type Surface, type ViewerInfo } from "./grants";
 import { findIosenseSubUser } from "./subUsers";
@@ -88,7 +88,7 @@ export function locationOfAddedFloor(organisation: string, floorId: string): str
     const parsed = JSON.parse(readFileSync(/* turbopackIgnore: true */ target, "utf8")) as { organisations?: Record<string, { id?: string; location?: string }[]> } | null;
     const floor = (parsed?.organisations?.[organisation] ?? []).find((f) => f?.id === floorId);
     if (!floor) return null;
-    return findLocation(floor.location)?.id ?? HOME_LOCATION;
+    return locationOf(floor);
   } catch {
     return null;
   }
@@ -111,7 +111,8 @@ export function apiRule(pathname: string, method: string): ApiRule {
   const [first, second, third] = parts;
   if (first === "auth" || first === "access" || first === "security-mode") return { rule: "open" };
   if (first === "admin") return { rule: "master" };
-  if (first === "locations") return parts.length === 1 && read ? { rule: "any" } : { rule: "master" };
+  // The list and a location's picture are read by anyone signed in (the handler gives a sub-user only their own locations); adding and changing a location is the master user's.
+  if (first === "locations") return read && (parts.length === 1 || third === "image") ? { rule: "any" } : { rule: "master" };
   if (first === "floors") {
     if (!second) return read ? { rule: "any" } : { rule: "master" };
     if (!third) return { rule: "floor", floor: second, added: true, need: read ? "view" : method === "DELETE" ? "delete" : "edit" };

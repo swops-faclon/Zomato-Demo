@@ -1,7 +1,7 @@
 import "server-only";
 import { accountDetails, type AccountRole } from "@/services/iosense/account";
 import { mappedDevicesByLocation } from "./locationOverview";
-import { LOCATIONS } from "./locations";
+import { readLocations } from "./locationStore";
 
 /**
  * The account panel of the navigation page (master user only): the IOsense account this
@@ -56,7 +56,7 @@ export async function accountOverview(token: string, organisation: string, signI
     clusters: details.clusters,
     subUsers: details.subUsers,
     devicesChecked,
-    locations: LOCATIONS.map((location) => {
+    locations: readLocations(organisation).map((location) => {
       const ids = mapped[location.id] ?? [];
       const missing = devicesChecked ? ids.filter((id) => !inAccount.has(id)) : [];
       return { id: location.id, name: location.name, mapped: ids.length, found: devicesChecked ? ids.length - missing.length : 0, missing: missing.slice(0, MISSING_SHOWN), missingCount: missing.length };

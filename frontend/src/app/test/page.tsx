@@ -9,7 +9,8 @@ import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
 import { can, opens, viewerInfo, viewerOf } from "@/security/viewer";
-import { findLocation, HOME_LOCATION } from "@/services/dashboard/locations";
+import { HOME_LOCATION } from "@/services/dashboard/locations";
+import { findLocationFor } from "@/services/dashboard/locationStore";
 import { isSecurityModeOn } from "@/security/mode";
 import { defaultAccounts } from "@/security/users";
 import { getDashboardData } from "@/services/dashboard/data";
@@ -35,7 +36,7 @@ async function TestLoader({ searchParams }: { searchParams: Promise<{ location?:
   // The user verified at reception, if any. Only an Admin or an Employer is given the monitoring data.
   const access = security ? readAccessToken(store.get(ACCESS_COOKIE)?.value) : null;
   const locked = security && !readsData(access);
-  const location = findLocation(typeof asked === "string" ? asked : HOME_LOCATION);
+  const location = findLocationFor(session?.organisation, typeof asked === "string" ? asked : HOME_LOCATION);
   if (viewer?.kind === "blocked" || !location) redirect("/");
   // Nobody signed in (Security Mode OFF): the sign-in first, then this very view (proxy.ts does the same before the page is reached).
   if (viewer === null && !modeOn) redirect(`/signin?${new URLSearchParams({ next: location.id === HOME_LOCATION ? "/test" : `/test?location=${location.id}` })}`);
@@ -55,7 +56,7 @@ async function TestLoader({ searchParams }: { searchParams: Promise<{ location?:
   // The key starts the page afresh when the setting changes, so nothing of a floor stays on screen.
   // Another location has no 5th floor: its floors read their own values, so the page is live when the user is signed in.
   const isLive = location.builtIn ? !!live : !!session && !locked;
-  return <TestDashboard key={`${security ? "secured" : "open"}-${location.id}`} initialData={live ?? (await getDashboardData(null))} live={isLive} security={security} modeOn={modeOn} access={access} accounts={security ? defaultAccounts() : null} location={location.id} viewer={viewerInfo(viewer)} />;
+  return <TestDashboard key={`${security ? "secured" : "open"}-${location.id}`} initialData={live ?? (await getDashboardData(null))} live={isLive} security={security} modeOn={modeOn} access={access} accounts={security ? defaultAccounts() : null} location={location} viewer={viewerInfo(viewer)} />;
 }
 
 /** /test: the 3D floor of the BMS, apart from the main dashboard. New layout work is done here. */

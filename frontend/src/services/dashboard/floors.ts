@@ -16,8 +16,6 @@ export interface FloorRecord {
   location?: string;
 }
 
-/** The levels of the building that have no dashboard of their own yet (1 is the reception, 4 and 5 are built in). */
-export const FLOOR_LEVELS = [2, 3, 6, 7, 8, 9];
 export const FLOOR_NAME_MAX = 30;
 export const FLOOR_ID = /^fl[a-f0-9]{10}$/;
 

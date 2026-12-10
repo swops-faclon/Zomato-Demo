@@ -1,35 +1,64 @@
 import Link from "next/link";
 import { DENIED_MESSAGE, type ViewerInfo } from "@/security/grants";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
+import { CARD_STOREYS_SHOWN } from "@/services/dashboard/locations";
 import { AccessButtons } from "./AccessButtons";
+import { AddLocationCard, EditLocationButton, NoPicture } from "./LocationEditor";
 
-const chip = "whitespace-nowrap rounded-full border px-3 py-1 text-[12px] font-semibold";
+const chip = "whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-semibold";
+/** The height of the drawing and the picture on every card: ten floors of 16 px with 3 px between them. */
+const VISUAL = "h-[187px]";
 
-/** A small drawing of the building: one slab for each level, the levels that have a dashboard marked with their number. */
+/**
+ * A drawing of the building: one slab for each floor, the ground floor at the bottom. A floor with a
+ * dashboard carries its number and opens that floor's dashboard. A building of more than ten floors
+ * scrolls; it opens at the ground floor.
+ */
 function Building({ location }: { location: LocationOverview }) {
   const storeys = Math.max(location.storeys, 1);
-  const slab = storeys > 6 ? 12 : 18;
-  const gap = 3;
-  const height = storeys * (slab + gap);
-  const withDashboard = new Set(location.floors.map((f) => f.number));
+  const byLevel = new Map(location.floors.map((f) => [f.number, f]));
+  const scrolls = storeys > CARD_STOREYS_SHOWN;
+  const slab = "flex h-[16px] shrink-0 items-center justify-center rounded-[2px] border text-[11px] font-semibold leading-none";
   return (
-    <svg width="96" height={height} viewBox={`0 0 96 ${height}`} className="shrink-0" role="img" aria-label={`Building of ${location.name}: ${location.floors.length} of ${storeys} levels have a dashboard`}>
-      {Array.from({ length: storeys }, (_, i) => {
-        const level = storeys - i;
-        const on = withDashboard.has(level);
-        const y = i * (slab + gap);
-        return (
-          <g key={level}>
-            <rect x="8" y={y + 1} width="80" height={slab} rx="2" fill={on ? "#E6EBFA" : "#FFFFFF"} stroke={on ? "#2F55D4" : "#CBD5E2"} />
-            {on ? (
-              <text x="48" y={y + 1 + slab / 2 + 4} textAnchor="middle" fontSize="11" fontWeight="600" fill="#2F55D4">
-                {level}
-              </text>
-            ) : null}
-          </g>
+    <div
+      role="group"
+      aria-label={`Building of ${location.name}: ${storeys} ${storeys === 1 ? "floor" : "floors"}, ${location.floors.length} with a dashboard`}
+      data-testid={`location-building-${location.id}`}
+      data-storeys={storeys}
+      data-scrolls={scrolls}
+      // Column reversed: level 1 is the first slab and stands at the bottom, where a scroll starts too.
+      className={`${VISUAL} flex w-[84px] shrink-0 flex-col-reverse gap-[3px] ${scrolls ? "overflow-y-scroll pr-1 [scrollbar-width:thin]" : "overflow-hidden"}`}
+    >
+      {Array.from({ length: storeys }, (_, i) => i + 1).map((level) => {
+        const floor = byLevel.get(level);
+        if (!floor) return <div key={level} title={`Floor ${level}: no dashboard`} className={`${slab} border-[#CBD5E2] bg-white`} />;
+        return location.dashboard ? (
+          <Link key={level} href={floor.href} prefetch={false} data-testid={`location-floor-${floor.key}`} title={`Open ${floor.name}`} aria-label={`Open ${floor.name}`} className={`${slab} border-[#2F55D4] bg-[#E6EBFA] text-[#2F55D4] hover:bg-[#2F55D4] hover:text-white focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgba(47,85,212,0.45)]`}>
+            {level}
+          </Link>
+        ) : (
+          <div key={level} data-testid={`location-floor-${floor.key}`} title={floor.name} className={`${slab} border-[#2F55D4] bg-[#E6EBFA] text-[#2F55D4]`}>
+            {level}
+          </div>
         );
       })}
-    </svg>
+    </div>
+  );
+}
+
+/** The location's picture, or a blank one when it has none. */
+function Picture({ location }: { location: LocationOverview }) {
+  return (
+    <div className={`${VISUAL} min-w-0 flex-1 overflow-hidden rounded-md border border-[#CBD5E2]`}>
+      {location.image ? (
+        // eslint-disable-next-line @next/next/no-img-element -- the location's own picture, served by the app with its version in the address
+        <img data-testid={`location-image-${location.id}`} src={location.image} alt={location.name} className="h-full w-full object-cover" />
+      ) : (
+        <div data-testid={`location-image-none-${location.id}`} className="h-full w-full">
+          <NoPicture />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -37,60 +66,55 @@ function Stat({ value, label, testid }: { value: number | string; label: string;
   return (
     <div className="min-w-0">
       <div data-testid={testid} className="text-[20px] font-bold leading-tight text-[#192839]">{value}</div>
-      <div className="text-[12px] text-[#40566D]">{label}</div>
+      <div className="truncate text-[12px] text-[#40566D]">{label}</div>
     </div>
   );
 }
 
-function LocationCard({ location, signedIn, manage, anonymous }: { location: LocationOverview; signedIn: boolean; manage: boolean; anonymous: boolean }) {
+/**
+ * One location: its name and status (with the pencil for the master user), the building with its
+ * picture, then the counts right above Open dashboards and 3D view. Every card has the same layout,
+ * so the counts and the buttons stand at the same height in each.
+ */
+function LocationCard({ location, signedIn, edit }: { location: LocationOverview; signedIn: boolean; edit: boolean }) {
   const empty = location.floors.length === 0;
   const live = location.devices > 0;
   return (
-    <section data-testid={`location-card-${location.id}`} data-floors={location.floors.length} data-devices={location.devices} className={`flex min-w-0 flex-1 basis-[320px] flex-col gap-4 rounded-lg bg-white p-5 ${live ? "border-2 border-[#2F55D4]" : "border border-[#CBD5E2]"}`}>
-      <div className="flex items-start justify-between gap-3">
+    <section data-testid={`location-card-${location.id}`} data-floors={location.floors.length} data-devices={location.devices} data-storeys={location.storeys} className={`flex min-w-0 flex-col gap-4 rounded-lg border bg-white p-4 ${live ? "border-[#2F55D4] shadow-[0_0_0_1px_#2F55D4]" : "border-[#CBD5E2]"}`}>
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="truncate text-[24px] font-bold leading-tight text-[#2F55D4]">{location.name}</h2>
-          <p className="text-[13px] text-[#40566D]">{empty ? "No floor yet" : `${location.floors.length} ${location.floors.length === 1 ? "floor" : "floors"} with a dashboard`}</p>
+          <h2 data-testid={`location-name-${location.id}`} title={location.name} className="truncate text-[22px] font-bold leading-tight text-[#2F55D4]">{location.name}</h2>
+          <p className="truncate text-[13px] text-[#40566D]">{empty ? "No floor yet" : `${location.floors.length} ${location.floors.length === 1 ? "floor" : "floors"} with a dashboard`}</p>
         </div>
-        <span data-testid={`location-status-${location.id}`} className={`${chip} ${live ? "border-[#008542] bg-[#F3FBF4] text-[#008542]" : "border-[#CBD5E2] bg-[#F1F5FA] text-[#40566D]"}`}>{live ? "Live" : empty ? "Setup pending" : "No device mapped yet"}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span data-testid={`location-status-${location.id}`} className={`${chip} ${live ? "border-[#008542] bg-[#F3FBF4] text-[#008542]" : "border-[#CBD5E2] bg-[#F1F5FA] text-[#40566D]"}`}>{live ? "Live" : empty ? "Setup pending" : "No device mapped yet"}</span>
+          {edit ? <EditLocationButton location={{ id: location.id, name: location.name, storeys: location.storeys, minStoreys: location.minStoreys, image: location.image, builtIn: location.builtIn }} /> : null}
+        </div>
       </div>
-      <div className="flex items-end gap-4">
+      <div className="flex gap-3">
         <Building location={location} />
-        <div className="flex min-w-0 flex-wrap gap-2">
-          {location.floors.map((floor) =>
-            location.dashboard ? (
-              <Link key={floor.key} href={floor.href} prefetch={false} data-testid={`location-floor-${floor.key}`} className="max-w-full truncate rounded-full bg-[#E6EBFA] px-3 py-1 text-[12px] font-medium text-[#192839] hover:bg-[#D0D6E7]">
-                {floor.name}
-              </Link>
-            ) : (
-              <span key={floor.key} data-testid={`location-floor-${floor.key}`} className="max-w-full truncate rounded-full bg-[#E6EBFA] px-3 py-1 text-[12px] font-medium text-[#192839]">{floor.name}</span>
-            ),
-          )}
-        </div>
+        <Picture location={location} />
       </div>
-      {empty ? (
-        <p className="rounded border border-[#CBD5E2] bg-[#F1F5FA] p-3 text-[13px] leading-relaxed text-[#40566D]">
-          <b className="text-[#192839]">No floor yet.</b> {signedIn ? (manage ? "Open the location to add its floors. No reading is shown until a real IOsense device is mapped." : "The master account sets this location up.") : anonymous ? "Sign in with IOsense to open this location." : "Sign in to IOsense to set this location up."}
-        </p>
-      ) : (
+      {/* The counts stay with the buttons, at the foot of the card. */}
+      <div className="mt-auto flex flex-col gap-3">
         <div className="grid grid-cols-3 gap-2 border-t border-[#CBD5E2] pt-3">
-          <Stat value={location.floors.length} label="Floors" />
+          <Stat value={location.storeys} label="Floors" testid={`location-storeys-${location.id}`} />
           <Stat value={signedIn ? location.devices : "--"} label="Devices mapped" testid={`location-devices-${location.id}`} />
           <Stat value={signedIn ? location.equipment : "--"} label="Equipment" />
         </div>
-      )}
-      <div className="mt-auto flex flex-wrap gap-2">
-        {/* Each button is there only when the person may open that view; the server checks the same when it is pressed. */}
-        {location.dashboard ? (
-          <Link href={location.href} prefetch={false} data-testid={`location-open-${location.id}`} className={`inline-flex min-h-[44px] items-center rounded px-4 text-[14px] font-semibold ${empty ? "border border-[#2F55D4] bg-white text-[#2F55D4] hover:bg-[#E6EBFA]" : "bg-[#2F55D4] text-white hover:bg-[#3E56F1]"}`}>
-            {empty ? "Set up location →" : "Open dashboards →"}
-          </Link>
-        ) : null}
-        {empty || !location.threeD ? null : (
-          <Link href={location.href3d} prefetch={false} data-testid={`location-3d-${location.id}`} className="inline-flex min-h-[44px] items-center rounded border border-[#CBD5E2] bg-white px-4 text-[14px] font-semibold text-[#2F55D4] hover:bg-[#F1F5FA]">
-            3D view
-          </Link>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {/* Each button is there only when the person may open that view; the server checks the same when it is pressed. */}
+          {location.dashboard ? (
+            <Link href={location.href} prefetch={false} data-testid={`location-open-${location.id}`} className={`inline-flex min-h-[44px] items-center rounded px-4 text-[14px] font-semibold ${empty ? "border border-[#2F55D4] bg-white text-[#2F55D4] hover:bg-[#E6EBFA]" : "bg-[#2F55D4] text-white hover:bg-[#3E56F1]"}`}>
+              {empty ? "Set up location →" : "Open dashboards →"}
+            </Link>
+          ) : null}
+          {empty || !location.threeD ? null : (
+            <Link href={location.href3d} prefetch={false} data-testid={`location-3d-${location.id}`} className="inline-flex min-h-[44px] items-center rounded border border-[#CBD5E2] bg-white px-4 text-[14px] font-semibold text-[#2F55D4] hover:bg-[#F1F5FA]">
+              3D view
+            </Link>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -103,7 +127,8 @@ function LocationCard({ location, signedIn, manage, anonymous }: { location: Loc
  */
 export function LocationsPage({ locations, viewer, signedIn, anonymous = false, denied = false }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean; /** Nobody is signed in to the application: a press on a card asks for the sign-in first. */ anonymous?: boolean; /** The server has just refused a page this person asked for. */ denied?: boolean }) {
   const floors = locations.reduce((n, l) => n + l.floors.length, 0);
-  const manage = viewer.kind === "master" || viewer.kind === "open";
+  // Adding and changing a location: the master user, signed in to IOsense (the organisation the locations are kept for).
+  const edit = viewer.kind === "master" && signedIn;
   return (
     <div data-testid="locations-page" data-viewer={viewer.kind} data-signed-in={signedIn} className="flex min-h-dvh flex-col gap-3">
       <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 rounded bg-white px-5 py-3">
@@ -140,10 +165,14 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
                 </div>
               ))}
             </div>
-            <div className="flex flex-wrap items-stretch gap-5">
-              {locations.map((location) => (
-                <LocationCard key={location.id} location={location} signedIn={signedIn} manage={manage} anonymous={anonymous} />
-              ))}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
+              <div data-testid="locations-grid" className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fill,minmax(290px,1fr))] items-stretch gap-4">
+                {locations.map((location) => (
+                  <LocationCard key={location.id} location={location} signedIn={signedIn} edit={edit} />
+                ))}
+              </div>
+              {/* Add location: a column on the right of the cards (under them on a phone). */}
+              {edit ? <AddLocationCard /> : null}
             </div>
           </>
         ) : null}

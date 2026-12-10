@@ -25,6 +25,8 @@ process.env.ANTHROPIC_API_KEY = "";
 process.env.ANTHROPIC_AUTH_TOKEN = "";
 process.env.FLOORS_FILE ||= path.join(os.tmpdir(), `e2e-floors-${PORT}.json`);
 process.env.FLOOR_SETTINGS_FILE ||= path.join(os.tmpdir(), `e2e-floor-settings-${PORT}.json`);
+// The locations (added ones, and changes to Gurgaon, Mumbai and Bangalore) with their pictures: a file of the tests' own, never data/locations.json.
+process.env.LOCATIONS_FILE ||= path.join(os.tmpdir(), `e2e-locations-${PORT}`, "locations.json");
 // The sub-users of the tests: never the real ones.
 process.env.SUBUSERS_FILE ||= path.join(os.tmpdir(), `e2e-sub-users-${PORT}.json`);
 process.env.ACCESS_SECRET ||= `e2e-${PORT}-${Date.now()}-${Math.random()}`;

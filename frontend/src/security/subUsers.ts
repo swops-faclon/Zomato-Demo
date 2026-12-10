@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { LOCATIONS } from "@/services/dashboard/locations";
+import { LOCATION_ID } from "@/services/dashboard/locations";
 import { cleanGrant, type Access } from "./grants";
 
 /**
@@ -93,19 +93,19 @@ function write(organisation: string, change: (org: Org) => Org) {
 
 const open = ({ id, kind, name, loginId, email, iosenseUserId, masterUserId, suspended, access, createdAt }: Stored): SubUser => ({ id, kind, name, ...(loginId ? { loginId } : {}), ...(email ? { email } : {}), ...(iosenseUserId ? { iosenseUserId } : {}), ...(masterUserId ? { masterUserId } : {}), suspended: suspended === true, access: cleanAccess(access), createdAt });
 
-/** Only known locations, and for each floor a clean grant. */
+/** Only well-formed location ids (the locations of an organisation change, so the ids are not checked against a list), and for each floor a clean grant. */
 export function cleanAccess(raw: unknown): Access {
   const sent = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, { all?: unknown; floors?: unknown; dashboard?: unknown; threeD?: unknown }>;
   const access: Access = {};
-  for (const location of LOCATIONS) {
-    const place = sent[location.id];
+  for (const id of Object.keys(sent).filter((key) => LOCATION_ID.test(key))) {
+    const place = sent[id];
     if (!place || typeof place !== "object") continue;
     const floors: Access[string]["floors"] = {};
     for (const [key, grant] of Object.entries((typeof place.floors === "object" && place.floors !== null ? place.floors : {}) as Record<string, unknown>)) {
       if (/^(4|5|fl[a-f0-9]{10})$/.test(key)) floors[key] = cleanGrant(grant);
     }
     // The two ways into the location. A setting from before these ticks has neither value: both are open, as then.
-    access[location.id] = { all: cleanGrant(place.all), floors, dashboard: place.dashboard !== false, threeD: place.threeD !== false };
+    access[id] = { all: cleanGrant(place.all), floors, dashboard: place.dashboard !== false, threeD: place.threeD !== false };
   }
   return access;
 }

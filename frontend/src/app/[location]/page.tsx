@@ -13,7 +13,8 @@ import { can, opens, viewerInfo, viewerOf } from "@/security/viewer";
 import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
 import { findFloor, readLocationFloors } from "@/services/dashboard/floorStore";
 import { FLOOR_ID, floorHref } from "@/services/dashboard/floors";
-import { findLocation, locationHref, locationOf } from "@/services/dashboard/locations";
+import { locationHref, locationOf } from "@/services/dashboard/locations";
+import { findLocationFor, readLocations } from "@/services/dashboard/locationStore";
 
 type Search = Promise<{ floor?: string | string[] }>;
 
@@ -27,10 +28,10 @@ type Search = Promise<{ floor?: string | string[] }>;
  * may see, or the locations page when there is none here.
  */
 async function FloorPage({ location: asked, searchParams }: { location: Promise<string>; searchParams: Search }) {
-  const location = findLocation(await asked);
+  const organisation = (await getSession())?.organisation;
+  const location = findLocationFor(organisation, await asked);
   if (!location) notFound();
   const { floor } = await searchParams;
-  const organisation = (await getSession())?.organisation;
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);
   // Nobody signed in (Security Mode OFF): the sign-in first, then this very page (proxy.ts does the same before the page is reached).
@@ -54,7 +55,7 @@ async function FloorPage({ location: asked, searchParams }: { location: Promise<
     return null;
   })();
   const shell = (children: React.ReactNode) => (
-    <LocationProvider location={location.id} viewer={viewerInfo(viewer)}>
+    <LocationProvider location={location} locations={readLocations(organisation)} viewer={viewerInfo(viewer)}>
       {/* The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for. */}
       <div data-security={isSecurityModeOn() ? "on" : "off"} className="contents">
         <GoneDashboards value={gone}>{children}</GoneDashboards>

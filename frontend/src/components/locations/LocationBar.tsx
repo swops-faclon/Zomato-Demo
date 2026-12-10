@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { seesLocation } from "@/security/grants";
-import { LOCATIONS, locationHref } from "@/services/dashboard/locations";
-import { useLocation, useViewer } from "./LocationContext";
+import { locationHref } from "@/services/dashboard/locations";
+import { useLocation, useLocations, useViewer } from "./LocationContext";
 
 /**
  * The bar over a location's floor tabs: the way back to all locations, and the location itself,
@@ -14,7 +14,7 @@ export function LocationBar() {
   const router = useRouter();
   const location = useLocation();
   const viewer = useViewer();
-  const offered = LOCATIONS.filter((l) => l.id === location.id || !viewer || viewer.kind !== "sub" || seesLocation(viewer.access, l.id));
+  const offered = useLocations().filter((l) => l.id === location.id || !viewer || viewer.kind !== "sub" || seesLocation(viewer.access, l.id));
   return (
     <div data-testid="location-bar" data-location={location.id} className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] bg-white px-[12px] py-[8px]">
       <Link href="/" prefetch={false} data-testid="all-locations" className="shrink-0 rounded px-1 py-1 text-[14px] font-semibold text-[#2F55D4] hover:text-[#3E56F1]">

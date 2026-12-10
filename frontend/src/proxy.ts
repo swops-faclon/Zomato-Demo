@@ -4,7 +4,8 @@ import { ORG_COOKIE, readOrgCookie, readSharedSession } from "@/auth/sharedSessi
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
 import { DENIED_MESSAGE } from "@/security/grants";
 import { apiRule, can, passes, viewerOf } from "@/security/viewer";
-import { HOME_LOCATION, LOCATIONS } from "@/services/dashboard/locations";
+import { HOME_LOCATION } from "@/services/dashboard/locations";
+import { isLocationId } from "@/services/dashboard/locationStore";
 
 // Kept in sync with SESSION_COOKIE in auth/config.ts (that module is server-only).
 /**
@@ -129,7 +130,7 @@ export function proxy(request: NextRequest) {
   }
 
   // The locations page and a location's dashboard page are drawn without a session (with no values); so is the Administration page's sign-in.
-  if (pathname === "/" || pathname === "/admin" || pathname === "/signin" || LOCATIONS.some((l) => pathname === `/${l.id}`)) {
+  if (pathname === "/" || pathname === "/admin" || pathname === "/signin" || isLocationId(pathname.slice(1))) {
     return NextResponse.next();
   }
 
