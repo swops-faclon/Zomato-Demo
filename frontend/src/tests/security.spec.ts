@@ -36,6 +36,12 @@ async function signIn(page: Page, baseURL: string) {
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL, httpOnly: true }]);
 }
 
+/** With Security Mode OFF a dashboard or a 3D view opens for a signed-in person only: here the master user (playwright.config.ts). */
+async function signInMaster(page: Page, baseURL: string) {
+  await signIn(page, baseURL);
+  await page.context().addCookies([{ name: "bms_access", value: process.env.E2E_MASTER_COOKIE!, url: baseURL, httpOnly: true }]);
+}
+
 async function openFloor(page: Page, n: number) {
   await page.getByTestId(`t3-floor-${n}`).click();
   await expect(page.getByTestId("t3-page")).toHaveAttribute("data-floor", String(n));
@@ -51,7 +57,7 @@ test("OFF: the display says so and cannot be changed, Login is disabled with its
   setMode(false);
   expect((await (await request.get("/api/security-mode")).json()).enabled).toBe(false);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await signIn(page, baseURL!);
+  await signInMaster(page, baseURL!);
   await page.goto("/test");
   const root = page.getByTestId("t3-page");
   await expect(root).toHaveAttribute("data-security", "off");

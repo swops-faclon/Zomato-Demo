@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ViewerInfo } from "@/security/grants";
+import { DENIED_MESSAGE, type ViewerInfo } from "@/security/grants";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 import { AccessButtons } from "./AccessButtons";
 
@@ -42,7 +42,7 @@ function Stat({ value, label, testid }: { value: number | string; label: string;
   );
 }
 
-function LocationCard({ location, signedIn, manage }: { location: LocationOverview; signedIn: boolean; manage: boolean }) {
+function LocationCard({ location, signedIn, manage, anonymous }: { location: LocationOverview; signedIn: boolean; manage: boolean; anonymous: boolean }) {
   const empty = location.floors.length === 0;
   const live = location.devices > 0;
   return (
@@ -57,16 +57,20 @@ function LocationCard({ location, signedIn, manage }: { location: LocationOvervi
       <div className="flex items-end gap-4">
         <Building location={location} />
         <div className="flex min-w-0 flex-wrap gap-2">
-          {location.floors.map((floor) => (
-            <Link key={floor.key} href={floor.href} prefetch={false} data-testid={`location-floor-${floor.key}`} className="max-w-full truncate rounded-full bg-[#E6EBFA] px-3 py-1 text-[12px] font-medium text-[#192839] hover:bg-[#D0D6E7]">
-              {floor.name}
-            </Link>
-          ))}
+          {location.floors.map((floor) =>
+            location.dashboard ? (
+              <Link key={floor.key} href={floor.href} prefetch={false} data-testid={`location-floor-${floor.key}`} className="max-w-full truncate rounded-full bg-[#E6EBFA] px-3 py-1 text-[12px] font-medium text-[#192839] hover:bg-[#D0D6E7]">
+                {floor.name}
+              </Link>
+            ) : (
+              <span key={floor.key} data-testid={`location-floor-${floor.key}`} className="max-w-full truncate rounded-full bg-[#E6EBFA] px-3 py-1 text-[12px] font-medium text-[#192839]">{floor.name}</span>
+            ),
+          )}
         </div>
       </div>
       {empty ? (
         <p className="rounded border border-[#CBD5E2] bg-[#F1F5FA] p-3 text-[13px] leading-relaxed text-[#40566D]">
-          <b className="text-[#192839]">No floor yet.</b> {signedIn ? (manage ? "Open the location to add its floors. No reading is shown until a real IOsense device is mapped." : "The master user (Admin) sets this location up.") : "Sign in to IOsense to set this location up."}
+          <b className="text-[#192839]">No floor yet.</b> {signedIn ? (manage ? "Open the location to add its floors. No reading is shown until a real IOsense device is mapped." : "The master user (Admin) sets this location up.") : anonymous ? "Sign in to open this location." : "Sign in to IOsense to set this location up."}
         </p>
       ) : (
         <div className="grid grid-cols-3 gap-2 border-t border-[#CBD5E2] pt-3">
@@ -76,10 +80,13 @@ function LocationCard({ location, signedIn, manage }: { location: LocationOvervi
         </div>
       )}
       <div className="mt-auto flex flex-wrap gap-2">
-        <Link href={location.href} prefetch={false} data-testid={`location-open-${location.id}`} className={`inline-flex min-h-[44px] items-center rounded px-4 text-[14px] font-semibold ${empty ? "border border-[#2F55D4] bg-white text-[#2F55D4] hover:bg-[#E6EBFA]" : "bg-[#2F55D4] text-white hover:bg-[#3E56F1]"}`}>
-          {empty ? "Set up location →" : "Open dashboards →"}
-        </Link>
-        {empty ? null : (
+        {/* Each button is there only when the person may open that view; the server checks the same when it is pressed. */}
+        {location.dashboard ? (
+          <Link href={location.href} prefetch={false} data-testid={`location-open-${location.id}`} className={`inline-flex min-h-[44px] items-center rounded px-4 text-[14px] font-semibold ${empty ? "border border-[#2F55D4] bg-white text-[#2F55D4] hover:bg-[#E6EBFA]" : "bg-[#2F55D4] text-white hover:bg-[#3E56F1]"}`}>
+            {empty ? "Set up location →" : "Open dashboards →"}
+          </Link>
+        ) : null}
+        {empty || !location.threeD ? null : (
           <Link href={location.href3d} prefetch={false} data-testid={`location-3d-${location.id}`} className="inline-flex min-h-[44px] items-center rounded border border-[#CBD5E2] bg-white px-4 text-[14px] font-semibold text-[#2F55D4] hover:bg-[#F1F5FA]">
             3D view
           </Link>
@@ -94,7 +101,7 @@ function LocationCard({ location, signedIn, manage }: { location: LocationOvervi
  * may see, with its floors and what is saved for them (how many devices are mapped, how much
  * equipment is listed). It reads this application's own settings only: no reading is asked of IOsense here.
  */
-export function LocationsPage({ locations, viewer, signedIn }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean }) {
+export function LocationsPage({ locations, viewer, signedIn, anonymous = false, denied = false }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean; /** Nobody is signed in to the application: a press on a card asks for the sign-in first. */ anonymous?: boolean; /** The server has just refused a page this person asked for. */ denied?: boolean }) {
   const floors = locations.reduce((n, l) => n + l.floors.length, 0);
   const manage = viewer.kind === "master" || viewer.kind === "open";
   return (
@@ -112,7 +119,12 @@ export function LocationsPage({ locations, viewer, signedIn }: { locations: Loca
         {viewer.kind === "blocked" ? (
           <p role="status" data-testid="locations-blocked" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Your access is suspended. Ask the master user (Admin).</p>
         ) : null}
-        {!signedIn ? (
+        {denied && viewer.kind !== "blocked" ? (
+          <p role="alert" data-testid="locations-denied" className="rounded border border-[#B42318] bg-[#FDF5F4] px-4 py-3 text-[14px] font-semibold text-[#B42318]">{DENIED_MESSAGE}</p>
+        ) : null}
+        {anonymous ? (
+          <p role="status" data-testid="locations-sign-in" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">Choose Open dashboards or 3D view on a location. You sign in first, then that view opens.</p>
+        ) : !signedIn ? (
           <p role="status" data-testid="locations-signed-out" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Not signed in to IOsense, so no values are shown. Open this dashboard with your SSO token to see live data.</p>
         ) : null}
         {viewer.kind === "sub" && locations.length === 0 ? (
@@ -135,7 +147,7 @@ export function LocationsPage({ locations, viewer, signedIn }: { locations: Loca
             </div>
             <div className="flex flex-wrap items-stretch gap-5">
               {locations.map((location) => (
-                <LocationCard key={location.id} location={location} signedIn={signedIn} manage={manage} />
+                <LocationCard key={location.id} location={location} signedIn={signedIn} manage={manage} anonymous={anonymous} />
               ))}
             </div>
           </>

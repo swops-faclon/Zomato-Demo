@@ -13,7 +13,7 @@ const label = "block text-[12.5px] font-semibold text-[#40566D]";
  * the server once, is checked there, and is kept nowhere in the browser. A sub-user who uses
  * their IOsense login does not sign in here: IOsense signs them in.
  */
-export function AccessSignIn() {
+export function AccessSignIn({ next }: { /** The page the person asked for: it opens after the sign-in (a path of this application, checked on the server). */ next?: string } = {}) {
   const [who, setWho] = useState<"master" | "sub">("master");
   const [id, setId] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +34,8 @@ export function AccessSignIn() {
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || "The sign-in did not work.");
       // The master user stays on the Administration page; a sub-user goes to their locations.
-      window.location.assign(who === "master" ? "/admin" : "/");
+      // With a page asked for (Open dashboards, 3D view): that very page, which the server checks against the person's access.
+      window.location.assign(next && next !== "/" ? next : who === "master" ? "/admin" : "/");
     } catch (e) {
       setPassword("");
       setError((e as Error)?.message || "The sign-in did not work.");
@@ -51,7 +52,7 @@ export function AccessSignIn() {
       <section className="w-full max-w-[440px] rounded-lg border border-[#CBD5E2] bg-white text-[#192839]">
         <header className="px-6 pt-5">
           <h1 className="text-[20px] font-bold">Sign in</h1>
-          <p className="mt-1 text-[13px] leading-relaxed text-[#40566D]">The master user manages the sub-users and their access. A sub-user sees the locations and floors they were given.</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-[#40566D]">{next && next !== "/" ? "Sign in to open the dashboard or 3D view you chose. " : ""}The master user manages the sub-users and their access. A sub-user sees the locations and floors they were given.</p>
         </header>
         <div role="tablist" className="mt-3 flex border-b border-[#CBD5E2] px-6">
           {tab("master", "Master user (Admin)")}

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
 import { ORG_COOKIE, readOrgCookie, readSharedSession } from "@/auth/sharedSession";
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
+import { DENIED_MESSAGE } from "@/security/grants";
 import { apiRule, can, passes, viewerOf } from "@/security/viewer";
 import { HOME_LOCATION, LOCATIONS } from "@/services/dashboard/locations";
 
@@ -38,6 +39,12 @@ const SESSION_COOKIE = "iosense_session";
  *   Choosing a role is not enough; only the signed cookie set after the check counts.
  * - OFF: nothing below changes.
  *
+ * Sign-in before a dashboard or a 3D view (the rule of 2026-12-10), with Security Mode OFF: a browser
+ * nobody is signed in on (no master user, no sub-user) sees the locations page and the sign-in, and
+ * nothing else. Every other page leads to /signin?next=<that page>, so after the sign-in the person
+ * lands on what they asked for; every data API answers 401. With Security Mode ON its own, stricter
+ * rules stay as they are (reception on the 3D page).
+ *
  * The master user and the sub-users (security/viewer.ts), in both settings of Security Mode:
  * - /api/admin/ is the master user's only: the Admin, verified with the Admin's password.
  * - A sub-user is held to the grants the master user gave: every data API is checked against the
@@ -65,7 +72,11 @@ export function proxy(request: NextRequest) {
     }
     if (viewer?.kind === "blocked" && rule.rule !== "open") return refused(403, "Your access is suspended. Ask the master user (Admin).");
     if (viewer?.kind === "sub") {
-      return passes(viewer, rule) ? NextResponse.next() : refused(403, "You do not have access to this. Ask the master user (Admin).");
+      return passes(viewer, rule) ? NextResponse.next() : refused(403, DENIED_MESSAGE);
+    }
+    // Nobody is signed in: no data, whatever the address.
+    if (viewer === null && !on && rule.rule !== "open") {
+      return NextResponse.json({ success: false, error: "Sign in to continue.", signIn: true }, { status: 401, headers: { "Cache-Control": "no-store" } });
     }
     if (on && !readsData(access) && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/access/") && pathname !== "/api/security-mode") {
       return NextResponse.json(
@@ -100,18 +111,24 @@ export function proxy(request: NextRequest) {
   // A sub-user: the pages hold them to their grants (each page checks its own floor). The pages that are not a
   // floor's are checked here: the Administration page is the master user's, the UPS pages are the 5th floor's.
   if (viewer?.kind === "sub" || viewer?.kind === "blocked") {
-    if (pathname === "/admin" || (pathname.startsWith("/ups") && !can(viewer, HOME_LOCATION, "5", "view"))) return redirectTo(request, "/");
+    if (pathname === "/admin" || (pathname.startsWith("/ups") && !can(viewer, HOME_LOCATION, "5", "view"))) return redirectTo(request, "/?denied=1");
     return NextResponse.next();
+  }
+
+  // Nobody is signed in (Security Mode OFF): the locations page and the sign-in are all there is.
+  // Any other page is asked for again after the sign-in.
+  if (viewer === null && !on && pathname !== "/" && pathname !== "/admin" && pathname !== "/signin") {
+    return redirectTo(request, `/signin?${new URLSearchParams({ next: pathname + request.nextUrl.search })}`);
   }
 
   // Security Mode ON: the building overview is the only page; every other one leads to it.
   // The Administration page stays reachable: it shows the Admin's sign-in and nothing else until the password is verified.
-  if (secured && pathname !== "/test" && pathname !== "/admin") {
+  if (secured && pathname !== "/test" && pathname !== "/admin" && pathname !== "/signin") {
     return redirectTo(request, "/test");
   }
 
   // The locations page and a location's dashboard page are drawn without a session (with no values); so is the Administration page's sign-in.
-  if (pathname === "/" || pathname === "/admin" || LOCATIONS.some((l) => pathname === `/${l.id}`)) {
+  if (pathname === "/" || pathname === "/admin" || pathname === "/signin" || LOCATIONS.some((l) => pathname === `/${l.id}`)) {
     return NextResponse.next();
   }
 

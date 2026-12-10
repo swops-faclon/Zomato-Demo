@@ -1095,3 +1095,14 @@ No new IOsense API call. These parts keep layout information only (names, kinds,
 | `GET, POST /api/admin/sub-users`, `PUT, DELETE /api/admin/sub-users/<id>` | master user | sub-users and their access |
 
 Tests: `frontend/src/tests/locations.spec.ts` (locations page, setup, 3D of each location, Administration, sub-user limits on pages and APIs).
+
+## Sign-in before Open dashboards and 3D view; Dashboard and 3D View given one by one (2026-12-10)
+
+No new IOsense call. No device ID, sensor ID, mapping or calculation is changed.
+
+- **Sign-in first (Security Mode OFF).** A browser nobody is signed in on (no master user, no sub-user) gets the locations page (`/`) with the three cards and nothing saved for them, and the sign-in. Every other page (`/gurgaon`, `/mumbai`, `/bangalore`, `/test`, `/ups…`) leads to `/signin?next=<that page>`; after the sign-in the server opens that very page (`next` is a path of this application only). Every data API answers 401. With Security Mode ON its own rules stay (reception on the 3D page).
+- **Who is signed in.** The master user (Admin, `/api/access/login`) or a sub-user (app account, `/api/access/sub-login`, or their IOsense login matched by e-mail address at SSO). An IOsense login that the master user has not added as a sub-user is not signed in to the application.
+- **Two ways into a location, given one by one** for each sub-user and location: `dashboard` (Open dashboards) and `threeD` (3D view), next to View / Edit / Delete of the floors. Saved in `data/sub-users.json` with the access; a setting saved before these ticks opens both, as it did.
+- **Checked on the server**: `/<location>` needs `dashboard`, `/test?location=<id>` needs `threeD` (pages), and every data API is checked against the floor's grant (`proxy.ts`). The data APIs serve both views, so they are checked against the floors given, not against the view. Refused: "You do not have permission to access this section. Please contact your administrator." (page: `/?denied=1`; API: 403). Access is read from the store on every request, so a change by the master user holds at the next request.
+- **Sign out** (`/api/access/logout`) clears the application's session; the next view asks for the sign-in again.
+- Tests: `frontend/src/tests/locations.spec.ts`; the other feature tests run as the signed-in master user (`frontend/playwright.config.ts`).

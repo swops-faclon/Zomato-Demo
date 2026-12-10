@@ -38,7 +38,7 @@ export function AccessButtons({ viewer }: { viewer: ViewerInfo }) {
         </Link>
       ) : null}
       {viewer.kind === "open" ? (
-        <Link href="/admin" prefetch={false} data-testid="access-signin" className={plain}>
+        <Link href="/signin" prefetch={false} data-testid="access-signin" className={plain}>
           Sign in
         </Link>
       ) : ours ? (

@@ -8,19 +8,27 @@ import { viewerInfo, viewerOf } from "@/security/viewer";
 import { locationsOverview } from "@/services/dashboard/locationOverview";
 import { HOME_LOCATION, locationHref } from "@/services/dashboard/locations";
 
-type Search = Promise<{ floor?: string | string[] }>;
+type Search = Promise<{ floor?: string | string[]; denied?: string | string[] }>;
 
 async function Locations({ searchParams }: { searchParams: Search }) {
   // An address from before the locations came (/?floor=4, /?floor=<id>) was a floor of Gurgaon: it still opens it.
-  const { floor } = await searchParams;
+  const { floor, denied } = await searchParams;
   if (typeof floor === "string" && floor) redirect(`${locationHref(HOME_LOCATION)}?${new URLSearchParams({ floor })}`);
   const session = await getSession();
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);
+  const anonymous = viewer === null && !isSecurityModeOn();
   return (
     // The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for.
     <div data-security={isSecurityModeOn() ? "on" : "off"} className="contents">
-      <LocationsPage locations={viewer?.kind === "blocked" ? [] : locationsOverview(session?.organisation, viewer)} viewer={viewerInfo(viewer)} signedIn={!!session} />
+      {/* Nobody signed in (Security Mode OFF): the cards carry the names of the locations and nothing saved for them. */}
+      <LocationsPage
+        locations={viewer?.kind === "blocked" ? [] : locationsOverview(anonymous ? undefined : session?.organisation, viewer)}
+        viewer={viewerInfo(viewer)}
+        signedIn={!!session && !anonymous}
+        anonymous={anonymous}
+        denied={denied !== undefined && viewer !== null}
+      />
     </div>
   );
 }

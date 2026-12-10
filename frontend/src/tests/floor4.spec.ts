@@ -252,7 +252,7 @@ test("the 4th floor's mapping API refuses signed-out callers and anything that i
   expect((await request.get("/api/floor4/values?start=1&end=2")).status()).toBe(401);
   expect((await request.put("/api/floor4/mapping", { data: { mapping: {} } })).status()).toBe(401);
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
-  const headers = { Cookie: `iosense_session=${sessionCookie}` };
+  const headers = { Cookie: `iosense_session=${sessionCookie}; bms_access=${process.env.E2E_MASTER_COOKIE}` };
   void baseURL;
   const unknownDevice = await request.put("/api/floor4/mapping", { headers, data: { mapping: { "kpi-demand": { mode: "sensor", devID: "NOT_A_DEVICE", sensor: "D0" } } } });
   expect(unknownDevice.status()).toBe(400);
@@ -431,7 +431,7 @@ test("the 4th floor's layout and image API refuse signed-out callers and lists t
   expect((await request.delete("/api/floor4/image")).status()).toBe(401);
   expect((await request.post("/api/floor4/image", { multipart: { file: { name: "a.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") } } })).status()).toBe(401);
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
-  const headers = { Cookie: `iosense_session=${sessionCookie}` };
+  const headers = { Cookie: `iosense_session=${sessionCookie}; bms_access=${process.env.E2E_MASTER_COOKIE}` };
   const first = floor4Custom();
   const put = (layout: unknown) => request.put("/api/floor4/layout", { headers, data: { layout } });
   expect((await put({ ...first, yoga: [] })).status()).toBe(400);
@@ -549,7 +549,7 @@ test("main dashboard, signed in: EDIT FLOOR LAYOUT moves, renames, adds and remo
 test("the 4th floor's plan API refuses signed-out callers and zones that cannot be used", async ({ request }) => {
   expect((await request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).status()).toBe(401);
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
-  const headers = { Cookie: `iosense_session=${sessionCookie}` };
+  const headers = { Cookie: `iosense_session=${sessionCookie}; bms_access=${process.env.E2E_MASTER_COOKIE}` };
   const put = (zones: unknown) => request.put("/api/floor4/plan", { headers, data: { zones } });
   const zone = { title: "Z", color: "#D91200", x: 100, y: 400 };
   expect((await put([])).status()).toBe(400);

@@ -84,7 +84,7 @@ const open = ({ id, kind, name, loginId, email, iosenseUserId, suspended, access
 
 /** Only known locations, and for each floor a clean grant. */
 export function cleanAccess(raw: unknown): Access {
-  const sent = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, { all?: unknown; floors?: unknown }>;
+  const sent = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, { all?: unknown; floors?: unknown; dashboard?: unknown; threeD?: unknown }>;
   const access: Access = {};
   for (const location of LOCATIONS) {
     const place = sent[location.id];
@@ -93,7 +93,8 @@ export function cleanAccess(raw: unknown): Access {
     for (const [key, grant] of Object.entries((typeof place.floors === "object" && place.floors !== null ? place.floors : {}) as Record<string, unknown>)) {
       if (/^(4|5|fl[a-f0-9]{10})$/.test(key)) floors[key] = cleanGrant(grant);
     }
-    access[location.id] = { all: cleanGrant(place.all), floors };
+    // The two ways into the location. A setting from before these ticks has neither value: both are open, as then.
+    access[location.id] = { all: cleanGrant(place.all), floors, dashboard: place.dashboard !== false, threeD: place.threeD !== false };
   }
   return access;
 }

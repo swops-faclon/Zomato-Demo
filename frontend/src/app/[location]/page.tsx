@@ -9,7 +9,7 @@ import { NoDashboards } from "@/components/floors/FloorTools";
 import { GoneDashboards } from "@/components/floors/GoneDashboards";
 import { LocationProvider } from "@/components/locations/LocationContext";
 import { isSecurityModeOn } from "@/security/mode";
-import { can, seesAny, viewerInfo, viewerOf } from "@/security/viewer";
+import { can, opens, viewerInfo, viewerOf } from "@/security/viewer";
 import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
 import { findFloor, readLocationFloors } from "@/services/dashboard/floorStore";
 import { FLOOR_ID, floorHref } from "@/services/dashboard/floors";
@@ -33,7 +33,11 @@ async function FloorPage({ location: asked, searchParams }: { location: Promise<
   const organisation = (await getSession())?.organisation;
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);
-  if (viewer?.kind === "blocked" || !seesAny(viewer, location.id)) redirect("/");
+  // Nobody signed in (Security Mode OFF): the sign-in first, then this very page (proxy.ts does the same before the page is reached).
+  if (viewer === null && !isSecurityModeOn()) redirect(`/signin?${new URLSearchParams({ next: `/${location.id}${typeof floor === "string" ? `?${new URLSearchParams({ floor })}` : ""}` })}`);
+  if (viewer?.kind === "blocked") redirect("/");
+  // A sub-user needs the location's dashboards, which is not the same as its 3D view.
+  if (!opens(viewer, location.id, "dashboard")) redirect("/?denied=1");
   const sees = (key: string) => can(viewer, location.id, key, "view");
   // A dashboard that was deleted (Delete Dashboard) has no page: its address opens the first dashboard that is left,
   // and reads nothing of the deleted one.

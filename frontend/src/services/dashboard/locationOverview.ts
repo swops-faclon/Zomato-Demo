@@ -1,6 +1,6 @@
 import "server-only";
 import type { Viewer } from "@/security/viewer";
-import { can, seesAny } from "@/security/viewer";
+import { can, opens, seesAny } from "@/security/viewer";
 import { readSubUsers } from "@/security/subUsers";
 import { grantOf } from "@/security/grants";
 import { floor4EquipmentList } from "./floor4";
@@ -42,6 +42,9 @@ export interface LocationOverview {
   floors: FloorOverview[];
   devices: number;
   equipment: number;
+  /** The viewer may open the location's dashboards / its 3D view (a sub-user is given each one by one). */
+  dashboard: boolean;
+  threeD: boolean;
   /** Free levels a floor can still be added on. */
   free: number;
   subUsers?: number;
@@ -99,6 +102,8 @@ export function locationsOverview(organisation: string | undefined, viewer: View
       href: locationHref(location.id),
       href3d: location3dHref(location.id),
       storeys: location.builtIn ? 9 : location.levels.length,
+      dashboard: opens(viewer, location.id, "dashboard"),
+      threeD: opens(viewer, location.id, "threeD"),
       floors: seen,
       devices: seen.reduce((n, f) => n + f.devices, 0),
       equipment: seen.reduce((n, f) => n + f.equipment, 0),

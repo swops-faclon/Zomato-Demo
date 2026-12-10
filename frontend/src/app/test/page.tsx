@@ -8,7 +8,7 @@ import { getSession } from "@/auth/session";
 import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
-import { can, seesAny, viewerInfo, viewerOf } from "@/security/viewer";
+import { can, opens, viewerInfo, viewerOf } from "@/security/viewer";
 import { findLocation, HOME_LOCATION } from "@/services/dashboard/locations";
 import { isSecurityModeOn } from "@/security/mode";
 import { defaultAccounts } from "@/security/users";
@@ -36,7 +36,11 @@ async function TestLoader({ searchParams }: { searchParams: Promise<{ location?:
   const access = security ? readAccessToken(store.get(ACCESS_COOKIE)?.value) : null;
   const locked = security && !readsData(access);
   const location = findLocation(typeof asked === "string" ? asked : HOME_LOCATION);
-  if (viewer?.kind === "blocked" || !location || !seesAny(viewer, location.id)) redirect("/");
+  if (viewer?.kind === "blocked" || !location) redirect("/");
+  // Nobody signed in (Security Mode OFF): the sign-in first, then this very view (proxy.ts does the same before the page is reached).
+  if (viewer === null && !modeOn) redirect(`/signin?${new URLSearchParams({ next: location.id === HOME_LOCATION ? "/test" : `/test?location=${location.id}` })}`);
+  // A sub-user needs the location's 3D view, which is not the same as its dashboards.
+  if (!opens(viewer, location.id, "threeD")) redirect("/?denied=1");
   // Security Mode ON: reception and the visitor's floor are Gurgaon's. Another location's building is for an Admin (and a sub-user who was given it).
   if (security && !opensPages(access) && location.id !== HOME_LOCATION) redirect("/test");
   let live: DashboardData | null = null;

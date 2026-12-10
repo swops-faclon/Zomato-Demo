@@ -591,7 +591,7 @@ test("comparison period and percentage follow the rules", () => {
 test("dashboard data API refuses a bad time range", async ({ request, baseURL }) => {
   const sessionCookie = process.env.E2E_SESSION_COOKIE;
   test.skip(!sessionCookie, "Set E2E_SESSION_COOKIE to run this test");
-  const headers = { Cookie: `iosense_session=${sessionCookie}` };
+  const headers = { Cookie: `iosense_session=${sessionCookie}; bms_access=${process.env.E2E_MASTER_COOKIE}` };
   const now = Date.now();
   for (const query of [`start=${now}&end=${now - 1000}`, `start=${now}`, "start=abc&end=def", `start=0&end=${now}`]) {
     const res = await request.get(`${baseURL}/api/dashboard?${query}`, { headers });

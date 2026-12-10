@@ -31,7 +31,7 @@ import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
 import { fetchEnergyMeters } from "./energyMeters";
 import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
 import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels, setBuilding, setNoDashboardLevels } from "./Building";
-import { mayOn, type ViewerInfo } from "@/security/grants";
+import { mayOn, mayOpen as mayOpenView, type ViewerInfo } from "@/security/grants";
 import { findLocation, floorsOf, homeLocation, locationHref } from "@/services/dashboard/locations";
 import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
 import { useFloors } from "@/components/floors/useFloors";
@@ -807,8 +807,10 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
       <header className="t3-bar">
         {pagesShut ? (
           <button type="button" className="t3-btn" data-testid="t3-back" onClick={refuse}>← Main dashboard</button>
-        ) : (
+        ) : mayOpenView(viewer, place.id, "dashboard") ? (
           <Link href={locationHref(place.id)} prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
+        ) : (
+          <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← All locations</Link>
         )}
         <div>
           <div className="t3-title">Building Management Dashboard{place.builtIn ? "" : ` · ${place.name}`}</div>

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { HOME_LOCATION, findLocation } from "@/services/dashboard/locations";
 import { ACCESS_COOKIE, readAccessToken, readToken, signToken } from "./access";
-import { grantOf, seesLocation, type Access, type Need, type ViewerInfo } from "./grants";
+import { grantOf, opensSurface, seesLocation, type Access, type Need, type Surface, type ViewerInfo } from "./grants";
 import { findIosenseSubUser, findSubUser } from "./subUsers";
 
 /**
@@ -64,6 +64,8 @@ export function can(viewer: Viewer, location: string, floor: string | null, need
 }
 /** May the viewer see anything of the location? */
 export const seesAny = (viewer: Viewer, location: string): boolean => viewer === null || viewer.kind === "master" || (viewer.kind === "sub" && seesLocation(viewer.access, location));
+/** May the viewer open the location's dashboards, or its 3D view? Checked one by one, on the server. */
+export const opens = (viewer: Viewer, location: string, surface: Surface): boolean => viewer === null || viewer.kind === "master" || (viewer.kind === "sub" && opensSurface(viewer.access, location, surface));
 export const isMaster = (viewer: Viewer): boolean => viewer?.kind === "master";
 /** Adding a floor and setting a location up: the master user, and (as before) a browser nobody is identified in. Never a sub-user. */
 export const mayManage = (viewer: Viewer): boolean => viewer === null || viewer.kind === "master";

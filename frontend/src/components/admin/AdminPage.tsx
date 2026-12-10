@@ -133,6 +133,7 @@ function AccessTable({ locations, draft, onChange }: { locations: LocationOvervi
     const p = place(id);
     onChange({ ...draft, [id]: { ...p, floors: { ...p.floors, [key]: toggled(p.floors[key] ?? p.all, need) } } });
   };
+  const setSurface = (id: string, surface: "dashboard" | "threeD") => onChange({ ...draft, [id]: { ...place(id), [surface]: place(id)[surface] === false } });
   const follow = (id: string, key: string) => {
     const p = place(id);
     const floors = { ...p.floors };
@@ -162,6 +163,15 @@ function AccessTable({ locations, draft, onChange }: { locations: LocationOvervi
               <tr key={location.id} className="bg-[#E6EBFA]">
                 <td className="border-t border-[#CBD5E2] px-4 py-2.5">
                   <span className="text-[16px] font-bold text-[#2F55D4]">{location.name}</span> <span className="text-[12px] text-[#40566D]">whole location</span>
+                  {/* The two ways into the location, given one by one. */}
+                  <span className="ml-4 inline-flex flex-wrap items-center gap-x-4 gap-y-1 align-middle text-[12.5px] font-semibold text-[#192839]">
+                    {([["dashboard", "Dashboard"], ["threeD", "3D View"]] as const).map(([surface, text]) => (
+                      <label key={surface} className="inline-flex cursor-pointer items-center gap-1.5">
+                        <input type="checkbox" checked={p[surface] !== false} data-testid={`access-${location.id}-${surface}`} onChange={() => setSurface(location.id, surface)} className="h-[18px] w-[18px] cursor-pointer accent-[#2F55D4]" />
+                        {text}
+                      </label>
+                    ))}
+                  </span>
                 </td>
                 {NEEDS.map((n) => box(p.all[n.need], `access-${location.id}-all-${n.need}`, `${location.name}: ${n.label}`, () => setAll(location.id, n.need)))}
               </tr>,
@@ -258,7 +268,7 @@ function SubUserPanel({ user, locations, onData }: { user: SubUser; locations: L
       ) : null}
       <AccessTable locations={locations} draft={draft} onChange={(next) => { setDraft(next); setSaved(false); }} />
       <p className="rounded border border-[#CBD5E2] bg-[#F1F5FA] px-4 py-3 text-[13px] leading-relaxed text-[#40566D]">
-        <b className="text-[#192839]">View</b> sees the dashboards and the 3D view. <b className="text-[#192839]">Edit</b> changes layout, equipment, device mapping and time settings. <b className="text-[#192839]">Delete</b> removes a dashboard. No box ticked means the sub-user does not see that location or floor at all.
+        <b className="text-[#192839]">Dashboard</b> and <b className="text-[#192839]">3D View</b> open that view of the location, each on its own. <b className="text-[#192839]">View</b> shows the floor in the views that are open. <b className="text-[#192839]">Edit</b> changes layout, equipment, device mapping and time settings. <b className="text-[#192839]">Delete</b> removes a dashboard. No box ticked means the sub-user does not see that location or floor at all.
       </p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {error ? <p role="alert" data-testid="subuser-error" className="min-w-0 flex-1 text-[13px] text-[#B42318]">{error}</p> : saved ? <p role="status" data-testid="access-saved" className="min-w-0 flex-1 text-[13px] text-[#008542]">Access saved.</p> : <span className="flex-1" />}

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
@@ -28,6 +29,17 @@ process.env.FLOOR_SETTINGS_FILE ||= path.join(os.tmpdir(), `e2e-floor-settings-$
 process.env.SUBUSERS_FILE ||= path.join(os.tmpdir(), `e2e-sub-users-${PORT}.json`);
 process.env.ACCESS_SECRET ||= `e2e-${PORT}-${Date.now()}-${Math.random()}`;
 
+// A dashboard or a 3D view opens for a signed-in person only (the master user or a sub-user). The
+// tests of the features run as the master user: a session signed with the tests' own key, as the
+// server signs one after the Admin's password is verified. The Security Mode tests sign in themselves.
+const master = (() => {
+  const body = Buffer.from(JSON.stringify({ userId: "Aaditya01", role: "admin", displayName: "Aaditya", kind: "access", exp: Date.now() + 8 * 60 * 60 * 1000 })).toString("base64url");
+  return `${body}.${createHmac("sha256", Buffer.from(process.env.ACCESS_SECRET!)).update(body).digest("base64url")}`;
+})();
+// For the tests that send a Cookie header of their own.
+process.env.E2E_MASTER_COOKIE = master;
+const loaderOff = [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "bms-loader", value: "off" }] }];
+
 export default defineConfig({
   testDir: "./src/tests",
   outputDir: "./test-results",
@@ -39,13 +51,17 @@ export default defineConfig({
     screenshot: "only-on-failure",
     // The 4-second loading screen is switched off for the tests of the other features;
     // loading.spec.ts switches it back on.
-    storageState: {
-      cookies: [],
-      origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "bms-loader", value: "off" }] }],
-    },
+    storageState: { cookies: [], origins: loaderOff },
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: /security\.spec\.ts/ },
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: { cookies: [{ name: "bms_access", value: master, domain: "localhost", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }], origins: loaderOff },
+      },
+      testIgnore: /security\.spec\.ts/,
+    },
     // Security Mode is one setting for the whole server, so its tests run alone, after the others.
     { name: "security", use: { ...devices["Desktop Chrome"] }, testMatch: /security\.spec\.ts/, dependencies: ["chromium"] },
   ],
