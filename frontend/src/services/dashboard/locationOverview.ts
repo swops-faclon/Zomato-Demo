@@ -76,7 +76,10 @@ function layoutFloor(organisation: string, key: string, name: string, number: nu
   const store = key === "4" ? organisation : floorKey(organisation, key);
   const layout = readFloor4Layout(store);
   const devices = layoutDevices(store);
-  return { key, name, number, href, devices: devices.size, equipment: floor4EquipmentList(layout).length, zones: layout.zones.length };
+  // A floor drawn from its design: its tiles are its equipment and the names on its plan its zones.
+  const { design } = layout;
+  const equipment = design ? design.sections.reduce((n, s) => n + (s.kind === "fields" ? 1 : s.items.length), 0) : floor4EquipmentList(layout).length;
+  return { key, name, number, href, devices: devices.size, equipment, zones: design ? design.areas.length : layout.zones.length };
 }
 
 function fifthFloor(organisation: string): FloorOverview {

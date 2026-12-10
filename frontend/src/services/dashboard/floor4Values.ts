@@ -31,8 +31,8 @@ export async function getFloor4Values(session: { token: string; organisation?: s
     const source = mapping[w.id];
     return source.mode === "sensor" && !floor4Daily(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
   });
-  /** A table row that reads the asked range in place of today. */
-  const ranged = (w: (typeof widgets)[number]) => rows === "period" && w.type === "Table row";
+  /** A table row that reads the asked range in place of today; a design's energy meter always reads the asked range. */
+  const ranged = (w: (typeof widgets)[number]) => !!w.periodEnergy || (rows === "period" && w.type === "Table row");
   const metersOf = (pick: (w: (typeof widgets)[number]) => boolean) =>
     widgets.flatMap((w) => {
       const source = mapping[w.id];
@@ -48,8 +48,8 @@ export async function getFloor4Values(session: { token: string; organisation?: s
       console.error("[floor4] daily consumption:", (e as Error)?.message);
       return null;
     });
-  // Yesterday is asked for only when a card (not a table row) is compared with it.
-  const compared = widgets.some((w) => mapping[w.id].mode === "sensor" && floor4Daily(w) && w.type !== "Table row");
+  // Yesterday is asked for only when a card (not a table row, not a meter of the asked range) is compared with it.
+  const compared = widgets.some((w) => mapping[w.id].mode === "sensor" && floor4Daily(w) && !ranged(w) && w.type !== "Table row");
   const [latest, used, usedBefore, usedInRange] = await Promise.all([
     pairs.length ? getLastDataPoints(session.token, pairs) : Promise.resolve([]),
     // A read that fails leaves the rows with no value; the rest of the page is still shown.

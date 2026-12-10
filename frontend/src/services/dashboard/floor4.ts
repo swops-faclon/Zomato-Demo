@@ -11,6 +11,7 @@
  */
 import type { CalloutData, CalloutId, DashboardData } from "./types";
 import type { IconName } from "@/components/dashboard/icons";
+import { designWidgets, type FloorDesign } from "./design";
 
 /** How a cluster is read for a data card: energy used, or the average of its members; and over which time. */
 export interface ClusterRead {
@@ -28,6 +29,8 @@ export interface Floor4Widget {
   type: WidgetType;
   /** Present on a data card: it can be mapped to a cluster in place of a device and sensor. */
   cluster?: ClusterRead;
+  /** A meter of a design's energy card: mapped to a device and sensor, it shows the energy used over the page's time range. */
+  periodEnergy?: true;
 }
 
 /** A zone of the floor plan: its box at x, y of the drawing and the corner points of its boundary (none: no boundary). */
@@ -77,6 +80,11 @@ export interface Floor4Extra {
 }
 
 export const FLOOR4_LAYOUT = {
+  /**
+   * An added floor whose page is drawn from its uploaded design (design.ts): its cards, tiles, plan and
+   * names on the plan, in the design's places. None: the page is drawn from the lists below.
+   */
+  design: null as FloorDesign | null,
   /** The places of the equipment on the plan, by the equipment's id. Set in EDIT FLOOR LAYOUT; with none, a thing stands where the first picture draws it. */
   places: {} as Record<string, Floor4Place>,
   /** Other equipment of the floor, with no dashboard card. */
@@ -265,7 +273,7 @@ export const yogaWidget = (location: string) => `${location}-total`;
  * consumption. Mapped to a device and sensor, it shows what the meter used today (00:00 to now), never
  * the meter's running reading.
  */
-export const floor4Daily = (w: Floor4Widget) => w.type === "Table row" || (w.cluster?.read === "consumption" && w.cluster.range === "today");
+export const floor4Daily = (w: Floor4Widget) => !!w.periodEnergy || w.type === "Table row" || (w.cluster?.read === "consumption" && w.cluster.range === "today");
 
 /** The known figures added up; null when none is known. */
 const added = (figures: (number | null)[]) => {
@@ -275,6 +283,8 @@ const added = (figures: (number | null)[]) => {
 
 /** Every data-driven element of the 4th-floor page, read from its layout, in the order of the page. */
 export function floor4Widgets(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Widget[] {
+  // A floor drawn from its design has the design's elements, and no other.
+  if (layout.design) return designWidgets(layout.design);
   const { energy, hvac } = layout;
   return [
     ...layout.kpis.map((k): Floor4Widget => ({ id: k.id, name: k.title, type: "Card", cluster: k.cluster })),

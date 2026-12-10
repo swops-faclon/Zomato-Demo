@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { floorOfKey } from "./floors";
+import { DESIGN_KINDS, DESIGN_LABEL_MAX, type FloorDesign } from "./design";
 import { applyFloor4Custom, floor4Custom, floor4EquipmentList, FLOOR4_CATEGORY_MAX, FLOOR4_EXTRA_MAX, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Extra, type Floor4Item, type Floor4Layout, type Floor4Place, type Floor4Zone } from "./floor4";
 
 /**
@@ -29,6 +30,8 @@ interface SavedOrg {
   extras?: Floor4Extra[];
   /** What the last reading of the picture found (floorDetect.ts), kept for the summary. */
   detected?: unknown;
+  /** An added floor drawn from its uploaded design (design.ts, designReader.ts). */
+  design?: FloorDesign;
 }
 
 function readAll(): Record<string, SavedOrg> {
@@ -181,10 +184,23 @@ function zonesOf(organisation: string | undefined): Floor4Zone[] | null {
   return saved ? cleanZones(saved, FLOOR4_LAYOUT.zones, false) : null;
 }
 
+/** A saved design in the shape the page draws; anything else is no design. Only the server writes one. */
+function designOf(raw: unknown): FloorDesign | null {
+  const d = raw as FloorDesign | null | undefined;
+  const box = (b: unknown) => typeof b === "object" && b !== null && ["x", "y", "w", "h"].every((k) => typeof (b as Record<string, unknown>)[k] === "number");
+  if (!d || d.v !== 1 || typeof d.frame?.w !== "number" || typeof d.frame?.h !== "number" || !Array.isArray(d.sections) || !Array.isArray(d.areas) || !Array.isArray(d.notes)) return null;
+  if (d.plan !== null && !box(d.plan)) return null;
+  if (!d.sections.every((s) => typeof s.id === "string" && typeof s.title === "string" && box(s.box) && Array.isArray(s.items) && s.items.every((i) => typeof i.id === "string" && typeof i.label === "string" && box(i.box)))) return null;
+  if (!d.areas.every((a) => typeof a.id === "string" && typeof a.name === "string" && box(a.box))) return null;
+  return d;
+}
+
 /** The layout of an organisation's 4th-floor page: its own lists and zones when it saved any, else the first-drawn layout. */
 export function readFloor4Layout(organisation: string | undefined): Floor4Layout {
-  const layout = applyFloor4Custom(customOf(organisation), zonesOf(organisation));
+  const base = applyFloor4Custom(customOf(organisation), zonesOf(organisation));
   const saved = organisation ? readAll()[organisation] : undefined;
+  const design = added(organisation) ? designOf(saved?.design) : null;
+  const layout = design ? { ...base, design } : base;
   if (!saved?.places && !saved?.extras) return layout;
   const extras = cleanExtras(saved.extras, false);
   return { ...layout, extras, places: cleanPlaces(saved.places, { ...layout, extras }, false) };
@@ -244,15 +260,28 @@ function cleanPlaces(raw: unknown, layout: Floor4Layout, strict: boolean): Recor
 }
 
 /**
+ * The zones, lists and places are a floor's layout built by hand. A floor drawn from a design with cards
+ * is changed with EDIT DESIGN, so they are refused there; a floor whose design is its plan alone (no card)
+ * is built by hand from that plan: the first save of them takes the design away, and the picture stays.
+ */
+function byHand(organisation: string): Partial<SavedOrg> {
+  const design = readFloor4Layout(organisation).design;
+  if (!design) return {};
+  if (design.sections.length) throw new LayoutError("This floor is drawn from its uploaded design. Change it with EDIT DESIGN, or upload a picture of a floor plan to build it by hand.");
+  return { design: undefined };
+}
+
+/**
  * Saves where the equipment stands on the plan, and the equipment with no dashboard card (EDIT FLOOR
  * LAYOUT). `extras` left out keeps the saved ones. Names and places only: no device, sensor or mapping is read or changed.
  */
 export function saveFloor4Places(session: { organisation?: string }, sent: { places?: unknown; extras?: unknown }): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the floor layout cannot be saved. Sign in again with a new SSO token.");
+  const drop = byHand(session.organisation);
   const layout = readFloor4Layout(session.organisation);
   const extras = sent.extras === undefined ? layout.extras : cleanExtras(sent.extras, true);
-  const places = cleanPlaces(sent.places ?? {}, { ...layout, extras }, true);
-  writeOrg(session.organisation, (old) => ({ ...old, extras, places }));
+  const places = cleanPlaces(sent.places ?? {}, { ...layout, design: null, extras }, true);
+  writeOrg(session.organisation, (old) => ({ ...old, ...drop, extras, places }));
   return readFloor4Layout(session.organisation);
 }
 
@@ -267,17 +296,19 @@ export function keepFloor4Detected(organisation: string, detected: unknown) {
 /** Saves the zones of the floor plan an organisation's user sent, and gives the layout with them. */
 export function saveFloor4Zones(session: { organisation?: string }, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the floor plan cannot be saved. Sign in again with a new SSO token.");
+  const drop = byHand(session.organisation);
   const zones = cleanZones(sent, readFloor4Layout(session.organisation).zones, true, added(session.organisation)) as Floor4Zone[];
-  writeOrg(session.organisation, (old) => ({ ...old, zones }));
+  writeOrg(session.organisation, (old) => ({ ...old, ...drop, zones }));
   return readFloor4Layout(session.organisation);
 }
 
 /** Saves the lists an organisation's user sent, and gives the layout made from them. */
 export function saveFloor4Layout(session: { organisation?: string }, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the layout cannot be saved. Sign in again with a new SSO token.");
+  const drop = byHand(session.organisation);
   const custom = clean(sent, floor4Custom(readFloor4Layout(session.organisation)), true, added(session.organisation)) as Floor4Custom;
-  writeOrg(session.organisation, (old) => ({ ...old, custom }));
-  return applyFloor4Custom(custom, zonesOf(session.organisation));
+  writeOrg(session.organisation, (old) => ({ ...old, ...drop, custom }));
+  return readFloor4Layout(session.organisation);
 }
 
 /**
@@ -291,11 +322,73 @@ export function startFloorFromStandard(session: { organisation?: string }): { la
   if (!added(session.organisation)) throw new LayoutError("Only a floor that was added can start from the standard layout.");
   const now = readFloor4Layout(session.organisation);
   if (now.zones.length || floor4EquipmentList(now).length) throw new LayoutError("This floor already has zones or equipment. The standard layout is only for a floor that is still empty.");
+  if (now.design && (now.design.sections.length || now.design.areas.length)) throw new LayoutError("This floor is drawn from its own design. The standard layout is only for a floor that is still empty.");
   const drawing = readFileSync(/* turbopackIgnore: true */ path.join(process.cwd(), "public", "dashboard", "floorplan-4.svg"));
   const image = saveFloor4Image(session, drawing);
-  writeOrg(session.organisation, (old) => ({ ...old, custom: floor4Custom(), zones: FLOOR4_LAYOUT.zones.map((z) => ({ id: z.id, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area })), places: {}, extras: [] }));
+  writeOrg(session.organisation, (old) => ({ ...old, design: undefined, custom: floor4Custom(), zones: FLOOR4_LAYOUT.zones.map((z) => ({ id: z.id, title: z.title, color: z.color, x: z.x, y: z.y, area: z.area })), places: {}, extras: [] }));
   return { layout: readFloor4Layout(session.organisation), image };
 }
+
+/* A floor drawn from its uploaded design. */
+
+/**
+ * An added floor takes the design read from its uploaded picture (designReader.ts): `picture` (the plan
+ * of the design, or the picture itself when it has no plan) becomes its picture, and the design its page.
+ * The floor's own lists, zones and equipment places go: the design is its whole layout. Names and layout
+ * only: no device, sensor or mapping is read or changed here.
+ */
+export function saveFloorDesign(session: { organisation?: string }, design: FloorDesign, picture: Buffer): Floor4Layout {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the design cannot be saved. Sign in again with a new SSO token.");
+  if (!added(session.organisation)) throw new LayoutError("Only a floor that was added can be drawn from a design.");
+  saveFloor4Image(session, picture);
+  writeOrg(session.organisation, (old) => ({ ...old, design, custom: undefined, zones: [], places: {}, extras: [], detected: undefined }));
+  return readFloor4Layout(session.organisation);
+}
+
+/**
+ * Changes a floor's design as its user checked it: the names of its cards, tiles and plan names, what
+ * each card's tiles are, and which of them stay. Places and colours stay as the design draws them.
+ * `sent` is { sections: [{ id, title, kind, items: [{ id, label }] }], areas: [{ id, name }] }: what is
+ * left out is taken away.
+ */
+export function editFloorDesign(session: { organisation?: string }, sent: unknown): Floor4Layout {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the design cannot be saved. Sign in again with a new SSO token.");
+  const design = readFloor4Layout(session.organisation).design;
+  if (!design) throw new LayoutError("This floor is not drawn from a design. Upload a design first.");
+  const body = (typeof sent === "object" && sent !== null ? sent : {}) as { sections?: unknown; areas?: unknown };
+  if (!Array.isArray(body.sections) || !Array.isArray(body.areas)) throw new LayoutError("Send the design's cards and plan names as lists.");
+  const named = (raw: unknown, what: string) => {
+    const name = label(raw);
+    if (!name) throw new LayoutError(`Give every ${what} a name.`);
+    if (name.length > DESIGN_LABEL_MAX) throw new LayoutError(`A name can have at most ${DESIGN_LABEL_MAX} characters.`);
+    return name;
+  };
+  const byId = <T,>(list: unknown[]) => new Map(list.filter((e): e is T & { id: string } => typeof e === "object" && e !== null && typeof (e as { id?: unknown }).id === "string").map((e) => [e.id, e]));
+  const sentSections = byId<{ title?: unknown; kind?: unknown; items?: unknown }>(body.sections);
+  const sentAreas = byId<{ name?: unknown }>(body.areas);
+  const sections = design.sections.flatMap((s) => {
+    const e = sentSections.get(s.id);
+    if (!e) return [];
+    const title = named(e.title, "card");
+    const kind = DESIGN_KINDS.find((k) => k.kind === e.kind)?.kind ?? s.kind;
+    const sentItems = byId<{ label?: unknown }>(Array.isArray(e.items) ? e.items : []);
+    const items = s.items.flatMap((i) => (sentItems.has(i.id) ? [{ ...i, label: named(sentItems.get(i.id)?.label, "tile") }] : []));
+    return [{ ...s, title, kind, items }];
+  });
+  const areas = design.areas.flatMap((a) => (sentAreas.has(a.id) ? [{ ...a, name: named(sentAreas.get(a.id)?.name, "name on the plan") }] : []));
+  writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, sections, areas } }));
+  return readFloor4Layout(session.organisation);
+}
+
+/** Build by hand: the floor's design is taken away; its picture (the plan) stays, and the zones and lists are built with the editors. */
+export function dropFloorDesign(session: { organisation?: string }): Floor4Layout {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the design cannot be changed. Sign in again with a new SSO token.");
+  writeOrg(session.organisation, (old) => ({ ...old, design: undefined }));
+  return readFloor4Layout(session.organisation);
+}
+
+/** The design of a floor, as saved; null when it has none. */
+export const readFloorDesign = (organisation: string | undefined): FloorDesign | null => readFloor4Layout(organisation).design;
 
 /* The picture of the floor plan. */
 

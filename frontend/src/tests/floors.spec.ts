@@ -140,6 +140,14 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor", "6th Floor"]);
   await expect(page.getByTestId("floor-tab-6")).toHaveAttribute("aria-current", "page");
   const api = `/api/floors/${six.id}`;
+  // The picture is a floor plan with no card and no name on it: the page shows the plan alone (no standard card),
+  // and the floor is built by hand from it, as below.
+  await expect(page.getByTestId("design-plan-only")).toBeVisible();
+  await expect(page.getByTestId("designed-floor")).toHaveAttribute("data-cards", "0");
+  await expect(page.getByTestId("kpi-consumption")).toHaveCount(0);
+  await expect(page.getByTestId("design-plan").locator("img")).toHaveAttribute("src", new RegExp(`^${api}/image\\?v=\\d+$`));
+  await page.getByTestId("f4-design-off").click();
+  await expect(page.getByTestId("floor-plan")).toBeVisible();
   const picture = page.getByTestId("floor-plan").locator("image").first();
   await expect(picture).toHaveAttribute("href", new RegExp(`^${api}/image\\?v=\\d+$`));
   const served = await page.request.get((await picture.getAttribute("href"))!);

@@ -20,7 +20,7 @@ export function Floor4Info({ layout, image }: { layout: Floor4Layout; image: str
           ["Floor name", name],
           ["Level of the building", String(number)],
           ["Layout picture", image ? "Uploaded picture" : record ? "None yet" : "Built-in drawing"],
-          ["Zones · Equipment", `${layout.zones.length} · ${total}`],
+          layout.design ? ["Cards · Names on the plan", `${layout.design.sections.length} · ${layout.design.areas.length}`] : ["Zones · Equipment", `${layout.zones.length} · ${total}`],
         ].map(([title, value]) => (
           <div key={title} className="rounded border border-[#CBD5E2] bg-[#F1F5FA] px-3 py-2">
             <dt className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#40566D]">{title}</dt>

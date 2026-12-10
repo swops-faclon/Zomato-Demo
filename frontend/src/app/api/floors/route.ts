@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     if (!form) throw new FloorError("Send the floor as a form with its name, its level and its picture.");
     const sent = form.get("image");
     if (sent instanceof Blob && sent.size > FLOOR4_IMAGE_MAX) throw new FloorError("The image is larger than 5 MB.");
-    const floor = createFloor(session, { name: form.get("name"), number: form.get("number"), location: form.get("location") }, sent instanceof Blob ? Buffer.from(await sent.arrayBuffer()) : null);
+    const floor = await createFloor(session, { name: form.get("name"), number: form.get("number"), location: form.get("location") }, sent instanceof Blob ? Buffer.from(await sent.arrayBuffer()) : null);
     return NextResponse.json({ success: true, data: { floor, floors: readFloors(session.organisation) } }, noStore);
   } catch (e) {
     if (e instanceof FloorError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });

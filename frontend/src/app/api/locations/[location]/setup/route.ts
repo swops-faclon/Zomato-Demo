@@ -11,7 +11,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ lo
   const session = await getSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
-    const made = setUpLocation(session, (await params).location);
+    const made = await setUpLocation(session, (await params).location);
     return NextResponse.json({ success: true, data: { made, floors: readFloors(session.organisation) } }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof FloorError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });

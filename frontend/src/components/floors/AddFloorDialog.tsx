@@ -11,8 +11,9 @@ const field = "w-full rounded border border-[#CBD5E2] bg-white px-3 py-2 text-[1
 
 /**
  * Add New Floor: the floor's name, its level in the building and the picture of its layout, with a
- * preview before it is saved. The new floor gets the complete dashboard, editors and 3D view of the
- * existing floors, with nothing of another floor in it: no zone, no equipment and no device mapped.
+ * preview before it is saved. The picture is read on the server when the floor is saved: a picture of the
+ * floor's dashboard design gives the floor its cards, tiles, plan and names in the design's places; a picture
+ * of a floor plan alone gives the plan. Nothing of another floor is in it and no device is mapped.
  */
 export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onClose }: { /** The floors of this location. */ floors: FloorRecord[]; /** The location the floor is added to; left out, Gurgaon. */ location?: LocationInfo; onAdded: (floor: FloorRecord, floors: FloorRecord[]) => void; onClose: () => void }) {
   const free = location.levels.filter((n) => !floors.some((f) => f.number === n));
@@ -83,7 +84,7 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
         <header className="flex shrink-0 items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
             <h2 id="floor-add-title" className="text-[17px] font-semibold leading-tight">Add New Floor{location.builtIn ? "" : ` · ${location.name}`}</h2>
-            <p className="text-[12.5px] text-[#40566D]">The new floor gets the complete dashboard, the editors and the 3D view of the existing floors, with a configuration of its own.</p>
+            <p className="text-[12.5px] text-[#40566D]">The floor’s page is drawn from the picture you upload: its cards, tiles, floor plan and names, in the picture’s own layout.</p>
           </div>
           <button type="button" aria-label="Close" data-testid="floor-add-close" onClick={onClose} disabled={busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
         </header>
@@ -101,7 +102,7 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
               <span className="mt-1.5 block text-[12px] font-normal leading-relaxed text-[#40566D]">{location.builtIn ? "Where the floor stands in the 3D building. Level 1 is the reception; levels 4 and 5 are the existing floors." : `Where the floor stands in the 3D building of ${location.name}.`}</span>
             </label>
             <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-[#40566D]">FLOOR LAYOUT IMAGE</p>
+              <p className="mb-1.5 text-[12.5px] font-semibold text-[#40566D]">DASHBOARD DESIGN OR FLOOR LAYOUT IMAGE</p>
               <div
                 data-testid="floor-add-drop"
                 onDragOver={(e) => { e.preventDefault(); setOver(true); }}
@@ -129,9 +130,9 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
               )}
             </div>
             <ul className="mt-3 list-disc pl-5 text-[12.5px] leading-relaxed text-[#40566D]">
-              <li>The image becomes the floor plan of the dashboard and the floor of the 3D view.</li>
-              <li>The floor starts with no zone, no equipment and nothing mapped. Draw its zones with <b>EDIT FLOOR LAYOUT</b>, add its equipment with <b>EDIT LAYOUT</b> and map devices and sensors with <b>EDIT</b>.</li>
-              <li>No other floor is changed.</li>
+              <li>The picture is read when you save (a few seconds). A picture of the dashboard design gives the floor its cards with their tiles, colours and icons, the floor plan, its legend and the names on the plan, each in its place.</li>
+              <li>A picture of a floor plan alone gives the plan and the names written on it.</li>
+              <li>Nothing is mapped: map the devices and sensors with <b>EDIT</b>, and correct a name with <b>EDIT DESIGN</b>. No other floor is changed.</li>
             </ul>
           </div>
         </div>
@@ -139,7 +140,7 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
           {error ? <p role="alert" data-testid="floor-add-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">The floor is saved on the server for your organisation.</p>}
           <button type="button" data-testid="floor-add-cancel" onClick={onClose} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
           <button type="button" data-testid="floor-add-save" disabled={busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
-            {busy ? "Saving…" : "Save"}
+            {busy ? "Reading the picture…" : "Save"}
           </button>
         </footer>
       </section>
