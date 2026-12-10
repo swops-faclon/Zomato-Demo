@@ -454,9 +454,11 @@ test("time picker: default look, options and panel match the design", async ({ p
   const month = presetPeriod("currentMonth", Date.now());
   await expect(page.getByTestId("time-dates")).toHaveText(describePeriod(month));
   const box = (await picker.boundingBox())!;
-  // At the left of the top bar, which is straight under the strip of floor tabs.
-  const tabs = (await page.getByTestId("floor-tabs").boundingBox())!;
-  expect(tabs.y).toBeLessThan(40);
+  // At the left of the top bar, which is straight under the strip of floor tabs; the tabs are under the location bar.
+  const tabs = (await page.locator('[data-testid="floor-tabs"]:visible').boundingBox())!;
+  const bar = (await page.locator('[data-testid="location-bar"]:visible').boundingBox())!;
+  expect(bar.y).toBeLessThan(40);
+  expect(tabs.y - (bar.y + bar.height)).toBeLessThan(40);
   expect(box.x).toBeLessThan(40);
   expect(box.y - (tabs.y + tabs.height)).toBeLessThan(40);
   await picker.screenshot({ path: "test-results/screenshots/time-picker-closed.png" });
@@ -602,8 +604,10 @@ test("a session IOsense rejects is ended and the empty layout is shown", async (
     { name: "iosense_session", value: encodeURIComponent(JSON.stringify({ token: "not-a-real-jwt" })), url: baseURL! },
   ]);
   await page.goto("/gurgaon");
-  await expect(page).toHaveURL(/\/gurgaon$/);
-  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "false");
+  // The session is ended and the locations page opens, signed out; no reading is shown.
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("locations-page")).toBeVisible();
+  await expect(page.getByTestId("dashboard")).toHaveCount(0);
   expect((await context.cookies()).find((c) => c.name === "iosense_session")).toBeUndefined();
 });
 

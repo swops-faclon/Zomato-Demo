@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { PasswordField } from "./PasswordField";
 
 const field = "mt-1.5 w-full rounded border border-[#CBD5E2] bg-white px-3 py-2 text-[14px] text-[#192839] outline-none focus:border-[#2F55D4] focus:shadow-[0_0_0_3px_rgba(47,85,212,0.15)]";
 const label = "block text-[12.5px] font-semibold text-[#40566D]";
@@ -63,7 +64,7 @@ export function AccessSignIn() {
           </label>
           <label className={label}>
             PASSWORD
-            <input type="password" autoComplete="current-password" value={password} maxLength={200} data-testid="signin-password" onChange={(e) => { setPassword(e.target.value); setError(""); }} className={field} />
+            <PasswordField autoComplete="current-password" value={password} maxLength={200} data-testid="signin-password" onChange={(e) => { setPassword(e.target.value); setError(""); }} className={field} />
           </label>
           {error ? <p role="alert" data-testid="signin-error" className="text-[13px] text-[#B42318]">{error}</p> : null}
           <button type="submit" disabled={busy} data-testid="signin-submit" className="min-h-[44px] cursor-pointer rounded bg-[#2F55D4] px-4 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">

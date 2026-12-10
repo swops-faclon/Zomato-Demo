@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { NO_GRANT, type Access, type Grant, type Need } from "@/security/grants";
 import type { SubUser } from "@/security/subUsers";
+import { PASSWORD_RULE, PasswordField } from "./PasswordField";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 
 export interface AdminData {
@@ -108,8 +109,9 @@ function AddSubUser({ seen, onAdded, onClose }: { seen: AdminData["seen"]; onAdd
             <input type="text" autoComplete="off" value={loginId} maxLength={40} data-testid="subuser-login" onChange={(e) => setLoginId(e.target.value)} className={field} />
           </label>
           <label className={label}>
-            PASSWORD (AT LEAST 8 CHARACTERS)
-            <input type="password" autoComplete="new-password" value={password} maxLength={200} data-testid="subuser-password" onChange={(e) => setPassword(e.target.value)} className={field} />
+            PASSWORD
+            <PasswordField autoComplete="new-password" value={password} maxLength={200} data-testid="subuser-password" onChange={(e) => setPassword(e.target.value)} className={field} />
+            <span data-testid="subuser-password-rule" className="mt-1 block text-[12px] font-normal normal-case tracking-normal text-[#40566D]">{PASSWORD_RULE}</span>
           </label>
         </>
       )}
@@ -239,8 +241,9 @@ function SubUserPanel({ user, locations, onData }: { user: SubUser; locations: L
       {newPassword !== null ? (
         <form className="flex flex-wrap items-end gap-3 rounded-lg border border-[#CBD5E2] bg-white px-5 py-4" onSubmit={(e) => { e.preventDefault(); void run(() => send(url, "PUT", { password: newPassword }), () => setNewPassword(null)); }}>
           <label className={`${label} min-w-[220px] flex-1`}>
-            NEW PASSWORD (AT LEAST 8 CHARACTERS)
-            <input type="password" autoComplete="new-password" value={newPassword} maxLength={200} data-testid="subuser-new-password" onChange={(e) => setNewPassword(e.target.value)} className={field} />
+            NEW PASSWORD
+            <PasswordField autoComplete="new-password" value={newPassword} maxLength={200} data-testid="subuser-new-password" onChange={(e) => setNewPassword(e.target.value)} className={field} />
+            <span className="mt-1 block text-[12px] font-normal normal-case tracking-normal text-[#40566D]">{PASSWORD_RULE}</span>
           </label>
           <button type="button" disabled={busy} onClick={() => setNewPassword(null)} className={plain}>Cancel</button>
           <button type="submit" disabled={busy} data-testid="subuser-new-password-save" className={primary}>Save password</button>

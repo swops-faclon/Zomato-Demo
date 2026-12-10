@@ -176,7 +176,18 @@ test("Administration: only the right password opens it, and a sub-user is held t
   await page.getByTestId("subuser-name").fill("Test Viewer");
   await page.getByTestId("subuser-login").fill(SUB_LOGIN);
   await page.getByTestId("subuser-password").fill(SUB_PASSWORD);
+  // The eye button shows what is typed and hides it again.
   await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "password");
+  await page.getByTestId("subuser-password-eye").click();
+  await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "text");
+  await expect(page.getByTestId("subuser-password")).toHaveValue(SUB_PASSWORD);
+  await page.getByTestId("subuser-password-eye").click();
+  await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "password");
+  // A password with no upper-case letter, number or special character is refused by the server.
+  for (const weak of ["alllowercase1!", "NoNumberHere!", "NoSpecial123"]) {
+    const refused = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Weak", loginId: `weak-${weak.length}`, password: weak } });
+    expect(refused.status(), weak).toBe(400);
+  }
   await page.getByTestId("subuser-add-save").click();
   await expect(page.getByTestId("access-table")).toBeVisible();
   // Access: all of Mumbai to view, one floor of Bangalore to edit.

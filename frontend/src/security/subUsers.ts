@@ -126,6 +126,8 @@ const hashOf = (password: string) => {
 };
 function passwordOf(raw: unknown): string {
   if (typeof raw !== "string" || raw.length < 8) throw new SubUserError("Give a password of at least 8 characters.");
+  // The rule of 2026-12-10: an upper-case letter, a number and a special character.
+  if (!/[A-Z]/.test(raw) || !/[0-9]/.test(raw) || !/[^A-Za-z0-9\s]/.test(raw)) throw new SubUserError("The password needs an upper-case letter, a number and a special character (for example @, #, ! or $).");
   if (raw.length > 200) throw new SubUserError("The password is too long.");
   return raw;
 }
