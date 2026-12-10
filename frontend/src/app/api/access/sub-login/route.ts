@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   } catch {
     // Not JSON: refused below like any wrong entry.
   }
-  const loginId = text(body.loginId, 60);
+  const loginId = text(body.loginId, 120);
   const password = text(body.password);
   const found = loginId && password ? verifySubUser(loginId, password) : null;
   if (!found) {

@@ -19,7 +19,7 @@ export interface SubUser {
   id: string;
   kind: "app" | "iosense";
   name: string;
-  /** app: the login name (kept in lower case). */
+  /** app: the login, an e-mail address (kept in lower case; accounts made before 2026-12-10 may hold a plain name). */
   loginId?: string;
   /** iosense: the e-mail address of the IOsense login (kept in lower case). */
   email?: string;
@@ -154,10 +154,11 @@ export function addSubUser(organisation: string | undefined, sent: { kind?: unkn
     const seen = (all[org]?.seen ?? []).find((s) => s.email.toLowerCase() === email);
     if (seen) user.iosenseUserId = seen.userId;
   } else {
-    const loginId = line(sent.loginId, 40).toLowerCase();
-    if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(loginId)) throw new SubUserError("Give a login name of 3 to 40 letters, digits, dots, dashes or underscores.");
+    // The login name of an app account is the person's e-mail address (the rule of 2026-12-10).
+    const loginId = line(sent.loginId, 120).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(loginId)) throw new SubUserError("Give the person's e-mail address as the login, for example name@company.com.");
     // A login name is one person's in the whole application, so a sign-in finds one account only.
-    if (Object.values(all).some((o) => o.users.some((u) => u.loginId === loginId))) throw new SubUserError("This login name is in use. Choose another one.");
+    if (Object.values(all).some((o) => o.users.some((u) => u.loginId === loginId))) throw new SubUserError("This e-mail address is in use as a login. Choose another one.");
     user.loginId = loginId;
     user.password = hashOf(passwordOf(sent.password));
   }

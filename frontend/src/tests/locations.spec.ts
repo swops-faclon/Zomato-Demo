@@ -13,7 +13,7 @@ const sessionCookie = process.env.E2E_SESSION_COOKIE;
 const SHOTS = process.env.E2E_SHOTS;
 const ADMIN_ID = "Aaditya01";
 const ADMIN_PASSWORD = `L-${randomBytes(9).toString("base64url")}$1`;
-const SUB_LOGIN = `viewer-${randomBytes(3).toString("hex")}`;
+const SUB_LOGIN = `viewer-${randomBytes(3).toString("hex")}@example.com`;
 const SUB_PASSWORD = `S-${randomBytes(9).toString("base64url")}$2`;
 
 type Floor = { id: string; number: number; name: string; location?: string };
@@ -185,7 +185,7 @@ test("Administration: only the right password opens it, and a sub-user is held t
   await expect(page.getByTestId("subuser-password")).toHaveAttribute("type", "password");
   // A password with no upper-case letter, number or special character is refused by the server.
   for (const weak of ["alllowercase1!", "NoNumberHere!", "NoSpecial123"]) {
-    const refused = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Weak", loginId: `weak-${weak.length}`, password: weak } });
+    const refused = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Weak", loginId: `weak-${weak.length}@example.com`, password: weak } });
     expect(refused.status(), weak).toBe(400);
   }
   await page.getByTestId("subuser-add-save").click();
@@ -203,6 +203,8 @@ test("Administration: only the right password opens it, and a sub-user is held t
     expect(text).not.toContain(SUB_PASSWORD);
     expect(text).not.toMatch(/"hash"|"salt"/);
   }
+  // The login is an e-mail address: a plain name is refused.
+  expect((await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Plain", loginId: "plain-name", password: SUB_PASSWORD } })).status()).toBe(400);
   // The same login name is not taken twice, and the first sub-user is not written over.
   const twice = await admin.request.post("/api/admin/sub-users", { data: { kind: "app", name: "Other", loginId: SUB_LOGIN, password: SUB_PASSWORD } });
   expect(twice.status()).toBe(400);
@@ -253,7 +255,7 @@ test("Administration: only the right password opens it, and a sub-user is held t
   expect((await sub.request.delete(`/api/floors/${bangalore[0].id}`)).status()).toBe(403);
   expect((await sub.request.delete(`/api/floors/${mumbai[0].id}`)).status()).toBe(403);
   expect((await sub.request.post("/api/locations/mumbai/setup")).status()).toBe(403);
-  expect((await sub.request.post("/api/admin/sub-users", { data: { kind: "app", name: "x", loginId: "x-one", password: SUB_PASSWORD } })).status()).toBe(403);
+  expect((await sub.request.post("/api/admin/sub-users", { data: { kind: "app", name: "x", loginId: "x-one@example.com", password: SUB_PASSWORD } })).status()).toBe(403);
   const seen = await floorsOf(sub.request, "bangalore");
   expect(seen.map((f) => f.id)).toEqual([bangalore[0].id]);
 

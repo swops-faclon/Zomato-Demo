@@ -84,7 +84,7 @@ function AddSubUser({ seen, onAdded, onClose }: { seen: AdminData["seen"]; onAdd
         </label>
         <label className="flex cursor-pointer items-start gap-2">
           <input type="radio" name="subuser-kind" checked={kind === "app"} data-testid="subuser-kind-app" onChange={() => setKind("app")} className="mt-[3px] accent-[#2F55D4]" />
-          <span><b>App account.</b> A login name and a password made here, for a person with no IOsense login.</span>
+          <span><b>App account.</b> The person’s e-mail address as the login and a password made here, for a person with no IOsense login.</span>
         </label>
       </fieldset>
       <label className={label}>
@@ -105,8 +105,8 @@ function AddSubUser({ seen, onAdded, onClose }: { seen: AdminData["seen"]; onAdd
       ) : (
         <>
           <label className={label}>
-            LOGIN NAME
-            <input type="text" autoComplete="off" value={loginId} maxLength={40} data-testid="subuser-login" onChange={(e) => setLoginId(e.target.value)} className={field} />
+            EMAIL (USED AS THE LOGIN)
+            <input type="email" autoComplete="off" placeholder="name@company.com" value={loginId} maxLength={120} data-testid="subuser-login" onChange={(e) => setLoginId(e.target.value)} className={field} />
           </label>
           <label className={label}>
             PASSWORD
@@ -230,7 +230,7 @@ function SubUserPanel({ user, locations, onData }: { user: SubUser; locations: L
             {kindChip(user.kind)}
             <span data-testid="subuser-state" className={`${chip} ${user.suspended ? "border-[#B42318] bg-[#FDF5F4] text-[#B42318]" : "border-[#008542] bg-[#F3FBF4] text-[#008542]"}`}>{user.suspended ? "Suspended" : "Active"}</span>
           </div>
-          <p className="mt-0.5 truncate text-[13px] text-[#40566D]">{user.kind === "iosense" ? `${user.email} · the password is managed in IOsense` : `Login name: ${user.loginId} · the password is set and never shown`}</p>
+          <p className="mt-0.5 truncate text-[13px] text-[#40566D]">{user.kind === "iosense" ? `${user.email} · the password is managed in IOsense` : `Login: ${user.loginId} · the password is set and never shown`}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} data-testid="subuser-suspend" onClick={() => void run(() => send(url, "PUT", { suspended: !user.suspended }))} className={plain}>{user.suspended ? "Resume" : "Suspend"}</button>

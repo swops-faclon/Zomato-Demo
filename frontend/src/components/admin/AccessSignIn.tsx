@@ -21,7 +21,7 @@ export function AccessSignIn() {
   const [busy, setBusy] = useState(false);
   const signIn = async () => {
     if (busy) return;
-    if (!id.trim() || !password) return setError(who === "master" ? "Enter the User ID and the password." : "Enter the login name and the password.");
+    if (!id.trim() || !password) return setError(who === "master" ? "Enter the User ID and the password." : "Enter the e-mail address and the password.");
     setBusy(true);
     setError("");
     try {
@@ -59,8 +59,8 @@ export function AccessSignIn() {
         </div>
         <form className="flex flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
           <label className={label}>
-            {who === "master" ? "USER ID" : "LOGIN NAME"}
-            <input type="text" autoComplete="username" value={id} maxLength={60} data-testid="signin-id" onChange={(e) => { setId(e.target.value); setError(""); }} className={field} />
+            {who === "master" ? "USER ID" : "EMAIL"}
+            <input type="text" autoComplete="username" value={id} maxLength={120} data-testid="signin-id" onChange={(e) => { setId(e.target.value); setError(""); }} className={field} />
           </label>
           <label className={label}>
             PASSWORD
