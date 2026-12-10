@@ -7,13 +7,15 @@ import { PersonPanel, RolePanel, type PersonRow } from "./SubUserPanel";
 import { bad, chip, field, plain, quiet } from "./styles";
 
 type Picked = { kind: "role"; id: string } | { kind: "person"; key: string } | null;
+/** The drop-down's choice for the people with no IOsense role (and those set up here that IOsense does not list). */
+const NO_ROLE = "-";
 
 const matches = (record: SubUser, person: { userId: string; email: string }) => (!!person.userId && record.iosenseUserId === person.userId) || (!!person.email && record.email === person.email);
 
 /**
  * The User management tab: access by IOsense role. The master account's IOsense roles, each with the
- * access this application gives everybody in it; and every sub-user of the master account, as
- * IOsense lists them, with a search. A person's access is their roles' access, or their own (Custom).
+ * access this application gives everybody in it; and the sub-users of the master account, as
+ * IOsense lists them: not all at once, only those of the role chosen in the drop-down, or those a search finds. A person's access is their roles' access, or their own (Custom).
  * Every change is saved on the server, which also enforces it.
  */
 export function UserManagement({ data, onData }: { data: AdminData; onData: (next: AdminData) => void }) {
@@ -21,7 +23,7 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
   const { people } = iosense;
   const [picked, setPicked] = useState<Picked>(null);
   const [query, setQuery] = useState("");
-  // The role chosen in the drop-down: the list shows the people in it ("" = everybody).
+  // The role chosen in the drop-down: the list shows the people in it ("" = nobody until a role is chosen or a search typed).
   const [roleId, setRoleId] = useState("");
   const panel = useRef<HTMLDivElement>(null);
 
@@ -36,8 +38,12 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
   const roles = useMemo(() => people?.roles ?? [], [people]);
 
   const inRole = roles.find((r) => r.id === roleId) ?? null;
-  const members = inRole ? rows.filter((r) => r.roleIds.includes(inRole.id)) : rows;
+  const roleless = rows.filter((r) => r.roleIds.length === 0);
+  const noRole = roleId === NO_ROLE && roleless.length > 0;
+  const chosen = !!inRole || noRole;
   const words = query.trim().toLowerCase();
+  // A role chosen: its people. No role chosen: only what a search finds, in everybody.
+  const members = inRole ? rows.filter((r) => r.roleIds.includes(inRole.id)) : noRole ? roleless : words ? rows : [];
   const shown = words ? members.filter((r) => [r.name, r.email, ...r.roles].some((text) => text.toLowerCase().includes(words))) : members;
   const person = picked?.kind === "person" ? (rows.find((r) => r.key === picked.key) ?? null) : null;
   const role = picked?.kind === "role" ? (roles.find((r) => r.id === picked.id) ?? null) : null;
@@ -60,7 +66,7 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
   // A role chosen: its people are listed and its access opens on the right. "All sub-users": the whole list again.
   const chooseRole = (id: string) => {
     setRoleId(id);
-    if (id) open({ kind: "role", id });
+    if (id && id !== NO_ROLE) open({ kind: "role", id });
     else if (picked?.kind === "role") setPicked(null);
   };
   // A person never set up here is set up first (the server checks them against IOsense again), so they can be suspended or given Custom access.
@@ -91,18 +97,19 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
         {people?.warning ? <p role="status" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-2.5 text-[13px] text-[#7A5600]">{people.warning} The list is shown as far as it was read.</p> : null}
         <div className="flex flex-wrap items-start gap-5">
           <div className="flex min-w-0 max-w-full flex-1 basis-[300px] flex-col gap-4 lg:max-w-[360px]">
-            <section data-testid="subuser-list" data-count={rows.length} data-role={inRole?.id ?? ""} className="flex flex-col gap-2 rounded-lg border border-[#CBD5E2] bg-white p-4">
+            <section data-testid="subuser-list" data-count={rows.length} data-role={chosen ? roleId : ""} className="flex flex-col gap-2 rounded-lg border border-[#CBD5E2] bg-white p-4">
               <div className="flex items-baseline justify-between gap-2">
                 <h4 className="text-[16px] font-bold text-[#192839]">Sub-users</h4>
-                <span data-testid="subuser-count" className="text-[12px] text-[#40566D]">{words || inRole ? `${shown.length} of ${rows.length}` : `${rows.length}`}</span>
+                <span data-testid="subuser-count" className="text-[12px] text-[#40566D]">{words || chosen ? `${shown.length} of ${rows.length}` : `${rows.length} in all`}</span>
               </div>
               <label className="block text-[12.5px] font-semibold text-[#40566D]">
                 IOsense role
-                <select value={inRole ? roleId : ""} disabled={!people} data-testid="role-select" onChange={(e) => chooseRole(e.target.value)} className={`${field} cursor-pointer`}>
-                  <option value="">{people ? `All sub-users (${rows.length})` : "Reading the roles from IOsense…"}</option>
+                <select value={chosen ? roleId : ""} disabled={!people} data-testid="role-select" onChange={(e) => chooseRole(e.target.value)} className={`${field} cursor-pointer`}>
+                  <option value="">{people ? "Choose a role…" : "Reading the roles from IOsense…"}</option>
                   {roles.map((r) => (
                     <option key={r.id} value={r.id}>{`${r.name} (${r.people} ${r.people === 1 ? "person" : "people"})`}</option>
                   ))}
+                  {roleless.length ? <option value={NO_ROLE}>{`No IOsense role (${roleless.length})`}</option> : null}
                 </select>
               </label>
               {people && roles.length === 0 ? <p className="text-[13px] text-[#40566D]">IOsense gave no role for this master account.</p> : null}
@@ -119,8 +126,13 @@ export function UserManagement({ data, onData }: { data: AdminData; onData: (nex
               <input type="search" value={query} placeholder="Search name, e-mail or role" aria-label="Search the sub-users" data-testid="subuser-search" onChange={(e) => setQuery(e.target.value)} className={`${field} mt-0`} />
               {!people && iosense.loading ? <p role="status" className="text-[13px] text-[#40566D]">Reading the sub-users from IOsense…</p> : null}
               {people && rows.length === 0 ? <p data-testid="subuser-none" className="text-[13px] text-[#40566D]">This master account has no sub-users in IOsense. Add them in IOsense user management, then press Refresh.</p> : null}
+              {people && rows.length > 0 && !chosen && !words ? (
+                <p data-testid="subuser-choose" className="rounded border border-dashed border-[#CBD5E2] px-3 py-3 text-[13px] leading-relaxed text-[#40566D]">
+                  Choose a role to see the sub-users in it, or search by name, e-mail or role.
+                </p>
+              ) : null}
               {inRole && members.length === 0 ? <p data-testid="role-empty" className="text-[13px] text-[#40566D]">Nobody is in this role in IOsense.</p> : null}
-              {words && members.length > 0 && shown.length === 0 ? <p data-testid="subuser-no-match" className="text-[13px] text-[#40566D]">Nobody matches “{query.trim()}”{inRole ? ` in ${inRole.name}` : ""}.</p> : null}
+              {words && shown.length === 0 && (!inRole || members.length > 0) ? <p data-testid="subuser-no-match" className="text-[13px] text-[#40566D]">Nobody matches “{query.trim()}”{inRole ? ` in ${inRole.name}` : ""}.</p> : null}
               {shown.map((r) => (
                 <button key={r.key} type="button" data-testid={r.record ? `subuser-${r.record.id}` : `subuser-io-${r.userId}`} data-name={r.name} data-from={r.from} aria-current={person?.key === r.key} onClick={() => open({ kind: "person", key: r.key })} className={`flex min-h-[44px] cursor-pointer flex-col gap-1 rounded border px-3 py-2 text-left ${person?.key === r.key ? "border-[#2F55D4] bg-[#E6EBFA]" : "border-[#CBD5E2] bg-white hover:bg-[#F1F5FA]"}`}>
                   <span className="flex flex-wrap items-center justify-between gap-1.5">

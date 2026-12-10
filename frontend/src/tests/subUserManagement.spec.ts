@@ -159,16 +159,24 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
     await expect(page.getByTestId("admin-master")).toHaveCount(0);
     await expect(page.getByTestId("subuser-add")).toHaveCount(0);
+    // Not every sub-user at once: nobody is listed until a role is chosen or a search typed.
     const rows = page.getByTestId("subuser-list").locator("button[data-name]");
-    await expect.poll(() => rows.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(list.users.length);
-    // The roles are a drop-down: "All sub-users", then every IOsense role of the account.
-    await expect(page.getByTestId("role-select").locator("option")).toHaveCount(list.roles.length + 1);
+    const listed = async () => Number(await page.getByTestId("subuser-list").getAttribute("data-count"));
+    await expect(page.getByTestId("role-select")).toBeEnabled({ timeout: 60_000 });
+    expect(await listed()).toBeGreaterThanOrEqual(list.users.length);
+    await expect(page.getByTestId("subuser-choose")).toBeVisible();
+    await expect(rows).toHaveCount(0);
+    // The roles are a drop-down: every IOsense role of the account (then "No IOsense role" when somebody has none).
+    const options = await page.getByTestId("role-select").locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value));
+    expect(options.filter((v) => v && v !== "-")).toEqual(list.roles.map((r) => r.id));
     console.log(`[roles] ${list.roles.length} IOsense roles: ${list.roles.map((r) => `${r.name} (${r.people})`).join(", ")}`);
     await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
     // A reload keeps the tab.
     await page.reload();
     await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
-    await expect.poll(() => rows.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(list.users.length);
+    await expect(page.getByTestId("role-select")).toBeEnabled({ timeout: 60_000 });
+    await expect(page.getByTestId("subuser-choose")).toBeVisible();
+    await expect(rows).toHaveCount(0);
 
     // One of the master's sub-users with an IOsense role, never set up here: found with the search, given access by their role.
     const person = list.users.find((u) => u.userId && u.email && u.roleIds.length && !u.configured);
@@ -180,7 +188,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       await search.fill("nobody-matches-this-e2e");
       await expect(page.getByTestId("subuser-no-match")).toBeVisible();
       await search.fill("");
-      await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(list.users.length);
+      await expect(rows).toHaveCount(0);
 
       // The role chosen in the drop-down: only its people are listed, and its access opens. Gurgaon to view, for everybody in it.
       const roleId = person.roleIds[0];
@@ -188,7 +196,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       await page.getByTestId("role-select").selectOption(roleId);
       await expect(page.getByTestId("subuser-list")).toHaveAttribute("data-role", roleId);
       await expect(rows).toHaveCount(inRole.length);
-      await expect(page.getByTestId("subuser-count")).toHaveText(`${inRole.length} of ${await page.getByTestId("subuser-list").getAttribute("data-count")}`);
+      await expect(page.getByTestId("subuser-count")).toHaveText(`${inRole.length} of ${await listed()}`);
       for (const member of inRole) await expect(page.getByTestId(member.configured ? `subuser-${member.configured.id}` : `subuser-io-${member.userId}`)).toBeVisible();
       const rolePanel = page.getByTestId("role-panel");
       await expect(rolePanel).toHaveAttribute("data-role", roleId);

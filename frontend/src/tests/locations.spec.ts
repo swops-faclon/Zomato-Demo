@@ -240,6 +240,9 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   // User management: the sub-user set up from IOsense is listed in the Administration configuration; an app account with a password is refused.
   await page.getByTestId("admin-tab-users").click();
   await expect(page.getByTestId("admin-config")).toBeVisible();
+  // Nobody is listed until a role is chosen or a search typed: the test's person is found by their e-mail.
+  await expect(page.getByTestId("subuser-choose")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("subuser-search").fill(SUB_EMAIL);
   await page.getByTestId(`subuser-${SUB_RECORD}`).click();
   await expect(page.getByTestId("access-table")).toBeVisible();
   await expect(page.getByTestId("subuser-reset")).toHaveCount(0);
@@ -337,7 +340,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
 
   // 8, 9. The master user takes Bangalore's dashboards away and gives Mumbai's 3D view: both hold at the next request.
   await page.getByTestId("admin-tab-users").click();
-  // The test's own person (the list starts with the master account's IOsense sub-users).
+  // The test's own person, found by their e-mail.
+  await page.getByTestId("subuser-search").fill(SUB_EMAIL);
   await page.getByTestId(`subuser-${SUB_RECORD}`).click();
   await page.getByTestId("access-bangalore-dashboard").uncheck();
   await page.getByTestId("access-mumbai-threeD").check();
