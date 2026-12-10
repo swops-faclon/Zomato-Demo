@@ -8,10 +8,11 @@ const plain = "inline-flex min-h-[40px] shrink-0 cursor-pointer items-center rou
 
 /**
  * Who is signed in to the application, with the way in and out: the master user gets the link to
- * the Administration page, an identified person can sign out, and nobody identified gets Sign in.
+ * the Administration page (on that page, the way back to the locations), an identified person can
+ * sign out, and nobody identified gets Sign in.
  * Signing out ends who the browser is signed in as and its own IOsense session, and opens the fresh SSO token sign-in.
  */
-export function AccessButtons({ viewer }: { viewer: ViewerInfo }) {
+export function AccessButtons({ viewer, admin = false }: { viewer: ViewerInfo; /** Shown on the Administration page itself. */ admin?: boolean }) {
   const [busy, setBusy] = useState(false);
   const signOut = async () => {
     setBusy(true);
@@ -36,7 +37,11 @@ export function AccessButtons({ viewer }: { viewer: ViewerInfo }) {
           </span>
         </span>
       ) : null}
-      {viewer.kind === "master" ? (
+      {admin ? (
+        <Link href="/" prefetch={false} data-testid="admin-back" className={plain}>
+          ← All locations
+        </Link>
+      ) : viewer.kind === "master" ? (
         <Link href="/admin" prefetch={false} data-testid="admin-link" className={plain}>
           Administration
         </Link>

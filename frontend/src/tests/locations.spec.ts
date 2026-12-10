@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 
 /**
@@ -49,6 +49,26 @@ async function floorsOf(request: APIRequestContext, location: string): Promise<F
   return (body.data?.floors ?? []).filter((f) => (f.location ?? "gurgaon") === location).sort((a, b) => a.number - b.number);
 }
 
+/**
+ * This test's own sub-user record in the server's sub-users file: taken out, and put in when given. Nothing
+ * else in the file is touched, so another test using the same server (subUserManagement.spec.ts) keeps its own.
+ */
+function ownSubUser(record: Record<string, unknown> | null) {
+  const file = process.env.SUBUSERS_FILE!;
+  let store: { organisations: Record<string, { users?: { id?: string }[]; seen?: unknown[] }> } = { organisations: {} };
+  try {
+    if (existsSync(file)) store = { organisations: {}, ...JSON.parse(readFileSync(file, "utf8")) };
+  } catch {
+    // An unreadable file holds nothing of this test's.
+  }
+  for (const org of Object.values(store.organisations)) org.users = (org.users ?? []).filter((u) => u?.id !== SUB_RECORD);
+  if (record) {
+    const org = (store.organisations[organisation] ??= { users: [], seen: [] });
+    org.users = [...(org.users ?? []), record];
+  }
+  writeFileSync(file, JSON.stringify(store));
+}
+
 /** Mumbai and Bangalore start and end with no floor, so every run sets them up itself. */
 async function clearNewLocations(context: BrowserContext) {
   for (const location of ["mumbai", "bangalore"]) {
@@ -59,7 +79,7 @@ async function clearNewLocations(context: BrowserContext) {
 }
 
 test.beforeAll(async ({ browser, baseURL }) => {
-  rmSync(process.env.SUBUSERS_FILE!, { force: true });
+  ownSubUser(null);
   const context = await browser.newContext({ baseURL });
   await signIn(context, baseURL!);
   await clearNewLocations(context);
@@ -71,7 +91,7 @@ test.afterAll(async ({ browser, baseURL }) => {
   await signIn(context, baseURL!);
   await clearNewLocations(context);
   await context.close();
-  rmSync(process.env.SUBUSERS_FILE!, { force: true });
+  ownSubUser(null);
 });
 
 /** The tabs on the screen (the page left behind is kept hidden by the framework, and is not counted). */
@@ -171,7 +191,7 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   expect(bangalore.length).toBe(3);
   await owner.close();
   // A sub-user of the master account in IOsense, set up here with no access yet (as "Set up access" leaves one).
-  writeFileSync(process.env.SUBUSERS_FILE!, JSON.stringify({ organisations: { [organisation]: { users: [{ id: SUB_RECORD, kind: "iosense", name: "Test Viewer", email: SUB_EMAIL, iosenseUserId: SUB_ID, masterUserId: MASTER_ID, suspended: false, access: {}, createdAt: new Date().toISOString() }], seen: [] } } }));
+  ownSubUser({ id: SUB_RECORD, kind: "iosense", name: "Test Viewer", email: SUB_EMAIL, iosenseUserId: SUB_ID, masterUserId: MASTER_ID, suspended: false, access: {}, createdAt: new Date().toISOString() });
   const admin = await browser.newContext({ baseURL, storageState: NOBODY });
   await signIn(admin, baseURL!);
   const page = await admin.newPage();
@@ -217,7 +237,9 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await page.goto("/signin?next=%2Fadmin");
   await expect(page.getByTestId("admin-page")).toBeVisible({ timeout: 30_000 });
 
-  // The sub-user set up from IOsense is listed; an app account with a password is refused.
+  // User management: the sub-user set up from IOsense is listed in the Administration configuration; an app account with a password is refused.
+  await page.getByTestId("admin-tab-users").click();
+  await expect(page.getByTestId("admin-config")).toBeVisible();
   await page.getByTestId(`subuser-${SUB_RECORD}`).click();
   await expect(page.getByTestId("access-table")).toBeVisible();
   await expect(page.getByTestId("subuser-reset")).toHaveCount(0);
@@ -235,8 +257,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await page.getByTestId("access-save").click();
   await expect(page.getByTestId("access-saved")).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-access.png`, fullPage: true });
-  // The locations tab gives information only: floors and devices, no control to add a floor.
-  await page.getByTestId("admin-tab-locations").click();
+  // The Overview tab gives the locations as information only: floors and devices, no control to add a floor.
+  await page.getByTestId("admin-tab-overview").click();
   await expect(page.getByTestId("admin-locations")).toBeVisible();
   for (const id of ["gurgaon", "mumbai", "bangalore"]) await expect(page.getByTestId(`admin-location-${id}`)).toBeVisible();
   await expect(page.getByTestId("admin-locations").getByRole("button", { name: /add/i })).toHaveCount(0);

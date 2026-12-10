@@ -1,5 +1,4 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { DENIED_MESSAGE, type ViewerInfo } from "@/security/grants";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 import { AccessButtons } from "./AccessButtons";
@@ -102,7 +101,7 @@ function LocationCard({ location, signedIn, manage, anonymous }: { location: Loc
  * may see, with its floors and what is saved for them (how many devices are mapped, how much
  * equipment is listed). It reads this application's own settings only: no reading is asked of IOsense here.
  */
-export function LocationsPage({ locations, viewer, signedIn, anonymous = false, denied = false, account, management }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean; /** Nobody is signed in to the application: a press on a card asks for the sign-in first. */ anonymous?: boolean; /** The server has just refused a page this person asked for. */ denied?: boolean; /** Master user: the IOsense account the application is locked to. */ account?: ReactNode; /** Master user: the sub-users of the IOsense master account and their access. */ management?: ReactNode }) {
+export function LocationsPage({ locations, viewer, signedIn, anonymous = false, denied = false }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean; /** Nobody is signed in to the application: a press on a card asks for the sign-in first. */ anonymous?: boolean; /** The server has just refused a page this person asked for. */ denied?: boolean }) {
   const floors = locations.reduce((n, l) => n + l.floors.length, 0);
   const manage = viewer.kind === "master" || viewer.kind === "open";
   return (
@@ -112,12 +111,6 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
         <AccessButtons viewer={viewer} />
       </header>
       <main className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-5 px-1 py-4 sm:px-4">
-        <div>
-          <p className="text-[12px] font-bold uppercase tracking-[0.08em] text-[#2F55D4]">All locations</p>
-          <h2 className="mt-1 text-[32px] font-bold leading-tight text-[#192839]">Choose a location</h2>
-          <p className="mt-2 max-w-[760px] text-[15px] leading-relaxed text-[#40566D]">Open a city to see its floor dashboards and its 3D view. Each location keeps its own floors, devices and settings.</p>
-        </div>
-        {account}
         {viewer.kind === "blocked" ? (
           <p role="status" data-testid="locations-blocked" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Your access is suspended. Ask your IOsense master account.</p>
         ) : null}
@@ -154,7 +147,6 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
             </div>
           </>
         ) : null}
-        {management}
       </main>
     </div>
   );

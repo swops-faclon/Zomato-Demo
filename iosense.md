@@ -1164,3 +1164,14 @@ No new IOsense call. The user's rules: "show me the account that you have logged
 - Sign out (`POST /api/access/logout`) clears the browser's identity (`iosense_user`), its own IOsense session (`iosense_session`) and the reception cookie, then opens `/signin`, an empty SSO-token box. The session the server keeps for the organisation stays, and opens nothing without a new sign-in.
 - A browser nobody is signed in on (Security Mode OFF) never sees the locations page: `/` goes to `/signin`, any other page to `/signin?next=<that page>`, and every data API answers 401 (`frontend/src/proxy.ts`). The sign-in card has no link back to the locations page.
 - Tests: `frontend/src/tests/subUserManagement.spec.ts` (signed out → `/signin`; the master account named in the header; Sign out → a fresh `/signin`, both cookies gone), `frontend/src/tests/locations.spec.ts` (the journey, sign out included).
+
+## Administration page in two tabs: Overview and User management (2026-12-10)
+
+No new IOsense call. The user's rule: take the account panel and the sub-user management off the locations page and put them on a page with two tabs, Overview and User management, with the Administration configuration in User management.
+
+- The locations page (`/`) shows the locations only. The master user's **Administration** button in the header opens `/admin`.
+- `/admin` (master user only, as before) has two tabs. The tab is kept in the address (`/admin?tab=users`).
+  - **Overview** (first): the IOsense account panel, read on the server with the session's own token (`getUserDetails`, `getMasterUserList`, `findUserDevices`, `listClusters`, `getSubUsers`; as in "SSO lock-in" above), then the locations and floors, as information.
+  - **User management**: the sub-users of the master account, read live from IOsense (`GET /api/admin/iosense-sub-users`: `getSubUsers`, `fetchRole`, `child`), with Set up access and Edit access. Under it is the Administration configuration: the master user, the sub-users set up here, + Add sub-user, and the access editor (Suspend, Remove, Dashboard / 3D View, View / Edit / Delete for each location and floor). Edit access in the IOsense list opens that person in the configuration, so there is one access editor.
+- Code: `frontend/src/components/admin/` (`AdminPage.tsx` tabs, `AccountSection.tsx` and `AccountPanel.tsx` for Overview, `LocationsInfo.tsx`, `UserManagement.tsx`, `SubUserPanel.tsx`, `adminClient.ts`).
+- Tests: `frontend/src/tests/subUserManagement.spec.ts` (with `E2E_SESSION_COOKIE`: the locations page has neither panel; Overview shows the account with the numbers IOsense gave; User management lists the same sub-users; a person is set up, given Gurgaon and removed; phone width), `frontend/src/tests/locations.spec.ts` (the Administration journey through both tabs).

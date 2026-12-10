@@ -15,7 +15,7 @@ function Stat({ value, label, testid }: { value: number | string; label: string;
 }
 
 /**
- * The IOsense account this application is locked to, at the top of the navigation page (master user
+ * The IOsense account this application is locked to, on the Overview tab of the Administration page (master user
  * only): who signed in, the organisation, what the account holds in IOsense, and whether the device
  * IDs saved for each location are devices of this account.
  */
