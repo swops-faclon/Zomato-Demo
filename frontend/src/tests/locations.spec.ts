@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { checkEquipmentTotals } from "./locationTotals";
 
 /**
  * The three locations (Gurgaon, Mumbai, Bangalore), the locations page, the one-click setup of a
@@ -235,6 +236,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await expect(page.getByRole("button", { name: "Delete Dashboard" }).first()).toBeVisible();
   // The header's Administration button is a drop-down (its chevron turns when open) with Overview and User management.
   await page.goto("/");
+  // The master account's totals: every location and floor.
+  const masterTotals = await checkEquipmentTotals(page);
   const adminButton = page.getByTestId("admin-link");
   await expect(adminButton).toHaveAttribute("aria-haspopup", "menu");
   await expect(adminButton).toHaveAttribute("aria-expanded", "false");
@@ -313,6 +316,10 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await expect(view.getByTestId("location-card-gurgaon")).toHaveCount(0);
   await expect(view.getByTestId("location-card-mumbai")).toHaveAttribute("data-floors", "1");
   await expect(view.getByTestId("location-card-bangalore")).toHaveAttribute("data-floors", "1");
+  // The totals are the sub-user's own: only the floors they were given are counted (no Gurgaon card, no Gurgaon equipment).
+  const subTotals = await checkEquipmentTotals(view);
+  // Gurgaon's floors are not the sub-user's, so their equipment is fewer than the master account's.
+  if (masterTotals && subTotals) expect(subTotals.equipment).toBeLessThan(masterTotals.equipment);
   await expect(view.getByTestId("admin-link")).toHaveCount(0);
   // Each view has its own button: Mumbai has no 3D view for this sub-user, Bangalore has both.
   await expect(view.getByTestId("location-open-mumbai")).toBeVisible();

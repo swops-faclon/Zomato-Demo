@@ -1232,3 +1232,12 @@ No new IOsense call. The user's rule: the header's Administration button is a dr
 No new IOsense call. The user's rule: the card's floor count shows how many floors are active out of the building's floors (Gurgaon: 9 floors, 3 active). The user chose the look "● 3 / 9" (the active number in green with a green dot, the total in grey, label "Floors active") and that a floor is active when it has a dashboard (the floors lit in the card's building drawing).
 
 - Code: `frontend/src/components/locations/LocationsPage.tsx` (`FloorsStat`). Test: `frontend/src/tests/locationCards.spec.ts`.
+
+## Locations page: Equipment by type, for each login (2026-12-10)
+
+No new IOsense call. The user's rule: the Equipment card gives the total number of zones, devices, AHU, CSU, VRV and the other equipment, and the counts follow the login (the master account and each sub-user see their own).
+
+- The Equipment card shows the total and chips: Zones and Devices (blue), then each type with its count: AHU, CSU, VRV, BTU meter, Energy meter, UPS, Air purifier, Water meter, then any other type (an extra's own category, a design card's title). Each location card's Equipment count shows the same split when the pointer rests on it.
+- Counted from what each floor keeps: the 4th floor's kind of lists (energy sources, BTU meters, AHU/CSU, VRV, yoga purifiers, extras), the 5th floor's configuration (energy meters, BTU meters, VRV, yoga, run-status AHU/CSU, UPS) and a floor drawn from its design (its tiles, typed by their names or their card's title; a card of readings such as Flow Rate and Totaliser is one water meter).
+- Only the floors the login may view are counted (`locationsOverview(organisation, viewer)`): a sub-user's totals hold only the locations and floors they were given.
+- Code: `frontend/src/services/dashboard/equipmentKinds.ts`, `locationOverview.ts` (`kinds`, `zones`), `frontend/src/components/locations/LocationsPage.tsx` (`EquipmentTotal`). Tests: `frontend/src/tests/locationTotals.ts` (the total is the sum of the cards shown, the types add up to it), used in `locationCards.spec.ts` (master account) and `locations.spec.ts` (a sub-user: fewer than the master account).

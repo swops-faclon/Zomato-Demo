@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import sharp from "sharp";
+import { checkEquipmentTotals } from "./locationTotals";
 
 /**
  * The location cards (2026-12-10): Add location (name, total floors, a picture that is not
@@ -68,6 +69,9 @@ test("a location is added with its floors and picture, edited with the pencil, a
     await expect(card).toContainText("Floors active");
   }
   await expect(page.getByTestId("location-floors-gurgaon")).toHaveAttribute("data-total", "9");
+  // Equipment: the total of the cards, made of its zones, devices and each type (AHU, CSU, VRV, …).
+  const master = await checkEquipmentTotals(page);
+  expect(master?.equipment).toBeGreaterThan(0);
   // The counts and the buttons stand at the same height on every card.
   const counts = await Promise.all(["gurgaon", "mumbai", "bangalore"].map((id) => top(page, `location-storeys-${id}`)));
   expect(new Set(counts).size, `counts at ${counts}`).toBe(1);

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DENIED_MESSAGE, type ViewerInfo } from "@/security/grants";
+import { orderedKinds, sumKinds } from "@/services/dashboard/equipmentKinds";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 import { CARD_STOREYS_SHOWN } from "@/services/dashboard/locations";
 import { AccessButtons } from "./AccessButtons";
@@ -86,9 +87,43 @@ function FloorsStat({ location }: { location: LocationOverview }) {
   );
 }
 
-function Stat({ value, label, testid }: { value: number | string; label: string; testid?: string }) {
+/**
+ * The Equipment total of the locations this login may see, with what it is made of: the zones and devices
+ * (in blue), then each type of equipment (AHU, CSU, VRV, …) with its count.
+ */
+function EquipmentTotal({ locations, devices, signedIn }: { locations: LocationOverview[]; devices: number; signedIn: boolean }) {
+  const equipment = locations.reduce((n, l) => n + l.equipment, 0);
+  const zones = locations.reduce((n, l) => n + l.zones, 0);
+  const kinds = orderedKinds(sumKinds(locations.map((l) => l.kinds)));
+  const chip = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] leading-none";
   return (
-    <div className="min-w-0">
+    <div data-testid="locations-equipment" className="col-span-3 min-w-0 rounded-lg border border-[#CBD5E2] bg-white px-5 py-4 lg:col-span-1">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span data-testid="locations-total-equipment" className="text-[30px] font-bold leading-tight text-[#192839]">{signedIn ? equipment : "--"}</span>
+        <span className="text-[13px] text-[#40566D]">Equipment</span>
+      </div>
+      {signedIn ? (
+        <ul aria-label="Zones, devices and equipment by type" className="mt-2.5 flex flex-wrap gap-1.5">
+          <li data-testid="locations-kind-zones" data-count={zones} className={`${chip} border-[#C9D5F5] bg-[#EEF2FC] text-[#2F55D4]`}>
+            Zones <b className="font-bold">{zones}</b>
+          </li>
+          <li data-testid="locations-kind-devices" data-count={devices} className={`${chip} border-[#C9D5F5] bg-[#EEF2FC] text-[#2F55D4]`}>
+            Devices <b className="font-bold">{devices}</b>
+          </li>
+          {kinds.map(([kind, count]) => (
+            <li key={kind} data-testid="locations-kind" data-kind={kind} data-count={count} className={`${chip} border-[#D8E0EA] bg-[#F6F8FB] text-[#40566D]`}>
+              {kind} <b className="font-bold text-[#192839]">{count}</b>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function Stat({ value, label, testid, title }: { value: number | string; label: string; testid?: string; title?: string }) {
+  return (
+    <div className="min-w-0" title={title}>
       <div data-testid={testid} className="text-[20px] font-bold leading-tight text-[#192839]">{value}</div>
       <div className="truncate text-[12px] text-[#40566D]">{label}</div>
     </div>
@@ -104,7 +139,7 @@ function LocationCard({ location, signedIn, edit }: { location: LocationOverview
   const empty = location.floors.length === 0;
   const live = location.devices > 0;
   return (
-    <section data-testid={`location-card-${location.id}`} data-floors={location.floors.length} data-devices={location.devices} data-storeys={location.storeys} className={`flex min-w-0 flex-col gap-4 rounded-lg border bg-white p-4 ${live ? "border-[#2F55D4] shadow-[0_0_0_1px_#2F55D4]" : "border-[#CBD5E2]"}`}>
+    <section data-testid={`location-card-${location.id}`} data-floors={location.floors.length} data-devices={location.devices} data-equipment={location.equipment} data-zones={location.zones} data-storeys={location.storeys} className={`flex min-w-0 flex-col gap-4 rounded-lg border bg-white p-4 ${live ? "border-[#2F55D4] shadow-[0_0_0_1px_#2F55D4]" : "border-[#CBD5E2]"}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 data-testid={`location-name-${location.id}`} title={location.name} className="truncate text-[22px] font-bold leading-tight text-[#2F55D4]">{location.name}</h2>
@@ -124,7 +159,7 @@ function LocationCard({ location, signedIn, edit }: { location: LocationOverview
         <div className="grid grid-cols-3 gap-2 border-t border-[#CBD5E2] pt-3">
           <FloorsStat location={location} />
           <Stat value={signedIn ? location.devices : "--"} label="Devices mapped" testid={`location-devices-${location.id}`} />
-          <Stat value={signedIn ? location.equipment : "--"} label="Equipment" />
+          <Stat value={signedIn ? location.equipment : "--"} label="Equipment" testid={`location-equipment-${location.id}`} title={signedIn ? orderedKinds(location.kinds).map(([k, n]) => `${k} ${n}`).join(" · ") || undefined : undefined} />
         </div>
         <div className="flex flex-wrap gap-2">
           {/* Each button is there only when the person may open that view; the server checks the same when it is pressed. */}
@@ -151,6 +186,7 @@ function LocationCard({ location, signedIn, edit }: { location: LocationOverview
  */
 export function LocationsPage({ locations, viewer, signedIn, anonymous = false, denied = false }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean; /** Nobody is signed in to the application: a press on a card asks for the sign-in first. */ anonymous?: boolean; /** The server has just refused a page this person asked for. */ denied?: boolean }) {
   const floors = locations.reduce((n, l) => n + l.floors.length, 0);
+  const devices = locations.reduce((n, l) => n + l.devices, 0);
   // Adding and changing a location: the master user, signed in to IOsense (the organisation the locations are kept for).
   const edit = viewer.kind === "master" && signedIn;
   return (
@@ -177,18 +213,19 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
         ) : null}
         {locations.length ? (
           <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {/* The totals of what this login may see: a sub-user's count only the locations and floors they were given. */}
+            <div className="grid grid-cols-3 gap-3 lg:grid-cols-[1fr_1fr_1fr_2fr]">
               {[
                 { value: locations.length, label: "Locations", id: "locations" },
                 { value: floors, label: "Floors with a dashboard", id: "floors" },
-                { value: signedIn ? locations.reduce((n, l) => n + l.devices, 0) : "--", label: "Devices mapped", id: "devices" },
-                { value: signedIn ? locations.reduce((n, l) => n + l.equipment, 0) : "--", label: "Equipment", id: "equipment" },
+                { value: signedIn ? devices : "--", label: "Devices mapped", id: "devices" },
               ].map((total) => (
-                <div key={total.id} className="rounded-lg border border-[#CBD5E2] bg-white px-5 py-4">
+                <div key={total.id} className="min-w-0 rounded-lg border border-[#CBD5E2] bg-white px-3 py-4 sm:px-5">
                   <div data-testid={`locations-total-${total.id}`} className="text-[30px] font-bold leading-tight text-[#192839]">{total.value}</div>
                   <div className="text-[13px] text-[#40566D]">{total.label}</div>
                 </div>
               ))}
+              <EquipmentTotal locations={locations} devices={devices} signedIn={signedIn} />
             </div>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
               <div data-testid="locations-grid" className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(290px,1fr))] items-stretch gap-4">
