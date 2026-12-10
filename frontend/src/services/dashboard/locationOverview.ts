@@ -3,7 +3,7 @@ import type { Viewer } from "@/security/viewer";
 import { can, opens, seesAny } from "@/security/viewer";
 import { everyonesAccess } from "@/security/subUsers";
 import { grantOf } from "@/security/grants";
-import { addKind, equipmentKind, knownKind, sumKinds, type EquipmentKinds } from "./equipmentKinds";
+import { addKind, designKinds, equipmentKind, knownKind, sumKinds, type EquipmentKinds } from "./equipmentKinds";
 import { floor4EquipmentList, type Floor4Layout } from "./floor4";
 import { readFloor4Equipment } from "./floor4EquipmentStore";
 import { readFloor4Layout } from "./floor4Layout";
@@ -78,23 +78,11 @@ function devicesIn(value: unknown, found: Set<string>, key = ""): Set<string> {
 /** The device ids saved for a floor of the 4th floor's kind (its mapping and its equipment). */
 const layoutDevices = (store: string) => devicesIn(readFloor4Equipment(store), devicesIn(readFloor4Mapping(store), new Set<string>()));
 
-/**
- * The equipment of a floor of the 4th floor's kind, by type. A floor drawn from its design: a card of readings
- * (Flow Rate, Totaliser…) is one item, typed by its readings or its title; every tile of another card is one,
- * typed by its own name or else the card's title (an energy card's tiles are energy meters).
- */
+/** The equipment of a floor of the 4th floor's kind, by type: its lists, or the cards of its uploaded design. */
 function layoutKinds(layout: Floor4Layout): EquipmentKinds {
+  if (layout.design) return designKinds(layout.design);
   const kinds: EquipmentKinds = {};
-  const { design } = layout;
-  if (!design) {
-    for (const item of floor4EquipmentList(layout)) addKind(kinds, equipmentKind(item.category));
-    return kinds;
-  }
-  for (const s of design.sections) {
-    if (s.kind === "fields") addKind(kinds, knownKind(s.items.map((i) => i.label).join(" ")) ?? equipmentKind(s.title));
-    else if (s.kind === "energy") addKind(kinds, "Energy meter", s.items.length);
-    else for (const item of s.items) addKind(kinds, knownKind(item.label) ?? equipmentKind(s.title));
-  }
+  for (const item of floor4EquipmentList(layout)) addKind(kinds, equipmentKind(item.category));
   return kinds;
 }
 
@@ -104,7 +92,7 @@ function layoutFloor(organisation: string, key: string, name: string, number: nu
   const store = key === "4" ? organisation : floorKey(organisation, key);
   const layout = readFloor4Layout(store);
   const devices = layoutDevices(store);
-  // A floor drawn from its design: its tiles are its equipment and the names on its plan its zones.
+  // A floor drawn from its design: the equipment of its cards (designKinds) and the names on its plan its zones.
   const kinds = layoutKinds(layout);
   return { key, name, number, href, devices: devices.size, equipment: total(kinds), kinds, zones: layout.design ? layout.design.areas.length : layout.zones.length };
 }
