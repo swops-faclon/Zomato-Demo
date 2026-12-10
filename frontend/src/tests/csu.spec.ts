@@ -29,7 +29,7 @@ test("signed in, the CSU card shows the live reading of each of its sensors, and
   // Every request the page makes while the card is open and used: none may change anything.
   const sent: string[] = [];
   page.on("request", (r) => sent.push(`${r.method()} ${new URL(r.url()).pathname}`));
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
 
   const { btu } = CSU_MONITOR;
@@ -151,7 +151,7 @@ test("signed in, the CSU card follows changed readings: on, trip, modes, missing
     }
     await route.fulfill({ response, json });
   });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const refresh = async (preset: string) => {
     await page.getByTestId("time-preset").click();
     await page.getByTestId(`time-option-${preset}`).click();
@@ -219,7 +219,7 @@ test("signed in, the CSU card follows changed readings: on, trip, modes, missing
 });
 
 test("signed out, the CSU card opens and claims nothing", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(async () => {
     await page.getByTestId("run-status-csu-open").click();
     await expect(page.getByTestId("ahu-dialog")).toBeVisible({ timeout: 2000 });

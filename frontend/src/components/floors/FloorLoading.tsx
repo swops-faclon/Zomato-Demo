@@ -17,10 +17,12 @@ export function FloorLoading() {
   // A dashboard deleted in this browser has no tab here either.
   const gone = useSyncExternalStore(noChange, () => goneSeen().join(","), () => "");
   const current = asked === null ? null : asked === "4" ? 4 : asked ? null : 5;
+  // Gurgaon's page has the two built-in tabs; another location's tabs come with its floors.
+  const home = useSyncExternalStore(noChange, () => window.location.pathname === "/gurgaon", () => false);
   return (
     <div data-testid="floor-loading" className="flex min-h-dvh flex-col gap-3">
-      <nav aria-label="Floor" className="flex shrink-0 items-center gap-[4px] overflow-x-auto rounded-[8px] bg-white px-[12px]">
-        {FLOOR_PAGES.filter((page) => !gone.split(",").includes(String(page.floor))).map((page) => (
+      <nav aria-label="Floor" className="flex min-h-[51px] shrink-0 items-center gap-[4px] overflow-x-auto rounded-[8px] bg-white px-[12px]">
+        {(home ? FLOOR_PAGES : []).filter((page) => !gone.split(",").includes(String(page.floor))).map((page) => (
           <span key={page.floor} className={`-mb-px whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] ${page.floor === current ? "border-[#1F2933] font-semibold text-[#1F2933]" : "border-transparent text-[#98A2B3]"}`}>
             {page.label}
           </span>

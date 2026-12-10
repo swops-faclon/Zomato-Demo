@@ -77,7 +77,7 @@ test("5th floor, signed in: EDIT FLOOR LAYOUT renames, removes and adds zones an
   const itemCount = Number(await t3.getAttribute("data-items"));
 
   // The page, as it always was.
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const root = page.getByTestId("dashboard");
   await expect(root).toHaveAttribute("data-live", "true");
   const legend = page.getByTestId("floor-plan").locator("ul li");

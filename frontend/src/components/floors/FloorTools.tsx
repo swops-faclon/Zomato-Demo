@@ -7,6 +7,8 @@ import { announceFloorChange } from "@/components/floorSync";
 import { forgetSelection } from "@/components/dashboard/useFloorSelection";
 import type { TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { MAX_PERIOD_DAYS, PERIOD_PRESETS, type PeriodPreset } from "@/services/dashboard/period";
+import { useLocation, useMay } from "@/components/locations/LocationContext";
+import { locationHref } from "@/services/dashboard/locations";
 import { goneSeen, keepGone } from "./GoneDashboards";
 import { FLOOR_LIST } from "./useFloors";
 import { FLOOR_SETTINGS } from "./useFloorSettings";
@@ -128,6 +130,9 @@ function TimePickerSettingsDialog({ floor, settings, onSaved, onClose }: { floor
 /** The Edit button beside a floor's global time picker, with its settings window. */
 export function TimePickerEdit({ floor, settings, onSaved }: { floor: ToolFloor; settings: TimePickerSettings; onSaved: (next: TimePickerSettings) => void }) {
   const [open, setOpen] = useState(false);
+  // A sub-user without Edit on this floor has no such button; the server refuses the change in any case.
+  const { edit } = useMay(floor.key);
+  if (!edit) return null;
   return (
     <>
       <button type="button" data-testid="time-settings" aria-haspopup="dialog" title="Edit the Global Time Picker of this floor" onClick={() => setOpen(true)} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-2.5 py-1.5 text-[13px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">
@@ -153,6 +158,8 @@ export function TimePickerEdit({ floor, settings, onSaved }: { floor: ToolFloor;
 /** The Delete Dashboard button of a floor's page, with its confirmation window. Nothing is deleted before Confirm Delete. */
 export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
   const router = useRouter();
+  const location = useLocation();
+  const { remove } = useMay(floor.key);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -178,7 +185,7 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
       announceFloorChange(FLOOR_LIST);
       announceFloorChange(floor.level);
       // The deleted dashboard's page is left: the first dashboard that remains opens.
-      router.replace("/");
+      router.replace(locationHref(location.id));
       router.refresh();
     } catch (e) {
       // Nothing is taken off the screen: the dashboard stays as it is.
@@ -187,6 +194,8 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
     }
   };
 
+  // A sub-user without Delete on this floor has no such button; the server refuses the deletion in any case.
+  if (!remove) return null;
   return (
     <>
       <button type="button" data-testid="dashboard-delete" aria-haspopup="dialog" onClick={() => setOpen(true)} className="shrink-0 cursor-pointer rounded border border-[#B42318] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#B42318] hover:bg-[#FDF5F4]">
@@ -223,16 +232,64 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
   );
 }
 
-/** The main page when every dashboard was deleted: the tab strip (with the + button that adds a floor) and one line that says so. Nothing is read. */
+/**
+ * A location's page when it has no dashboard: the tab strip (with the + button that adds a floor) and one line that
+ * says so. Gurgaon: every dashboard was deleted. Another location: no floor was added yet, and the master user can
+ * set the location up in one step (a floor on each level, with the standard dashboard layout and nothing mapped).
+ * Nothing is read.
+ */
 export function NoDashboards() {
+  const router = useRouter();
+  const location = useLocation();
+  const { manage } = useMay(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const count = location.levels.length;
+  const setUp = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/locations/${location.id}/setup`, { method: "POST", cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then set the location up.");
+      if (!res.ok || !json?.success) throw new Error(json?.error || "The location could not be set up.");
+      announceFloorChange(FLOOR_LIST);
+      router.replace(locationHref(location.id));
+      router.refresh();
+    } catch (e) {
+      setError((e as Error)?.message || "The location could not be set up.");
+      setBusy(false);
+    }
+  };
   return (
-    <div data-testid="no-dashboards" className="flex min-h-dvh flex-col gap-3">
+    <div data-testid="no-dashboards" data-location={location.id} className="flex min-h-dvh flex-col gap-3">
       <FloorTabs floor={0} />
       <div className="flex min-h-0 flex-1 items-center justify-center rounded bg-white p-6">
-        <div className="max-w-[520px] text-center text-[#192839]">
-          <h1 className="text-[20px] font-semibold">No dashboard</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">Every dashboard was deleted. Add a floor with the + button above to start a new one.</p>
-        </div>
+        {location.builtIn ? (
+          <div className="max-w-[520px] text-center text-[#192839]">
+            <h1 className="text-[20px] font-semibold">No dashboard</h1>
+            <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">Every dashboard was deleted. Add a floor with the + button above to start a new one.</p>
+          </div>
+        ) : (
+          <div className="max-w-[560px] text-center text-[#192839]">
+            <h1 className="text-[20px] font-semibold">{location.name}: no floor yet</h1>
+            <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">
+              This location has {count === 1 ? "one level" : `${count} levels`} in its building and no dashboard yet. Nothing of another location is used here: each floor starts with no device mapped.
+            </p>
+            {manage ? (
+              <>
+                <button type="button" data-testid="location-setup" disabled={busy} onClick={() => void setUp()} className="mt-4 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
+                  {busy ? "Setting up…" : count === 1 ? "Create the floor with the standard dashboard layout" : `Create the ${count} floors with the standard dashboard layout`}
+                </button>
+                <p className="mt-3 text-[12.5px] leading-relaxed text-[#40566D]">Or add a floor with your own layout image with the + button above.</p>
+              </>
+            ) : (
+              <p className="mt-3 text-[13px] text-[#40566D]">The master user (Admin) sets this location up.</p>
+            )}
+            {error ? <p role="alert" data-testid="location-setup-error" className="mt-3 text-[13px] text-[#B42318]">{error}</p> : null}
+          </div>
+        )}
       </div>
     </div>
   );

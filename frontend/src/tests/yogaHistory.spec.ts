@@ -39,7 +39,7 @@ test("signed in, each location's pop-up shows the OFF events of its own six puri
   test.setTimeout(240_000);
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   const before = await page.getByTestId("dashboard").getAttribute("data-period");
 
@@ -92,7 +92,7 @@ test("signed in, a new period recounts the bars, and each location keeps its own
   test.setTimeout(240_000);
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   const dashboardPreset = await page.getByTestId("dashboard").getAttribute("data-preset");
   const dialog = page.getByTestId("yoga-off-dialog");
@@ -138,7 +138,7 @@ test("signed in, the drop-down shows one purifier alone, month by month, with it
   test.setTimeout(300_000);
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   const dialog = page.getByTestId("yoga-off-dialog");
   const ST1 = YOGA_LOCATIONS[0];

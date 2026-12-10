@@ -6,7 +6,7 @@ const sessionCookie = process.env.E2E_SESSION_COOKIE;
 const SHOTS = process.env.E2E_SHOTS;
 
 test("signed out, the main dashboard has the Test button and the test page asks for sign-in", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("test-page-link")).toHaveText("3D Model Dashboard");
   await expect(page.getByTestId("test-page-link")).toHaveAttribute("href", "/test");
   await page.goto("/test");
@@ -21,7 +21,7 @@ test("signed in, Test opens the 3D page with live values, selection and the main
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   // The main dashboard keeps its layout: floor plan and cards are still there.
   await expect(page.getByTestId("floor-plan")).toBeVisible();

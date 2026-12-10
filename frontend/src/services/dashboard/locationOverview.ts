@@ -1,0 +1,109 @@
+import "server-only";
+import type { Viewer } from "@/security/viewer";
+import { can, seesAny } from "@/security/viewer";
+import { readSubUsers } from "@/security/subUsers";
+import { grantOf } from "@/security/grants";
+import { floor4EquipmentList } from "./floor4";
+import { readFloor4Equipment } from "./floor4EquipmentStore";
+import { readFloor4Layout } from "./floor4Layout";
+import { readFloor4Mapping } from "./floor4Mapping";
+import { floor5ConfigFor } from "./floor5Store";
+import { readFloorSettings } from "./floorSettingsStore";
+import { readFloors } from "./floorStore";
+import { floorHref, floorKey } from "./floors";
+import { BUILT_IN_FLOORS, floorsOf, LOCATIONS, location3dHref, locationHref } from "./locations";
+
+/**
+ * What the locations page and the Administration page show of each location and floor: names,
+ * and counts taken from what is saved for the floor (its equipment lists and its device mapping).
+ * Nothing is asked of IOsense and no device id leaves the server: only how many there are.
+ */
+export interface FloorOverview {
+  /** "4", "5" or the id of an added floor. */
+  key: string;
+  name: string;
+  number: number;
+  href: string;
+  /** Different IOsense devices mapped on the floor. */
+  devices: number;
+  /** Equipment in the floor's lists. */
+  equipment: number;
+  zones: number;
+  /** Sub-users who may see the floor (the Administration page only). */
+  subUsers?: number;
+}
+export interface LocationOverview {
+  id: string;
+  name: string;
+  href: string;
+  href3d: string;
+  /** The levels of the building, for its drawing. */
+  storeys: number;
+  floors: FloorOverview[];
+  devices: number;
+  equipment: number;
+  /** Free levels a floor can still be added on. */
+  free: number;
+  subUsers?: number;
+}
+
+/** Every device id named anywhere in a saved configuration. */
+function devicesIn(value: unknown, found: Set<string>, key = ""): Set<string> {
+  if (typeof value === "string") {
+    if (value && (key === "devID" || key === "CLIMATE_DEVICES" || key === "LEAK_DEVICES")) found.add(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) devicesIn(item, found, key);
+  } else if (typeof value === "object" && value !== null) {
+    // The values of a list of devices by zone are device ids themselves.
+    for (const [k, v] of Object.entries(value)) devicesIn(v, found, key === "CLIMATE_DEVICES" || key === "LEAK_DEVICES" ? key : k);
+  }
+  return found;
+}
+
+function layoutFloor(organisation: string, key: string, name: string, number: number, href: string): FloorOverview {
+  const store = key === "4" ? organisation : floorKey(organisation, key);
+  const layout = readFloor4Layout(store);
+  const devices = devicesIn(readFloor4Equipment(store), devicesIn(readFloor4Mapping(store), new Set<string>()));
+  return { key, name, number, href, devices: devices.size, equipment: floor4EquipmentList(layout).length, zones: layout.zones.length };
+}
+
+function fifthFloor(organisation: string): FloorOverview {
+  const config = floor5ConfigFor(organisation);
+  const equipment = config.ENERGY_METERS.length + config.BTU_METERS.length + config.VRV_UNITS.length + config.YOGA_LOCATIONS.length + config.RUN_STATUS_UNITS.length + config.UPS_UNITS.length;
+  return { key: "5", name: "5th Floor", number: 5, href: locationHref("gurgaon"), devices: devicesIn(config, new Set<string>()).size, equipment, zones: Object.keys(config.CLIMATE_DEVICES).length };
+}
+
+/**
+ * The locations as the viewer may see them: a sub-user gets only the locations and floors they
+ * were given. Signed out (no organisation), the locations are listed with no floor of an
+ * organisation and no count. `withSubUsers` adds how many sub-users may see each floor (the master user's page).
+ */
+export function locationsOverview(organisation: string | undefined, viewer: Viewer, withSubUsers = false): LocationOverview[] {
+  const added = readFloors(organisation);
+  const subs = withSubUsers ? readSubUsers(organisation).filter((u) => !u.suspended) : [];
+  return LOCATIONS.filter((location) => seesAny(viewer, location.id)).map((location) => {
+    const floors: FloorOverview[] = [];
+    if (location.builtIn) {
+      for (const built of BUILT_IN_FLOORS) {
+        if (organisation && readFloorSettings(organisation, built.key).dashboardDeleted) continue;
+        if (!organisation) floors.push({ key: built.key, name: built.name, number: built.number, href: built.key === "4" ? `${locationHref(location.id)}?floor=4` : locationHref(location.id), devices: 0, equipment: 0, zones: 0 });
+        else floors.push(built.key === "5" ? fifthFloor(organisation) : layoutFloor(organisation, "4", built.name, 4, `${locationHref(location.id)}?floor=4`));
+      }
+    }
+    if (organisation) for (const floor of floorsOf(added, location.id)) floors.push(layoutFloor(organisation, floor.id, floor.name, floor.number, floorHref(floor)));
+    const seen = floors.filter((f) => can(viewer, location.id, f.key, "view")).sort((a, b) => a.number - b.number);
+    if (withSubUsers) for (const f of seen) f.subUsers = subs.filter((u) => grantOf(u.access, location.id, f.key).view).length;
+    return {
+      id: location.id,
+      name: location.name,
+      href: locationHref(location.id),
+      href3d: location3dHref(location.id),
+      storeys: location.builtIn ? 9 : location.levels.length,
+      floors: seen,
+      devices: seen.reduce((n, f) => n + f.devices, 0),
+      equipment: seen.reduce((n, f) => n + f.equipment, 0),
+      free: location.levels.length - floorsOf(added, location.id).length,
+      ...(withSubUsers ? { subUsers: subs.filter((u) => seen.some((f) => grantOf(u.access, location.id, f.key).view)).length } : {}),
+    };
+  });
+}

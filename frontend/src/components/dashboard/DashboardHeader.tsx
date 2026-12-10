@@ -1,9 +1,14 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useLocation } from "@/components/locations/LocationContext";
+import { location3dHref } from "@/services/dashboard/locations";
 import { FloorTabs } from "./FloorTabs";
 
 /** The floor tabs, and under them the white top bar: the floor's own time picker on the left, the link to the 3D page on the right. */
 export function DashboardHeader({ children, floor = 5, actions, live = true }: { /** False on a signed-out page: the tabs then ask the server for nothing. */ live?: boolean; children?: ReactNode; floor?: number; /** Buttons of the floor's own page, in front of the link to the 3D page. */ actions?: ReactNode }) {
+  const location = useLocation();
   return (
     <>
     {/* The tab strip of the floors, over the top bar. */}
@@ -15,7 +20,7 @@ export function DashboardHeader({ children, floor = 5, actions, live = true }: {
         {actions}
       {/* Opens the 3D test page; the main dashboard itself is not changed by it. */}
         <Link
-          href="/test"
+          href={location3dHref(location.id)}
           prefetch={false}
           data-testid="test-page-link"
           className="shrink-0 rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]"

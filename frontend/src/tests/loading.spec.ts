@@ -9,7 +9,7 @@ test("the main dashboard opens and refreshes with no loading animation", async (
   if (sessionCookie) {
     await page.context().addCookies([{ name: "iosense_session", value: sessionCookie, url: baseURL!, httpOnly: true }]);
   }
-  await page.goto("/", { waitUntil: "commit" });
+  await page.goto("/gurgaon", { waitUntil: "commit" });
   const loader = page.getByTestId("bms-loader");
   for (const action of ["open", "refresh"] as const) {
     if (action === "refresh") await page.reload({ waitUntil: "commit" });
@@ -56,7 +56,7 @@ test("the Test button shows the BMS animation for at least 2.5 seconds, then the
   const loader = page.getByTestId("bms-loader");
   const seen = () => page.evaluate(() => (window as unknown as { __loader?: Seen }).__loader);
 
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toBeVisible();
   await expect(loader).toHaveCount(0);
   expect(await seen()).toBeUndefined();

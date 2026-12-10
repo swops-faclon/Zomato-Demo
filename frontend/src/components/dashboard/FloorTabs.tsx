@@ -9,12 +9,16 @@ import { announceFloorChange } from "@/components/floorSync";
 import { AddFloorDialog } from "@/components/floors/AddFloorDialog";
 import { FloorSettingsDialog } from "@/components/floors/FloorSettingsDialog";
 import { FLOOR_LIST, useFloors } from "@/components/floors/useFloors";
-import { floorHref, FLOOR_LEVELS } from "@/services/dashboard/floors";
+import { LocationBar } from "@/components/locations/LocationBar";
+import { useLocation, useViewer } from "@/components/locations/LocationContext";
+import { mayManage, mayOn } from "@/security/grants";
+import { floorHref } from "@/services/dashboard/floors";
+import { floorsOf, locationHref } from "@/services/dashboard/locations";
 
-/** The built-in pages of the main dashboard. A floor added with the + button gets its tab from the saved list of floors. */
+/** The built-in pages of the main dashboard (Gurgaon). A floor added with the + button gets its tab from the saved list of floors. */
 export const FLOOR_PAGES = [
-  { floor: 4, label: "4th Floor", href: "/?floor=4" },
-  { floor: 5, label: "5th Floor", href: "/" },
+  { floor: 4, label: "4th Floor", href: "/gurgaon?floor=4" },
+  { floor: 5, label: "5th Floor", href: "/gurgaon" },
 ];
 
 const tab = "-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] outline-none focus-visible:bg-[#F3F4F6]";
@@ -26,7 +30,11 @@ const tab = "-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-[18p
  */
 export function FloorTabs({ floor, live = true }: { floor: number; /** False on a signed-out page. */ live?: boolean }) {
   const router = useRouter();
-  const { floors, signedIn, set } = useFloors(live);
+  // The location of this page: its own floors only are listed, and a new floor is added to it.
+  const location = useLocation();
+  const viewer = useViewer();
+  const { floors: every, signedIn, set } = useFloors(live);
+  const floors = floorsOf(every, location.id);
   const [adding, setAdding] = useState(false);
   const [settings, setSettings] = useState(false);
   // The floor whose tab was pressed, while its page is on its way.
@@ -46,7 +54,7 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
   useEffect(() => {
     if (read || served !== null) keepGone(goneKey ? goneKey.split(",") : []);
   }, [read, served, goneKey]);
-  const pages = [...FLOOR_PAGES.filter((p) => !gone.includes(String(p.floor))).map((p) => ({ ...p, record: null as (typeof floors)[number] | null })), ...floors.map((f) => ({ floor: f.number, label: f.name, href: floorHref(f), record: f }))].sort((a, b) => a.floor - b.floor);
+  const pages = [...(location.builtIn ? FLOOR_PAGES : []).filter((p) => !gone.includes(String(p.floor)) && mayOn(viewer, location.id, String(p.floor), "view")).map((p) => ({ ...p, record: null as (typeof floors)[number] | null })), ...floors.map((f) => ({ floor: f.number, label: f.name, href: floorHref(f), record: f }))].sort((a, b) => a.floor - b.floor);
   const here = floors.find((f) => f.number === floor);
   const going = pending ? target : null;
   const open = (e: MouseEvent, page: { floor: number; href: string }) => {
@@ -59,6 +67,7 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
   };
   return (
     <>
+      <LocationBar />
       <nav aria-label="Floor" data-testid="floor-tabs" data-loading={going ?? ""} className="relative flex shrink-0 items-center gap-[4px] overflow-x-auto rounded-[8px] bg-white px-[12px]">
         {pages.map((page) => {
           const on = page.floor === floor;
@@ -80,12 +89,12 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
             </Link>
           );
         })}
-        {signedIn ? (
-          <button type="button" data-testid="floor-add" aria-haspopup="dialog" aria-label="Add a new floor" title={floors.length >= FLOOR_LEVELS.length ? "Every free level of the building has a floor" : "Add a new floor"} onClick={() => setAdding(true)} className="ml-1 flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded border border-[#CBD5E2] bg-white text-[18px] font-semibold leading-none text-[#2F55D4] hover:bg-[#E6EBFA]">
+        {signedIn && mayManage(viewer) ? (
+          <button type="button" data-testid="floor-add" aria-haspopup="dialog" aria-label="Add a new floor" title={floors.length >= location.levels.length ? "Every free level of the building has a floor" : "Add a new floor"} onClick={() => setAdding(true)} className="ml-1 flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded border border-[#CBD5E2] bg-white text-[18px] font-semibold leading-none text-[#2F55D4] hover:bg-[#E6EBFA]">
             +
           </button>
         ) : null}
-        {signedIn && here ? (
+        {signedIn && here && mayOn(viewer, location.id, here.id, "edit") ? (
           <button type="button" data-testid="floor-settings" aria-haspopup="dialog" onClick={() => setSettings(true)} className="ml-auto shrink-0 cursor-pointer rounded border border-[#CBD5E2] bg-white px-3 py-1 text-[13px] font-semibold text-[#40566D] hover:bg-[#F1F5FA]">
             Floor settings
           </button>
@@ -95,6 +104,7 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
       {adding ? (
         <AddFloorDialog
           floors={floors}
+          location={location}
           onClose={() => setAdding(false)}
           onAdded={(added, all) => {
             set(all);
@@ -120,7 +130,7 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
             set(all);
             announceFloorChange(FLOOR_LIST);
             setSettings(false);
-            router.push("/");
+            router.push(locationHref(location.id));
           }}
         />
       ) : null}

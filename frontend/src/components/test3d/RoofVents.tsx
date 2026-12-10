@@ -5,7 +5,7 @@ import { useRef } from "react";
 import * as THREE from "three";
 import { Merged } from "./Merged";
 import { FLOOR } from "./model";
-import { ROOF_Y } from "./RoofSign";
+import { roofY } from "./RoofSign";
 import { noRaycast } from "./tags";
 
 /**
@@ -70,7 +70,7 @@ export function RoofVents() {
     turbines.current?.children.forEach((turbine) => (turbine.rotation.y += step * 2.2));
   });
   return (
-    <group position-y={ROOF_Y}>
+    <group position-y={roofY()}>
       <Merged>
         {/* Lift and stair room, with its door to the roof. */}
         <Part pos={at(3.5, 10.2, 1.15)} size={[4.2, 2.3, 3.2]} color="#C6CCD0" />

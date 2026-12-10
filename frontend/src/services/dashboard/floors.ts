@@ -12,6 +12,8 @@ export interface FloorRecord {
   /** The floor's level in the building of the 3D page. */
   number: number;
   name: string;
+  /** The location (building) the floor belongs to; left out, Gurgaon (locations.ts). */
+  location?: string;
 }
 
 /** The levels of the building that have no dashboard of their own yet (1 is the reception, 4 and 5 are built in). */
@@ -21,7 +23,8 @@ export const FLOOR_ID = /^fl[a-f0-9]{10}$/;
 
 /** Where an added floor's data is read and saved; the 4th floor keeps its own address. */
 export const floorApi = (floor: Pick<FloorRecord, "id"> | null | undefined) => (floor ? `/api/floors/${floor.id}` : "/api/floor4");
-export const floorHref = (floor: Pick<FloorRecord, "id">) => `/?floor=${floor.id}`;
+/** The page of an added floor, in its own location. */
+export const floorHref = (floor: Pick<FloorRecord, "id" | "location">) => `/${floor.location || "gurgaon"}?floor=${floor.id}`;
 
 /** A floor's configuration is kept under this key: the organisation, then the floor. */
 const MARK = "::floor:";

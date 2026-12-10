@@ -37,7 +37,7 @@ test("floors API: signed out, nothing is read, added or changed", async ({ reque
 });
 
 test("signed out: no + button and no added floor", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("floor-tab-5")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
   await expect(page.getByTestId("floor-add")).toHaveCount(0);
@@ -87,7 +87,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   await expect(three.getByTestId("t3-floor-6")).toContainText("Under development");
 
   // The + button opens Add New Floor.
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
   await page.getByTestId("floor-add").click();
@@ -350,14 +350,14 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   expect((await page.request.get(`/api/floors/${eighth.id}/image`)).headers()["content-type"]).toBe("image/svg+xml");
   expect(await json(`/api/floors/${eighth.id}/mapping`)).toEqual({});
   expect((await page.request.post(`/api/floors/${eighth.id}/template`)).status()).toBe(400);
-  await page.goto(`/?floor=${eighth.id}`);
+  await page.goto(`/gurgaon?floor=${eighth.id}`);
   await expect(root).toHaveAttribute("data-floor", "8", { timeout: 30_000 });
   await expect(page.locator('[data-testid^="callout-"]')).toHaveCount(fourFirst.zones.length);
   for (const id of ["energy-card", "hvac-card", "f4-ahu-card", "f4-vrv-card", "f4-yoga-card"]) await expect(page.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId("f4-template")).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-standard.png` });
   expect((await page.request.delete(`/api/floors/${eighth.id}`)).ok()).toBe(true);
-  await page.goto(`/?floor=${six.id}`);
+  await page.goto(`/gurgaon?floor=${six.id}`);
   await expect(root).toHaveAttribute("data-floor", "6", { timeout: 30_000 });
   // A name or a level that is in use is refused.
   expect((await add("6th floor", 8)).status()).toBe(400);
@@ -405,7 +405,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   expect((await page.request.get(`${api}/layout`)).status()).toBe(404);
   expect((await page.request.get(`${api}/image`)).status()).toBe(404);
   // An address of a floor that is not there shows the 5th floor.
-  await page.goto(`/?floor=${six.id}`);
+  await page.goto(`/gurgaon?floor=${six.id}`);
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   expect((await page.request.delete(`/api/floors/${seven.id}`)).ok()).toBe(true);
   expect(await floors()).toEqual([]);

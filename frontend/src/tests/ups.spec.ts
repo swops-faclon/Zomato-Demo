@@ -19,7 +19,7 @@ test("a Network Strength of 1 or more is ON, anything else is OFF; each UPS has 
 });
 
 test("signed out, the UPS cards show names only", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "false");
   for (const unit of UPS_UNITS) {
     const box = page.getByTestId(`ups-status-${runSlug(unit.label)}`);
@@ -33,7 +33,7 @@ test("signed in, each UPS card shows the ON or OFF image of its own live Network
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
 
   // The same readings, asked from IOsense directly through the pass-through route.

@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
 import { ORG_COOKIE, readOrgCookie, readSharedSession } from "@/auth/sharedSession";
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
+import { apiRule, can, passes, viewerOf } from "@/security/viewer";
+import { HOME_LOCATION, LOCATIONS } from "@/services/dashboard/locations";
 
 // Kept in sync with SESSION_COOKIE in auth/config.ts (that module is server-only).
 /**
@@ -35,6 +37,13 @@ const SESSION_COOKIE = "iosense_session";
  *   not the other pages; a Visitor's opens neither (Floor 5 of the 3D page only, without data).
  *   Choosing a role is not enough; only the signed cookie set after the check counts.
  * - OFF: nothing below changes.
+ *
+ * The master user and the sub-users (security/viewer.ts), in both settings of Security Mode:
+ * - /api/admin/ is the master user's only: the Admin, verified with the Admin's password.
+ * - A sub-user is held to the grants the master user gave: every data API is checked against the
+ *   floor it reads or changes (view, edit, delete), so an address typed by hand gets nothing more
+ *   than the pages show. A sub-user is an identified person, so Security Mode's own closing of the
+ *   pages does not apply to them; their grants do. A suspended sub-user gets nothing.
  */
 export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
@@ -46,7 +55,18 @@ export function proxy(request: NextRequest) {
   const access = on ? readAccessToken(request.cookies.get(ACCESS_COOKIE)?.value) : null;
   const secured = on && !opensPages(access);
 
+  const viewer = viewerOf((name) => request.cookies.get(name)?.value);
+  const refused = (status: number, error: string) => NextResponse.json({ success: false, error, restricted: true }, { status, headers: { "Cache-Control": "no-store" } });
+
   if (pathname.startsWith("/api/")) {
+    const rule = apiRule(pathname, request.method);
+    if (rule.rule === "master" && viewer?.kind !== "master" && (viewer !== null || pathname.startsWith("/api/admin/"))) {
+      return refused(viewer === null ? 401 : 403, "Only the master user (Admin) can do this.");
+    }
+    if (viewer?.kind === "blocked" && rule.rule !== "open") return refused(403, "Your access is suspended. Ask the master user (Admin).");
+    if (viewer?.kind === "sub") {
+      return passes(viewer, rule) ? NextResponse.next() : refused(403, "You do not have access to this. Ask the master user (Admin).");
+    }
     if (on && !readsData(access) && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/access/") && pathname !== "/api/security-mode") {
       return NextResponse.json(
         { success: false, error: RESTRICTED_MESSAGE, restricted: true },
@@ -77,12 +97,21 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // A sub-user: the pages hold them to their grants (each page checks its own floor). The pages that are not a
+  // floor's are checked here: the Administration page is the master user's, the UPS pages are the 5th floor's.
+  if (viewer?.kind === "sub" || viewer?.kind === "blocked") {
+    if (pathname === "/admin" || (pathname.startsWith("/ups") && !can(viewer, HOME_LOCATION, "5", "view"))) return redirectTo(request, "/");
+    return NextResponse.next();
+  }
+
   // Security Mode ON: the building overview is the only page; every other one leads to it.
-  if (secured && pathname !== "/test") {
+  // The Administration page stays reachable: it shows the Admin's sign-in and nothing else until the password is verified.
+  if (secured && pathname !== "/test" && pathname !== "/admin") {
     return redirectTo(request, "/test");
   }
 
-  if (pathname === "/") {
+  // The locations page and a location's dashboard page are drawn without a session (with no values); so is the Administration page's sign-in.
+  if (pathname === "/" || pathname === "/admin" || LOCATIONS.some((l) => pathname === `/${l.id}`)) {
     return NextResponse.next();
   }
 

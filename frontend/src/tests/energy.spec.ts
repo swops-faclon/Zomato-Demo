@@ -16,7 +16,7 @@ test("energy trend API refuses signed-out callers", async ({ request }) => {
 });
 
 test("signed out, every source row has an info icon and the pop-up opens empty", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.locator('[data-testid^="energy-info-"]')).toHaveCount(ENERGY_METERS.length);
   await page.getByTestId("energy-info-ZMGBMS_T3").click();
   await expect(page.getByTestId("energy-title")).toHaveText("SDB-03 S-1 (Incomer No.1)");
@@ -29,7 +29,7 @@ test("signed out, every source row has an info icon and the pop-up opens empty",
 async function signIn(page: Page, baseURL: string) {
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL, httpOnly: true }]);
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
 }
 

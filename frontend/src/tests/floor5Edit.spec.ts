@@ -13,7 +13,7 @@ test("5th floor mapping API: signed out, nothing is read or saved", async ({ req
 });
 
 test("5th floor, signed out: no EDIT button", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toBeVisible();
   await expect(page.getByTestId("f5-edit")).toHaveCount(0);
 });
@@ -64,7 +64,7 @@ test("5th floor, signed in: a saved mapping change is read by the main dashboard
   three.on("request", (r) => { if (new URL(r.url()).pathname === "/api/dashboard") threeReads.push(r.url()); });
 
   // The EDIT table opens with the floor as it is now.
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const root = page.getByTestId("dashboard");
   await expect(root).toHaveAttribute("data-live", "true");
   await page.getByTestId("f5-edit").click();

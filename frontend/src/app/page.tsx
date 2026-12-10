@@ -1,54 +1,38 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSession } from "@/auth/session";
-import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
-import { Floor4Loader } from "@/components/floor4/Floor4Loader";
-import { FloorLoading } from "@/components/floors/FloorLoading";
-import { NoDashboards } from "@/components/floors/FloorTools";
-import { GoneDashboards } from "@/components/floors/GoneDashboards";
-import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
-import { findFloor, readFloors } from "@/services/dashboard/floorStore";
-import { FLOOR_ID, floorHref } from "@/services/dashboard/floors";
+import { LocationsPage } from "@/components/locations/LocationsPage";
+import { isSecurityModeOn } from "@/security/mode";
+import { viewerInfo, viewerOf } from "@/security/viewer";
+import { locationsOverview } from "@/services/dashboard/locationOverview";
+import { HOME_LOCATION, locationHref } from "@/services/dashboard/locations";
 
-/**
- * The floor asked for: ?floor=4 is the 4th floor, ?floor=<id of an added floor> is that floor
- * (only for a signed-in user of the organisation that added it); anything else is the 5th floor.
- */
-async function FloorPage({ searchParams }: { searchParams: Promise<{ floor?: string | string[] }> }) {
+type Search = Promise<{ floor?: string | string[] }>;
+
+async function Locations({ searchParams }: { searchParams: Search }) {
+  // An address from before the locations came (/?floor=4, /?floor=<id>) was a floor of Gurgaon: it still opens it.
   const { floor } = await searchParams;
-  const organisation = (await getSession())?.organisation;
-  // A dashboard that was deleted (Delete Dashboard) has no page: its address opens the first dashboard that is left,
-  // and reads nothing of the deleted one.
-  const gone = ["4", "5"].filter((key) => readFloorSettings(organisation, key).dashboardDeleted);
-  const page = (() => {
-    if (floor === "4" && !gone.includes("4")) return <Floor4Loader />;
-    if (typeof floor === "string" && FLOOR_ID.test(floor)) {
-      const added = findFloor(organisation, floor);
-      if (added) return <Floor4Loader floor={added} />;
-    }
-    if (floor !== "4" && !gone.includes("5")) return <DashboardLoader />;
-    return null;
-  })();
-  if (page) return <GoneDashboards value={gone}>{page}</GoneDashboards>;
-  const left = !gone.includes("5") ? "/" : !gone.includes("4") ? "/?floor=4" : readFloors(organisation).map(floorHref)[0];
-  if (left) redirect(left);
+  if (typeof floor === "string" && floor) redirect(`${locationHref(HOME_LOCATION)}?${new URLSearchParams({ floor })}`);
+  const session = await getSession();
+  const store = await cookies();
+  const viewer = viewerOf((name) => store.get(name)?.value);
   return (
-    <GoneDashboards value={gone}>
-      <NoDashboards />
-    </GoneDashboards>
+    // The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for.
+    <div data-security={isSecurityModeOn() ? "on" : "off"} className="contents">
+      <LocationsPage locations={viewer?.kind === "blocked" ? [] : locationsOverview(session?.organisation, viewer)} viewer={viewerInfo(viewer)} signedIn={!!session} />
+    </div>
   );
 }
 
 /**
- * Home page: the main dashboard, one page with a tab for each floor. The 5th floor (/) carries the
- * live values; the 4th floor (/?floor=4) and every added floor (/?floor=<id>) show the values of what
- * is mapped on them. It reads the session, so it streams in: the tabs and a loading line are shown
- * at once, and the floor takes their place when it is ready.
+ * Home page: the locations (Gurgaon, Mumbai, Bangalore). Each opens its own dashboard page
+ * (/gurgaon, /mumbai, /bangalore) and its own 3D view. It reads the session, so it streams in.
  */
-export default function HomePage({ searchParams }: { searchParams: Promise<{ floor?: string | string[] }> }) {
+export default function HomePage({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<FloorLoading />}>
-      <FloorPage searchParams={searchParams} />
+    <Suspense fallback={<div data-testid="locations-loading" role="status" className="flex min-h-dvh items-center justify-center text-[14px] text-[#40566D]">Loading the locations…</div>}>
+      <Locations searchParams={searchParams} />
     </Suspense>
   );
 }

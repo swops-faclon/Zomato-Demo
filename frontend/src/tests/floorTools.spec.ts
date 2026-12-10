@@ -20,7 +20,7 @@ test("floor settings API: signed out, nothing is read, saved or deleted", async 
 });
 
 test("signed out: no time picker Edit and no Delete Dashboard button", async ({ page }) => {
-  for (const url of ["/", "/?floor=4"]) {
+  for (const url of ["/gurgaon", "/gurgaon?floor=4"]) {
     await page.goto(url);
     await expect(page.getByTestId("time-picker")).toBeVisible();
     await expect(page.getByTestId("time-settings")).toHaveCount(0);
@@ -68,7 +68,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   expect((await settings("5")).timePicker).toEqual(FIRST);
 
   /* 1. The 5th floor: the Edit button of the Global Time Picker. */
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const five = page.getByTestId("dashboard");
   await expect(five).toHaveAttribute("data-live", "true");
   await expect(five).toHaveAttribute("data-preset", "currentMonth");
@@ -125,7 +125,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
 
   /* 2. The 4th floor has settings of its own. */
   expect((await settings("4")).timePicker).toEqual(FIRST);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const four = page.getByTestId("dashboard-floor4");
   await expect(four).toHaveAttribute("data-preset", "currentMonth");
   await page.getByTestId("time-preset").click();
@@ -143,7 +143,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   expect((await settings("5")).timePicker.defaultPreset).toBe("previous7Days");
 
   /* 3. Remembered after switching floors, or not. */
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await pickPreset(page, "yesterday");
   await expect(five).toHaveAttribute("data-preset", "yesterday");
   await page.getByTestId("floor-tab-4").click();
@@ -188,7 +188,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   // does not remember after a visit to another floor, so the 4th floor's is checked.)
   await expect(t3).toHaveAttribute("data-moving", "false", { timeout: 20_000 });
   await pickPreset(page, "previousMonth", "t3-time");
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   await expect(four).toHaveAttribute("data-preset", "previousMonth");
 
   /* 5. Delete Dashboard on an added floor. */
@@ -201,7 +201,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   const lists = { energyRows: [], btuMeters: [], kpis: start.layout.kpis.map((k) => ({ id: k.id, label: k.title })), ahuCsu: [{ label: "AHU 6A" }], vrv: [], yoga: [] };
   expect((await page.request.put(`${api}/layout`, { data: { layout: lists } })).ok()).toBe(true);
   expect((await put(six.id, { ...FIRST, defaultPreset: "previousMonth" })).ok()).toBe(true);
-  await page.goto(`/?floor=${six.id}`);
+  await page.goto(`/gurgaon?floor=${six.id}`);
   await expect(four).toHaveAttribute("data-floor", "6");
   await expect(four).toHaveAttribute("data-preset", "previousMonth");
   await expect(page.getByTestId("f4-ahu-card")).toContainText("AHU 6A");
@@ -225,7 +225,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   await page.getByTestId("dashboard-delete-confirm").click();
   // The first dashboard that is left opens; the deleted one has no tab and no page.
   await expect(five).toHaveAttribute("data-live", "true", { timeout: 60_000 });
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/gurgaon$/);
   await expect(page.getByTestId("floor-tab-6")).toHaveCount(0);
   await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
   expect(deletes).toEqual([`${baseURL}/api/floor-settings/${six.id}/dashboard`]);
@@ -242,7 +242,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
   const asked: string[] = [];
   page.on("request", (r) => { if (r.url().includes(`/api/floors/${six.id}/`)) asked.push(r.url()); });
-  await page.goto(`/?floor=${six.id}`);
+  await page.goto(`/gurgaon?floor=${six.id}`);
   await expect(five).toHaveAttribute("data-live", "true", { timeout: 60_000 });
   await expect(four).toHaveCount(0);
   expect(asked).toEqual([]);
@@ -261,7 +261,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   expect(asked).toEqual([]);
 
   /* 6. Delete Dashboard on a built-in floor (the 5th): gone from the tabs, the page and the 3D view. */
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await page.getByTestId("dashboard-delete").click();
   await expect(page.getByTestId("dashboard-delete-name")).toHaveText("5th Floor");
   await page.getByTestId("dashboard-delete-confirm").click();
@@ -274,7 +274,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   // Its address opens the dashboard that is left, after a refresh too, and nothing of the 5th floor is read.
   const fifth: string[] = [];
   page.on("request", (r) => { if (/\/api\/(dashboard|floor5)/.test(r.url())) fifth.push(r.url()); });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(four).toHaveAttribute("data-floor", "4", { timeout: 60_000 });
   await expect(page).toHaveURL(/\?floor=4$/);
   await page.reload();
@@ -292,13 +292,13 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   expect(await json("/api/floor4/layout")).toEqual(fourLayout);
   // The test puts the 5th floor's dashboard back for the tests after it (the page has no button for this).
   expect((await page.request.post("/api/floor-settings/5/dashboard")).ok()).toBe(true);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(five).toHaveAttribute("data-live", "true", { timeout: 60_000 });
   await expect(five).toHaveAttribute("data-preset", "currentMonth");
   await expect(page.getByTestId("floor-tabs").locator("a")).toHaveText(["4th Floor", "5th Floor"]);
 
   /* 7. The 4th floor has the same button; Cancel deletes nothing. */
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   await page.getByTestId("dashboard-delete").click();
   await expect(page.getByTestId("dashboard-delete-name")).toHaveText("4th Floor");
   await page.getByTestId("dashboard-delete-cancel").click();

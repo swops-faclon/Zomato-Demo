@@ -1057,3 +1057,41 @@ No new IOsense API call. These parts keep layout information only (names, kinds,
 - When every dashboard is deleted the main page shows "No dashboard" with the + button.
 - The page has no button that brings a deleted dashboard back. `POST /api/floor-settings/<4 | 5>/dashboard` (kept for support and the tests) starts a 4th or 5th floor dashboard again from its first configuration.
 - This replaces the earlier behaviour (the floor kept its tab with a "has no dashboard" page and a Create New Dashboard button).
+
+## Locations (Gurgaon, Mumbai, Bangalore), locations page, Administration and sub-users (2026-12-10)
+
+**Locations.** Three locations of the same IOsense account, fixed in `frontend/src/services/dashboard/locations.ts`: Gurgaon (the existing building: 4th floor, 5th floor and its added floors), Mumbai (a building of one level) and Bangalore (a building of three levels). An added floor carries `location` in the floors registry (`data/floors.json`; no value = Gurgaon). Floor names and levels are unique inside one location.
+
+| Address | Page |
+|---|---|
+| `/` | Locations page (navigation): one card for each location with its floors, devices mapped and equipment |
+| `/gurgaon`, `/gurgaon?floor=4`, `/gurgaon?floor=<id>` | Gurgaon dashboards (before: `/`, `/?floor=4`, `/?floor=<id>`; the old `?floor=` addresses redirect) |
+| `/mumbai`, `/bangalore` (+ `?floor=<id>`) | Dashboards of that location |
+| `/test`, `/test?location=mumbai`, `/test?location=bangalore` | 3D building of the location: as many storeys as the location has levels, its own floors only |
+| `/admin` | Administration (master user only; signed out it is the sign-in form) |
+
+**No device or sensor is assigned to a new location.** `POST /api/locations/<id>/setup` (button "Create the floor(s) with the standard dashboard layout") makes one floor for each level of Mumbai or Bangalore with the standard layout and an empty mapping. Device IDs and sensor IDs are entered by hand in EDIT, as on every added floor; nothing of Gurgaon is reused. No IOsense call is made by the setup.
+
+**New IOsense call.** At SSO sign-in (`/api/auth/sso`), after the token exchange, the user's details are read once to know who signed in (name and e-mail address). The server keeps the name and e-mail address in the list of people seen (`data/sub-users.json`, out of git) so the master user can pick them as a sub-user, and sets a signed httpOnly cookie (`iosense_user`) that names the user. No token is stored there.
+
+| Function | Use |
+|---|---|
+| `getUserDetails` (`GET /api/account/getUserDetails`, `frontend/src/services/iosense/user.ts`) | name and e-mail address of the signed-in IOsense user |
+
+**Master user and sub-users.**
+- Master user: the Admin account of the account registry (`config/users.json`, scrypt hash, checked on the server by `/api/access/login`). Full access, and the only one who opens `/admin` and `/api/admin/*`.
+- Sub-user, two kinds: an IOsense login (matched by e-mail address at SSO; the password stays in IOsense) or an app account (login name + password; `/api/access/sub-login`, scrypt hash, five wrong tries a minute at most). Store: `data/sub-users.json` (env `SUBUSERS_FILE`), kept for each organisation. An existing sub-user is never written over; a password is never shown, logged or sent to the browser.
+- Access: for each location, and for each floor when it differs, **View** (dashboards and 3D view), **Edit** (layout, equipment, device mapping, time settings) and **Delete** (Delete Dashboard). Edit and Delete include View. No box = the location or floor is not shown.
+- Enforcement is on the server (`frontend/src/proxy.ts` with `security/viewer.ts`): every `/api/floor5/*`, `/api/floors/*`, `/api/locations/*` call of a sub-user is checked against the access given (403 otherwise); floor lists are filtered; pages not given lead to the locations page; a suspended sub-user gets nothing. Adding a floor, location setup and Administration are for the master user.
+- An app-account sub-user has no IOsense login: their pages read with the IOsense session the server keeps for their own organisation (`data/iosense-session.json`), never another organisation's. When that session has expired, the master user signs in through IOsense again.
+- Security Mode is unchanged. With Security Mode OFF a browser nobody signed in on sees the application as before; sub-user limits apply to a signed-in sub-user in both settings.
+
+| API | Who | Use |
+|---|---|---|
+| `GET /api/locations` | signed in | locations with floors, devices mapped, equipment, zones (filtered for a sub-user) |
+| `POST /api/locations/<id>/setup` | master user (or nobody identified, Security Mode OFF) | standard floors of a new location |
+| `POST /api/access/sub-login` | anyone | app-account sign-in of a sub-user |
+| `GET /api/access/me` | anyone | who this browser is signed in as (kind and name) |
+| `GET, POST /api/admin/sub-users`, `PUT, DELETE /api/admin/sub-users/<id>` | master user | sub-users and their access |
+
+Tests: `frontend/src/tests/locations.spec.ts` (locations page, setup, 3D of each location, Administration, sub-user limits on pages and APIs).

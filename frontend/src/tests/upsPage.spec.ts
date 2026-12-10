@@ -44,7 +44,7 @@ test("signed in, the arrow of each UPS card opens its page with live readings, a
 
   const report: string[] = [];
   for (const unit of UPS_UNITS) {
-    await page.goto("/");
+    await page.goto("/gurgaon");
     await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
     await expect(async () => {
       await page.getByTestId(`ups-status-${runSlug(unit.label)}-open`).click();
@@ -122,7 +122,7 @@ test("signed in, the arrow of each UPS card opens its page with live readings, a
     report.push(`${unit.label} [${unit.devID}] ${status.toUpperCase()}, ${shown} live readings shown, ${points} chart points`);
 
     await page.getByTestId("ups-back").click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/gurgaon$/);
     await expect(page.getByTestId("dashboard")).toBeVisible();
   }
   console.log("\nUPS pages checked against IOsense:\n" + report.join("\n") + "\n");

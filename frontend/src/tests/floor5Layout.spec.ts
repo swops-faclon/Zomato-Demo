@@ -62,7 +62,7 @@ test("5th floor, signed in: EDIT LAYOUT adds, renames, reorders and removes elem
   three.on("request", (r) => { if (new URL(r.url()).pathname === "/api/dashboard") threeReads.push(r.url()); });
 
   // The panel opens with the lists as they are.
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const root = page.getByTestId("dashboard");
   await expect(root).toHaveAttribute("data-live", "true");
   await page.getByTestId("f5-layout").click();

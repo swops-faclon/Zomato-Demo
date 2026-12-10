@@ -36,7 +36,7 @@ const BOX_NAMES = ["AHU(ST1)", "AHU(ST3)", "Cafeteria Csu"];
 test("signed in, each box shows the ON or OFF image of its own live reading, and opens its pop-up dashboard", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   // Straight from IOsense: the three sensors.
   const last = await page.request.post("/api/iosense/getLastDataPoints", {
@@ -223,7 +223,7 @@ test("signed in, ON, OFF and an unexpected reading are each drawn for the right 
     });
     await route.fulfill({ response, json });
   });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await page.getByTestId("time-preset").click();
   await page.getByTestId("time-option-yesterday").click();
   await Promise.all([page.waitForResponse((r) => r.url().includes("/api/dashboard?")), page.getByTestId("time-apply").click()]);
@@ -297,7 +297,7 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
     }
     await route.fulfill({ response, json });
   });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const refresh = async (preset: string) => {
     await page.getByTestId("time-preset").click();
     await page.getByTestId(`time-option-${preset}`).click();
@@ -342,7 +342,7 @@ test("signed in, AHU 1's card follows changed readings, and a missing one shows 
 });
 
 test("signed out, the three names are shown and nothing is claimed", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   for (const [i, unit] of RUN_STATUS_UNITS.entries()) {
     const box = page.getByTestId(`run-status-${runSlug(unit.label)}`);
     await expect(box).toHaveText(BOX_NAMES[i]);

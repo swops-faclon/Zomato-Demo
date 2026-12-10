@@ -2,12 +2,15 @@ import type { NextRequest } from "next/server";
 import { redirectTo } from "@/auth/redirect";
 import { SESSION_COOKIE } from "@/auth/config";
 import { decodeSession } from "@/auth/session";
+import { IOUSER_COOKIE } from "@/security/viewer";
 import { clearSharedSession, ORG_COOKIE, readOrgCookie, readSharedSession } from "@/auth/sharedSession";
 
 function signOut(reason?: string | null) {
   // An expired session goes back to the dashboard, which then shows the empty layout.
   const response = redirectTo(reason === "expired" ? "/" : "/login", 303);
   response.cookies.delete(SESSION_COOKIE);
+  // Who signed in with IOsense goes with the session.
+  response.cookies.delete(IOUSER_COOKIE);
   return response;
 }
 

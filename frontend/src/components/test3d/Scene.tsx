@@ -10,7 +10,7 @@ import { Floor5Life, PERSON_SCALE } from "./Floor5Life";
 import { DayNight } from "./DayNight";
 import type { DayMode } from "./daytime";
 import { OfficePeople } from "./OfficePeople";
-import { ConstructionFloor, FloorShell, FLOORS, floorY, hasNoDashboard, isLayoutFloor, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
+import { ConstructionFloor, FloorShell, FLOORS, floorY, hasNoDashboard, isLayoutFloor, isLevel, isMonitored, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR } from "./Building";
 import { FLOOR4_PLAN_IMAGE } from "@/components/floor4/plan";
 import { RoofSign } from "./RoofSign";
 import { RoofVents } from "./RoofVents";
@@ -653,7 +653,7 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {/* Whole building: the staff of the 5th floor are seen through its facade. */}
           {floor === null ? <OfficePeople /> : null}
           {/* The 4th floor has the same people at its windows as the 5th. */}
-          {floor === null ? <OfficePeople floor={LAYOUT_FLOOR} /> : null}
+          {floor === null && isLevel(LAYOUT_FLOOR) ? <OfficePeople floor={LAYOUT_FLOOR} /> : null}
           {/* So has every added floor. */}
           {floor === null ? (added ?? []).map((n) => <OfficePeople key={n} floor={n} />) : null}
           {/* An added floor is drawn once its own picture is read: never over another floor's. */}

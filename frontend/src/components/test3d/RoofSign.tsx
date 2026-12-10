@@ -16,7 +16,8 @@ const WIDTH = 17;
 const HEIGHT = 2.1;
 const POST = 0.75;
 /** The top of the roof slab. */
-export const ROOF_Y = floorY(FLOORS[FLOORS.length - 1]) + FLOOR_GAP - 0.5;
+/** The top of the building that is drawn (read at drawing time: a location's building has its own height). */
+export const roofY = () => floorY(FLOORS[FLOORS.length - 1]) + FLOOR_GAP - 0.5;
 const FRONT_Z = (FLOOR.depth + 0.5) / 2 - 0.5;
 
 function draw(c: CanvasRenderingContext2D, w: number, h: number) {
@@ -70,7 +71,7 @@ export function RoofSign() {
   }, []);
   useEffect(() => () => texture.dispose(), [texture]);
   return (
-    <group position={[0, ROOF_Y, FRONT_Z]}>
+    <group position={[0, roofY(), FRONT_Z]}>
       {[-WIDTH / 2 + 1.3, 0, WIDTH / 2 - 1.3].map((x) => (
         <mesh key={x} position={[x, POST / 2, 0]} raycast={noRaycast}>
           <boxGeometry args={[0.22, POST, 0.22]} />

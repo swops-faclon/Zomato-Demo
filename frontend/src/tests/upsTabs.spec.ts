@@ -6,7 +6,7 @@ import { UPS_UNITS } from "../services/dashboard/config";
 const sessionCookie = process.env.E2E_SESSION_COOKIE;
 
 test("signed out, the UPS card has the Tab Page button and the tab page asks for sign-in", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("ups-tab-page")).toHaveText("View all UPS");
   await expect(page.getByTestId("ups-tab-page")).toHaveAttribute("href", "/ups");
   await page.goto("/ups");
@@ -19,7 +19,7 @@ test("signed in, Tab Page opens the four UPS dashboards as tabs, each on its own
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   // The UPS card keeps its four boxes and arrows.
   await expect(page.getByTestId("ups-card").locator('[data-testid^="ups-status-"][data-status]')).toHaveCount(4);
@@ -55,7 +55,7 @@ test("signed in, Tab Page opens the four UPS dashboards as tabs, each on its own
   await expect(page.getByTestId("ups-page")).toHaveAttribute("data-device", "ZMGBMS_Z4");
   // Back returns to the main dashboard.
   await page.getByTestId("ups-back").click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/gurgaon$/);
   await expect(page.getByTestId("dashboard")).toBeVisible();
   expect(errors).toEqual([]);
 });

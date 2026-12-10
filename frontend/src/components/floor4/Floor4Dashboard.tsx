@@ -17,6 +17,7 @@ import { announceFloorChange } from "@/components/floorSync";
 import { YogaCard } from "@/components/dashboard/YogaCard";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
 import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/floors/FloorTools";
+import { useMay } from "@/components/locations/LocationContext";
 import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { floor4VrvUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
@@ -65,6 +66,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  // A sub-user without Edit on this floor gets no editing button (the server refuses the change in any case).
+  const mayEdit = useMay(tool.key).edit;
   const [layout, setLayout] = useState(initialLayout);
   const [image, setImage] = useState(initialImage);
   const [arranging, setArranging] = useState(false);
@@ -301,12 +304,16 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
         floor={level}
         actions={
           <>
-            <button type="button" data-testid="f4-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className={button}>
-              EDIT LAYOUT
-            </button>
-            <button type="button" data-testid="f4-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className={button}>
-              EDIT
-            </button>
+            {mayEdit ? (
+              <>
+                <button type="button" data-testid="f4-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className={button}>
+                  EDIT LAYOUT
+                </button>
+                <button type="button" data-testid="f4-edit" aria-haspopup="dialog" onClick={() => setEditing(true)} className={button}>
+                  EDIT
+                </button>
+              </>
+            ) : null}
             {live ? <DeleteDashboard floor={tool} /> : null}
           </>
         }
@@ -354,7 +361,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
             plan={plan}
             onZoneClick={setOpenZone}
             action={
-              <button type="button" data-testid="f4-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className={button}>
+              !mayEdit ? undefined : <button type="button" data-testid="f4-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className={button}>
                 EDIT FLOOR LAYOUT
               </button>
             }
@@ -365,7 +372,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           {floor && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0 ? (
             <div data-testid="floor-no-equipment" className="rounded bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#40566D]">
               <p>This floor has no zone and no equipment yet. Start with the standard dashboard layout (six zones, the energy, HVAC, AHU / CSU, VRV and Yoga cards and the plan drawing), or add your own with <b>EDIT FLOOR LAYOUT</b> and <b>EDIT LAYOUT</b>. Then map the devices and sensors with <b>EDIT</b>.</p>
-              {live ? <button type="button" data-testid="f4-template" disabled={starting} onClick={startStandard} className="mt-2 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">{starting ? "Starting…" : "Use the standard dashboard layout"}</button> : null}
+              {live && mayEdit ? <button type="button" data-testid="f4-template" disabled={starting} onClick={startStandard} className="mt-2 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">{starting ? "Starting…" : "Use the standard dashboard layout"}</button> : null}
               {startError ? <p role="alert" data-testid="f4-template-error" className="mt-2 text-[#B42318]">{startError}</p> : null}
             </div>
           ) : null}

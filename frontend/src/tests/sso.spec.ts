@@ -55,8 +55,8 @@ async function expectExactFit(page: Page, prefix: string) {
 test("signed out, the home page shows the empty layout and fills any screen", async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/gurgaon");
+  await expect(page).toHaveURL(/\/gurgaon$/);
   // The page streams in: wait until it is shown before measuring anything.
   await expect(page.getByTestId("dashboard")).toBeVisible();
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "false");
@@ -83,12 +83,15 @@ test("signed in, the same layout shows live IOsense data", async ({ page, contex
 
   await page.setViewportSize({ width: 1920, height: 1080 });
   if (ssoToken) {
+    // The portal's link opens the locations page; Gurgaon's dashboard is one step on.
     await page.goto(`/?token=${encodeURIComponent(ssoToken)}`);
+    await expect(page.getByTestId("locations-page")).toBeVisible();
+    await page.goto("/gurgaon");
   } else {
     await context.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-    await page.goto("/");
+    await page.goto("/gurgaon");
   }
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/gurgaon$/);
   await expect(page.getByTestId("dashboard")).toBeVisible();
   await expect(page.getByTestId("signed-out-note")).toHaveCount(0);
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
@@ -443,7 +446,7 @@ test("signed in, the same layout shows live IOsense data", async ({ page, contex
 test("time picker: default look, options and panel match the design", async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const picker = page.getByTestId("time-picker");
   await expect(picker).toBeVisible();
   await expect(picker).toContainText("Duration :");
@@ -598,8 +601,8 @@ test("a session IOsense rejects is ended and the empty layout is shown", async (
   await context.addCookies([
     { name: "iosense_session", value: encodeURIComponent(JSON.stringify({ token: "not-a-real-jwt" })), url: baseURL! },
   ]);
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/gurgaon");
+  await expect(page).toHaveURL(/\/gurgaon$/);
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "false");
   expect((await context.cookies()).find((c) => c.name === "iosense_session")).toBeUndefined();
 });

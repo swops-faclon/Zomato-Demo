@@ -38,7 +38,7 @@ test("on/off and Normal/Malfunction follow the rules", () => {
 });
 
 test("signed out, the pop-up opens empty and claims no status", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await page.getByTestId(TILE).click();
   await expect(page.getByTestId("unit-title")).toHaveText("Server Room Unit 1");
   await expect(page.getByTestId("unit-power")).toHaveAttribute("data-status", "");
@@ -58,7 +58,7 @@ test("signed in, Server Room Unit 1 shows its real D0, D12 and D11 readings", as
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(e.message));
   await signIn(page, baseURL!);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
 
   // Straight from IOsense, through the app's pass-through: the three sensors of the unit.
@@ -130,7 +130,7 @@ test("signed in, each added unit shows its own device's readings", async ({ page
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(e.message));
   await signIn(page, baseURL!);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
 
   for (const unit of VRV_UNITS.slice(1)) {
@@ -189,7 +189,7 @@ test("signed in, every status is drawn for its reading", async ({ page, baseURL 
     if (next && json?.data?.vrv?.[0]) Object.assign(json.data.vrv[0], next);
     await route.fulfill({ response, json });
   });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await page.getByTestId(TILE).click();
   const cases = [
     { power: 0, errorCode: 0, powerStatus: "off", faultStatus: "normal" },
@@ -217,7 +217,7 @@ test("signed in, every status is drawn for its reading", async ({ page, baseURL 
 });
 
 test("the set point temperature of a VRV unit is edited on screen and sends nothing", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const card = page.getByTestId("vrv-card");
   await expect(card).not.toContainText("Error");
   await expect(card.getByText("Set Point Temperature")).toHaveCount(VRV_UNITS.length);

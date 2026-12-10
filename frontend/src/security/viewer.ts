@@ -1,0 +1,129 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { HOME_LOCATION, findLocation } from "@/services/dashboard/locations";
+import { ACCESS_COOKIE, readAccessToken, readToken, signToken } from "./access";
+import { grantOf, seesLocation, type Access, type Need, type ViewerInfo } from "./grants";
+import { findIosenseSubUser, findSubUser } from "./subUsers";
+
+/**
+ * Who is using the application, as far as access goes. One place, used by the route guard
+ * (proxy.ts), the pages and the APIs.
+ *
+ * - master: the Admin, verified with the Admin's password (the access session of security/access.ts).
+ *   The master user owns the account: every location and floor, and the Administration page.
+ * - sub: a sub-user the master user added. Signed in with an app account (SUB_COOKIE) or with their
+ *   own IOsense login (IOUSER_COOKIE, set at SSO sign-in). Held to their grants on every page and
+ *   every API, whatever Security Mode is.
+ * - blocked: a sub-user who is suspended. Nothing is shown and no data is given.
+ * - null: nobody is identified. The application's other rules decide (Security Mode).
+ * Every cookie here is signed by the server and httpOnly: a browser can neither make nor change one.
+ */
+export type Viewer =
+  | { kind: "master"; name: string }
+  | { kind: "sub"; id: string; name: string; organisation: string; signIn: "app" | "iosense"; access: Access }
+  | { kind: "blocked"; name: string }
+  | null;
+
+/** The session of an app-account sub-user. */
+export const SUB_COOKIE = "bms_sub";
+export const SUB_MAX_AGE_SECONDS = 60 * 60 * 8;
+export const makeSubToken = (id: string): string => signToken("sub", { id }, SUB_MAX_AGE_SECONDS);
+
+/** The IOsense login of this browser's own SSO sign-in, signed. It says who signed in; it carries no token. */
+export const IOUSER_COOKIE = "iosense_user";
+export const IOUSER_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+export const makeIoUserToken = (who: { userId: string; email: string; organisation: string }): string => signToken("iouser", who, IOUSER_MAX_AGE_SECONDS);
+
+type Jar = (name: string) => string | undefined;
+
+export function viewerOf(cookie: Jar): Viewer {
+  const admin = readAccessToken(cookie(ACCESS_COOKIE));
+  if (admin?.role === "admin") return { kind: "master", name: admin.displayName };
+  const sub = readToken<{ id: string }>("sub", cookie(SUB_COOKIE));
+  if (sub) {
+    const found = findSubUser(sub.id);
+    // Removed since the sign-in: the session is worth nothing.
+    if (found) return found.user.suspended ? { kind: "blocked", name: found.user.name } : { kind: "sub", id: found.user.id, name: found.user.name, organisation: found.organisation, signIn: "app", access: found.user.access };
+  }
+  const io = readToken<{ userId: string; email: string; organisation: string }>("iouser", cookie(IOUSER_COOKIE));
+  if (io) {
+    const user = findIosenseSubUser(io.organisation, io);
+    if (user) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access: user.access };
+  }
+  return null;
+}
+
+/** What a page may know of the viewer. */
+export const viewerInfo = (viewer: Viewer): ViewerInfo => (viewer === null ? { kind: "open", name: "" } : viewer.kind === "sub" ? { kind: "sub", name: viewer.name, signIn: viewer.signIn, access: viewer.access } : { kind: viewer.kind, name: viewer.name });
+
+/** May the viewer do this on a floor (floor null: on the location as a whole)? Nobody identified: the other rules decide, so yes here. */
+export function can(viewer: Viewer, location: string, floor: string | null, need: Need): boolean {
+  if (viewer === null || viewer.kind === "master") return true;
+  if (viewer.kind === "blocked") return false;
+  return grantOf(viewer.access, location, floor)[need];
+}
+/** May the viewer see anything of the location? */
+export const seesAny = (viewer: Viewer, location: string): boolean => viewer === null || viewer.kind === "master" || (viewer.kind === "sub" && seesLocation(viewer.access, location));
+export const isMaster = (viewer: Viewer): boolean => viewer?.kind === "master";
+/** Adding a floor and setting a location up: the master user, and (as before) a browser nobody is identified in. Never a sub-user. */
+export const mayManage = (viewer: Viewer): boolean => viewer === null || viewer.kind === "master";
+
+/** The location of an added floor of an organisation, read from the saved list of floors; null when the floor is not in it. */
+export function locationOfAddedFloor(organisation: string, floorId: string): string | null {
+  const target = process.env.FLOORS_FILE || path.join(process.cwd(), "data", "floors.json");
+  try {
+    if (!existsSync(/* turbopackIgnore: true */ target)) return null;
+    const parsed = JSON.parse(readFileSync(/* turbopackIgnore: true */ target, "utf8")) as { organisations?: Record<string, { id?: string; location?: string }[]> } | null;
+    const floor = (parsed?.organisations?.[organisation] ?? []).find((f) => f?.id === floorId);
+    if (!floor) return null;
+    return findLocation(floor.location)?.id ?? HOME_LOCATION;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a request to an API needs, for a sub-user. One table for every data API, so no address is
+ * left out: an address that is not named here is the 5th floor's (the first dashboard's data).
+ * - open: no grant is needed (sign-in, sign-out, who am I, the Security Mode setting).
+ * - master: the master user only.
+ * - any: a sub-user with any grant; the handler gives only what the sub-user may see.
+ * - floor: the grant `need` on that floor.
+ */
+export type ApiRule = { rule: "open" } | { rule: "master" } | { rule: "any" } | { rule: "anyEdit" } | { rule: "floor"; floor: string; added: boolean; need: Need };
+
+export function apiRule(pathname: string, method: string): ApiRule {
+  const parts = pathname.split("/").filter(Boolean).slice(1); // after "api"
+  const read = method === "GET" || method === "HEAD";
+  const need: Need = read ? "view" : "edit";
+  const [first, second, third] = parts;
+  if (first === "auth" || first === "access" || first === "security-mode") return { rule: "open" };
+  if (first === "admin") return { rule: "master" };
+  if (first === "locations") return parts.length === 1 && read ? { rule: "any" } : { rule: "master" };
+  if (first === "floors") {
+    if (!second) return read ? { rule: "any" } : { rule: "master" };
+    if (!third) return { rule: "floor", floor: second, added: true, need: read ? "view" : method === "DELETE" ? "delete" : "edit" };
+    return { rule: "floor", floor: second, added: true, need };
+  }
+  if (first === "floor-settings") {
+    if (!second) return read ? { rule: "any" } : { rule: "master" };
+    const added = second !== "4" && second !== "5";
+    if (third === "dashboard") return { rule: "floor", floor: second, added, need: method === "DELETE" ? "delete" : read ? "view" : "edit" };
+    return { rule: "floor", floor: second, added, need };
+  }
+  if (first === "floor4") return { rule: "floor", floor: "4", added: false, need };
+  // The generic reader of IOsense data serves the editors: a sub-user who may edit a floor.
+  if (first === "iosense") return { rule: "anyEdit" };
+  return { rule: "floor", floor: "5", added: false, need };
+}
+
+/** Does the sub-user pass the rule? */
+export function passes(viewer: Extract<Viewer, { kind: "sub" }>, rule: ApiRule): boolean {
+  if (rule.rule === "open") return true;
+  if (rule.rule === "master") return false;
+  const places = Object.values(viewer.access);
+  if (rule.rule === "any") return places.some((p) => p.all.view || Object.values(p.floors).some((g) => g.view));
+  if (rule.rule === "anyEdit") return places.some((p) => p.all.edit || Object.values(p.floors).some((g) => g.edit));
+  const location = rule.added ? locationOfAddedFloor(viewer.organisation, rule.floor) : HOME_LOCATION;
+  return location !== null && grantOf(viewer.access, location, rule.floor)[rule.need];
+}

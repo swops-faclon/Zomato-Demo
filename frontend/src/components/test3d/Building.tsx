@@ -10,10 +10,28 @@ import { noRaycast, Tag } from "./tags";
 
 /** Height from one floor to the next, and where each floor's slab top is (Floor 5 is at 0). */
 export const FLOOR_GAP = 3;
-export const FLOORS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-export const LIVE_FLOOR = 5;
+const HOME_FLOORS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** No level of the building: what a built-in floor is in a building that has none. */
+const NO_FLOOR = -99;
+/**
+ * The building that is drawn. Gurgaon's (the first one) has nine levels: the reception on the 1st,
+ * the 4th floor's layout and the live 5th floor. Another location's building has its own levels
+ * and added floors only: no reception, no 4th and no 5th floor. The page sets the building before
+ * anything of it is drawn (setBuilding); these are read at drawing time, never kept.
+ */
+export let FLOORS = HOME_FLOORS;
+export let LIVE_FLOOR = 5;
 /** The 4th floor: its BMS layout is drawn, with no values until its devices are mapped. */
-export const LAYOUT_FLOOR = 4;
+export let LAYOUT_FLOOR = 4;
+/** `levels` null: Gurgaon's building. Otherwise the levels of another location's building. */
+export const setBuilding = (levels: number[] | null) => {
+  FLOORS = levels ?? HOME_FLOORS;
+  LIVE_FLOOR = levels ? NO_FLOOR : 5;
+  LAYOUT_FLOOR = levels ? NO_FLOOR : 4;
+  RECEPTION_FLOOR = levels ? NO_FLOOR : 1;
+};
+/** True for a level of the building that is drawn. */
+export const isLevel = (n: number) => FLOORS.includes(n);
 /**
  * The floors added from the main dashboard (the + button), by their level in the building. The page
  * sets them from the saved list of floors before the scene is drawn; an added floor is then a floor
@@ -21,7 +39,7 @@ export const LAYOUT_FLOOR = 4;
  */
 let addedLevels: number[] = [];
 export const setAddedLevels = (levels: number[]) => {
-  addedLevels = levels.filter((n) => FLOORS.includes(n) && n !== LIVE_FLOOR && n !== LAYOUT_FLOOR && n !== 1);
+  addedLevels = levels.filter((n) => FLOORS.includes(n) && n !== LIVE_FLOOR && n !== LAYOUT_FLOOR && n !== RECEPTION_FLOOR);
 };
 /**
  * The levels of the floors whose dashboard was deleted on the main dashboard (Delete Dashboard).
@@ -37,8 +55,9 @@ export const isLayoutFloor = (n: number | null) => !hasNoDashboard(n) && (n === 
 /** A floor with a BMS view: the live 5th floor, the 4th floor's layout and the added floors. */
 export const isMonitored = (n: number | null) => !hasNoDashboard(n) && (n === LIVE_FLOOR || isLayoutFloor(n));
 /** The ground floor: reception, visitor lounge and security desk (Reception.tsx). */
-export const RECEPTION_FLOOR = 1;
-export const floorY = (n: number) => (n - LIVE_FLOOR) * FLOOR_GAP;
+export let RECEPTION_FLOOR = 1;
+/** Level 5 is at height 0 in every building, so the ground is under level 1 in each. */
+export const floorY = (n: number) => (n - 5) * FLOOR_GAP;
 
 const W = FLOOR.width + 0.5;
 const D = FLOOR.depth + 0.5;

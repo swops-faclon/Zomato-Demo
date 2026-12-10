@@ -41,7 +41,7 @@ test("zone trend API refuses signed-out callers and bad ranges", async ({ reques
 
 test("signed out, Zone F still opens its pop-up, with empty boxes", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await page.getByTestId("zone-area-zoneF").click({ position: { x: 60, y: 20 } });
   await expect(page.getByTestId("zone-dialog")).toBeVisible();
   await expect(page.getByTestId("zone-humidity")).toHaveText("Humidity");
@@ -61,7 +61,7 @@ test("signed in, the Zone-F pop-up shows live readings and its own time range", 
 
   await context.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const dashboard = page.getByTestId("dashboard");
   await expect(dashboard).toHaveAttribute("data-live", "true");
   const mainPeriod = (await dashboard.getAttribute("data-period"))!;
@@ -76,7 +76,7 @@ test("signed in, the Zone-F pop-up shows live readings and its own time range", 
   }
   await page.getByTestId("zone-area-zoneF").click({ position: { x: 150, y: 10 } });
   await expect(dialog).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
-  expect(page.url()).toBe(new URL("/", baseURL).toString());
+  expect(page.url()).toBe(new URL("/gurgaon", baseURL).toString());
   await expect(dialog).toHaveAttribute("data-device", ZONE_F_DETAIL.devID);
 
   // Latest readings, straight from IOsense: humidity and temperature are not swapped.
@@ -274,7 +274,7 @@ test("signed in, every zone and room opens its own pop-up with its own device", 
 
   await context.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   const dialog = page.getByTestId("zone-dialog");
 

@@ -43,7 +43,7 @@ test("ON is above 60 and OFF is 60 or less; a missing reading is never counted a
 test("signed in, the counts of each location are worked out from its own six live readings", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
   const api = await page.request.get(`/api/dashboard?start=${Date.now() - 3_600_000}&end=${Date.now()}`);
   const served = (await api.json()).data.yoga as { label: string; total: number; on: number; off: number; missing: number }[];
@@ -122,7 +122,7 @@ test("signed in, changed readings change the counts, and a missing one withholds
     if (next && json?.data?.yoga?.[0]) Object.assign(json.data.yoga[0], next);
     await route.fulfill({ response, json });
   });
-  await page.goto("/");
+  await page.goto("/gurgaon");
   const refresh = async (preset: string) => {
     await page.getByTestId("time-preset").click();
     await page.getByTestId(`time-option-${preset}`).click();
@@ -162,7 +162,7 @@ test("signed in, changed readings change the counts, and a missing one withholds
 });
 
 test("signed out, the info icons open an empty list and claim nothing", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await page.getByTestId("yoga-st1-location-total-info").click();
   const list = page.getByTestId("yoga-st1-location-total-info-list");
   await expect(list).toHaveText("No readings to show.");

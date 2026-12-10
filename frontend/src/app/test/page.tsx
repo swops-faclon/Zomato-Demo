@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
@@ -6,25 +7,40 @@ import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
-import { ACCESS_COOKIE, readAccessToken, readsData } from "@/security/access";
+import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
+import { can, seesAny, viewerInfo, viewerOf } from "@/security/viewer";
+import { findLocation, HOME_LOCATION } from "@/services/dashboard/locations";
 import { isSecurityModeOn } from "@/security/mode";
 import { defaultAccounts } from "@/security/users";
 import { getDashboardData } from "@/services/dashboard/data";
 import type { DashboardData } from "@/services/dashboard/types";
 import { IOsenseError } from "@/services/iosense";
 
-/** Server side of the 3D test page: the same live readings as the main dashboard. */
-async function TestLoader() {
+/**
+ * Server side of the 3D test page: the same live readings as the main dashboard.
+ * /test is Gurgaon's building; /test?location=<id> is another location's, with its own levels and floors.
+ */
+async function TestLoader({ searchParams }: { searchParams: Promise<{ location?: string | string[] }> }) {
+  const asked = (await searchParams).location;
   const session = await getSession();
   // Live values: always read at request time.
   await connection();
+  const store = await cookies();
+  const viewer = viewerOf((name) => store.get(name)?.value);
+  const sub = viewer?.kind === "sub";
   // Security Mode ON: only the building overview is shown, so no reading is asked for at all.
-  const security = isSecurityModeOn();
+  // A sub-user is an identified person: the page is drawn open for them, with the floors they were not given shut.
+  const modeOn = isSecurityModeOn();
+  const security = modeOn && !sub;
   // The user verified at reception, if any. Only an Admin or an Employer is given the monitoring data.
-  const access = security ? readAccessToken((await cookies()).get(ACCESS_COOKIE)?.value) : null;
+  const access = security ? readAccessToken(store.get(ACCESS_COOKIE)?.value) : null;
   const locked = security && !readsData(access);
+  const location = findLocation(typeof asked === "string" ? asked : HOME_LOCATION);
+  if (viewer?.kind === "blocked" || !location || !seesAny(viewer, location.id)) redirect("/");
+  // Security Mode ON: reception and the visitor's floor are Gurgaon's. Another location's building is for an Admin (and a sub-user who was given it).
+  if (security && !opensPages(access) && location.id !== HOME_LOCATION) redirect("/test");
   let live: DashboardData | null = null;
-  if (session && !locked) {
+  if (session && !locked && location.builtIn && can(viewer, location.id, "5", "view")) {
     try {
       live = await getDashboardData(session.token, undefined, floor5ConfigFor(session.organisation));
     } catch (e) {
@@ -33,17 +49,19 @@ async function TestLoader() {
     }
   }
   // The key starts the page afresh when the setting changes, so nothing of a floor stays on screen.
-  return <TestDashboard key={security ? "secured" : "open"} initialData={live ?? (await getDashboardData(null))} live={!!live} security={security} access={access} accounts={security ? defaultAccounts() : null} />;
+  // Another location has no 5th floor: its floors read their own values, so the page is live when the user is signed in.
+  const isLive = location.builtIn ? !!live : !!session && !locked;
+  return <TestDashboard key={`${security ? "secured" : "open"}-${location.id}`} initialData={live ?? (await getDashboardData(null))} live={isLive} security={security} modeOn={modeOn} access={access} accounts={security ? defaultAccounts() : null} location={location.id} viewer={viewerInfo(viewer)} />;
 }
 
 /** /test: the 3D floor of the BMS, apart from the main dashboard. New layout work is done here. */
-export default function TestPage() {
+export default function TestPage({ searchParams }: { searchParams: Promise<{ location?: string | string[] }> }) {
   return (
     <>
       {/* Over the page from the press of the Test button until the 3D view is ready (2.5 seconds at least). */}
       <BmsLoadingScreen />
       <Suspense fallback={null}>
-        <TestLoader />
+        <TestLoader searchParams={searchParams} />
       </Suspense>
     </>
   );

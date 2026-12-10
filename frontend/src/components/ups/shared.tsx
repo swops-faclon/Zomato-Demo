@@ -78,7 +78,7 @@ export function UpsHeader({ data, live }: { data: UpsDetail; live: boolean }) {
   return (
     <header className="flex flex-wrap items-center gap-x-[16px] gap-y-[8px] rounded-[8px] bg-white px-[16px] py-[10px]">
       <Link
-        href="/"
+        href="/gurgaon"
         prefetch={false}
         data-testid="ups-back"
         aria-label="Back to the main dashboard"

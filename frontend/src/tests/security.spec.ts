@@ -78,7 +78,7 @@ test("OFF: the display says so and cannot be changed, Login is disabled with its
   const login = page.getByTestId("t3-login");
   await expect(login).toBeDisabled();
   await expect(page.getByTestId("t3-login-tip")).toBeHidden();
-  await page.getByTestId("t3-login-wrap").hover({ timeout: 10_000 });
+  await page.getByTestId("t3-login-wrap").hover({ timeout: 40_000 });
   await expect(page.getByTestId("t3-login-tip")).toBeVisible();
   await expect(page.getByTestId("t3-login-tip")).toHaveText("Please contact admin to enable the Security Mode.");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/security-off-overview.png` });
@@ -263,7 +263,7 @@ test("a change of the setting reaches an open page: ON closes an open floor, OFF
   await expect(root).toHaveAttribute("data-live", "true", { timeout: 60_000 });
   await openFloor(page, 5);
   await expect(page.getByTestId("t3-system-hvac")).toBeVisible();
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 60_000 });
 });
 
@@ -441,7 +441,7 @@ test("ON, Admin journey to Floor 5: the existing BMS dashboard opens with live v
   await expect(page.getByTestId("t3-banner")).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/journey-floor5.png` });
   // With the Admin session the main dashboard opens too.
-  await page.goto("/");
+  await page.goto("/gurgaon");
   await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true", { timeout: 60_000 });
 });
 

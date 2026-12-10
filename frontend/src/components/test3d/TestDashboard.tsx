@@ -30,7 +30,9 @@ import { yogaSlug } from "@/services/dashboard/yoga";
 import type { EnergyMeterRow } from "@/services/dashboard/energyMeters";
 import { fetchEnergyMeters } from "./energyMeters";
 import { buildFloor4Items, buildItems, SELECTED_COLOR, SYSTEMS, TONE_COLOR, upsAlarms, type Item, type SystemId } from "./model";
-import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels, setNoDashboardLevels } from "./Building";
+import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels, setBuilding, setNoDashboardLevels } from "./Building";
+import { mayOn, type ViewerInfo } from "@/security/grants";
+import { findLocation, floorsOf, homeLocation, locationHref } from "@/services/dashboard/locations";
 import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
 import { useFloors } from "@/components/floors/useFloors";
 import { useFloorSettings } from "@/components/floors/useFloorSettings";
@@ -169,14 +171,26 @@ export function TestDashboard({
   security = false,
   access = null,
   accounts = null,
+  location = "gurgaon",
+  viewer = null,
+  modeOn,
 }: {
+  /** Security Mode as it is set, when the page is drawn open for an identified sub-user while it is ON (the page's mark for the watch that notices a change of the setting). */
+  modeOn?: boolean;
   initialData: DashboardData;
   live: boolean;
+  /** The location whose building is shown: Gurgaon's nine levels, or another location's own levels with its added floors. */
+  location?: string;
+  /** Who is looking: a sub-user is shown the floors they were given, the others are shut. */
+  viewer?: ViewerInfo | null;
   security?: boolean;
   access?: PublicUser | null;
   accounts?: Record<Role, PublicUser | null> | null;
 }) {
   const router = useRouter();
+  const place = findLocation(location) ?? homeLocation();
+  // The building of this location, set before anything of it is drawn or listed.
+  setBuilding(place.builtIn ? null : place.levels);
   // The user verified in this visit, until the server's page says the same.
   const [granted, setGranted] = useState<PublicUser | null>(null);
   const user = access ?? granted;
@@ -189,8 +203,20 @@ export function TestDashboard({
   /** The other pages (main dashboard) are for an Admin only while Security Mode is ON. */
   const pagesShut = security && user?.role !== "admin";
   const goneRef = useRef<number[]>([]);
-  const mayOpen = useCallback((n: number) => !security || mayOpenFloor(user, n), [security, user]);
-  const shut = useMemo(() => (guest ? FLOORS.filter((n) => !mayOpenFloor(user, n)) : undefined), [guest, user]);
+  // The floors added from the main dashboard (the + button) in this location: each is a floor with a BMS view, at its own level of the building.
+  const { floors: allAdded } = useFloors(!noData);
+  const everyAdded = useMemo(() => floorsOf(allAdded, place.id), [allAdded, place.id]);
+  // A sub-user opens the floors they were given. A level with no dashboard has nothing of a floor to keep shut.
+  const subMay = useCallback(
+    (n: number) => {
+      if (viewer?.kind !== "sub" && viewer?.kind !== "blocked") return true;
+      const key = n === LIVE_FLOOR ? "5" : n === LAYOUT_FLOOR ? "4" : everyAdded.find((f) => f.number === n)?.id;
+      return key ? mayOn(viewer, place.id, key, "view") : viewer.kind === "sub";
+    },
+    [viewer, everyAdded, place.id],
+  );
+  const mayOpen = useCallback((n: number) => (!security || viewer?.kind === "sub" || mayOpenFloor(user, n)) && subMay(n), [security, user, viewer, subMay]);
+  const shut = useMemo(() => (guest || viewer?.kind === "sub" || viewer?.kind === "blocked" ? FLOORS.filter((n) => !mayOpen(n)) : undefined), [guest, viewer, mayOpen]);
   const [data, setData] = useState(initialData);
   // Values the server sends later (after the sign-in at reception) take the place of the first ones.
   const [sent, setSent] = useState(initialData);
@@ -281,8 +307,6 @@ export function TestDashboard({
     router.refresh();
   };
   /** A floor with a BMS view is open: the live 5th floor, or the layout of the 4th. */
-  // The floors added from the main dashboard (the + button): each is a floor with a BMS view, at its own level of the building.
-  const { floors: everyAdded } = useFloors(!noData);
   // The saved settings of the floors: how each floor's time picker opens, and which floors have no dashboard (Delete Dashboard).
   const { all: floorSettings, read: settingsRead } = useFloorSettings(!noData);
   /** The levels whose dashboard was deleted on the main dashboard: floors with no BMS view, until a new dashboard is created. */
@@ -292,7 +316,8 @@ export function TestDashboard({
     return levels;
   }, [floorSettings, everyAdded]);
   const addedFloors = useMemo(() => everyAdded.filter((f) => !floorSettings[f.id]?.dashboardDeleted), [everyAdded, floorSettings]);
-  const gone5 = goneLevels.includes(LIVE_FLOOR);
+  // Another location has no 5th floor: nothing of it is read.
+  const gone5 = !place.builtIn || goneLevels.includes(LIVE_FLOOR);
   // Delete Dashboard takes the floor's 3D view away: it is in no list of floors, it does not open, and when it is
   // the open floor the page goes back to the building.
   useEffect(() => {
@@ -774,7 +799,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
   );
 
   return (
-    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={security ? "on" : "off"} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""}>
+    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={(modeOn ?? security) ? "on" : "off"} data-location={place.id} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""}>
       <div className="t3-canvas" data-testid="t3-canvas">
         <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(floor !== null && goneLevels.includes(floor) && floor !== LIVE_FLOOR ? (bare?.floor === floor ? bare.image : null) : four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
       </div>
@@ -783,10 +808,10 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         {pagesShut ? (
           <button type="button" className="t3-btn" data-testid="t3-back" onClick={refuse}>← Main dashboard</button>
         ) : (
-          <Link href="/" prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
+          <Link href={locationHref(place.id)} prefetch={false} className="t3-btn" data-testid="t3-back">← Main dashboard</Link>
         )}
         <div>
-          <div className="t3-title">Building Management Dashboard</div>
+          <div className="t3-title">Building Management Dashboard{place.builtIn ? "" : ` · ${place.name}`}</div>
         </div>
         <label className="t3-btn">
           Floor:{" "}
@@ -887,7 +912,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
       </aside>
       ) : (
       <aside className="t3-panel t3-left" data-testid="t3-floors">
-        <div className="t3-h"><span>Building · 9 floors</span></div>
+        <div className="t3-h"><span>Building · {FLOORS.length} {FLOORS.length === 1 ? "floor" : "floors"}</span></div>
         {[...FLOORS].reverse().filter((n) => !goneLevels.includes(n)).map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
             <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n, addedLevels.includes(n), goneLevels.includes(n)).color }} />

@@ -3,7 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { FLOOR_GAP, floorY, LAYOUT_FLOOR, LIVE_FLOOR } from "./Building";
+import { FLOOR_GAP, floorY, isLevel, LAYOUT_FLOOR, LIVE_FLOOR } from "./Building";
 import { LAND_COLOUR } from "./CampusLife";
 import { DAY_MODES, type DayMode } from "./daytime";
 import { FLOOR } from "./model";
@@ -263,7 +263,7 @@ export function DayNight({ mode, overview, lit, groundY, added = NO_LEVELS }: { 
       </group>
       {/* The two floors at work (the 5th and the 4th), each lit from inside with the same warm white light: the lit floor, the far walls, and rows of ceiling lights. */}
       <group ref={glow} visible={false}>
-        {[LIVE_FLOOR, LAYOUT_FLOOR, ...added].flatMap((n) => [
+        {[LIVE_FLOOR, LAYOUT_FLOOR, ...added].filter(isLevel).flatMap((n) => [
           <mesh key={`floor-${n}`} position-y={floorY(n) + 0.03} rotation-x={-Math.PI / 2} raycast={noRaycast} userData={{ share: 0.8 }}>
             <planeGeometry args={[W - 0.6, D - 0.6]} />
             <meshBasicMaterial color="#FFE6BC" transparent opacity={0} depthWrite={false} toneMapped={false} />

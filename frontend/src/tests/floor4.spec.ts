@@ -16,12 +16,12 @@ test("main dashboard: the 4th-floor page shows its layout with no values and ask
   const api: string[] = [];
   page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) api.push(r.url()); });
   await page.setViewportSize({ width: 1780, height: 1000 });
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toHaveAttribute("data-mapped", "false");
   // Two pages, one tab each.
   await expect(page.getByTestId("floor-tab-4")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("floor-tab-5")).toHaveAttribute("href", "/");
+  await expect(page.getByTestId("floor-tab-5")).toHaveAttribute("href", "/gurgaon");
   await expect(page.getByTestId("floor4-note")).toContainText("mapping is pending");
   // The plan of the 4th floor: its own picture and one box for each of its six zones, with no reading.
   await expect(page.getByTestId("floor-plan").locator("image").first()).toHaveAttribute("href", "/dashboard/floorplan-4.svg");
@@ -160,7 +160,7 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   expect((await page.request.put("/api/floor4/layout", { data: { layout: floor4Custom() } })).ok()).toBe(true);
   expect((await page.request.put("/api/floor4/plan", { data: { zones: FLOOR4_LAYOUT.zones } })).ok()).toBe(true);
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: {} } })).ok()).toBe(true);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toHaveAttribute("data-mapped-count", "0");
 
@@ -278,7 +278,7 @@ test("main dashboard, signed in: EDIT LAYOUT adds, renames and removes elements,
   const device = options.devices.find((d) => d.sensors.length > 0)!;
   const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: { "energy-row-sdb-s1-eb": source, "ahu-st3": source } } })).ok()).toBe(true);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toHaveAttribute("data-mapped-count", "2");
 
@@ -368,7 +368,7 @@ test("main dashboard, signed in: LAYOUT in the EDIT table saves a new picture of
   await page.setViewportSize({ width: 1780, height: 1000 });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
   expect((await page.request.delete("/api/floor4/image")).ok()).toBe(true);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   const plan = page.getByTestId("floor-plan").locator("image").first();
   await expect(plan).toHaveAttribute("href", "/dashboard/floorplan-4.svg");
@@ -463,7 +463,7 @@ test("main dashboard, signed in: EDIT FLOOR LAYOUT moves, renames, adds and remo
   const device = options.devices.find((d) => d.sensors.length > 0)!;
   const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: { "zone-zoneA-temperature": source, "zone-zoneF-humidity": source } } })).ok()).toBe(true);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toHaveAttribute("data-mapped-count", "2");
   // With the first zones the plan is as first drawn.
@@ -583,7 +583,7 @@ test("main dashboard, signed in: a zone's boundary is set by hand, and a mapped 
   const device = options.devices.find((d) => d.sensors.length > 0)!;
   const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: { "zone-zoneB-temperature": source } } })).ok()).toBe(true);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toHaveAttribute("data-mapped-count", "1");
 
@@ -792,7 +792,7 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   // The two Totals are calculated, so they cannot be mapped.
   expect((await (await page.request.get("/api/floor4/mapping")).json()).data).not.toHaveProperty("energy-total");
   expect((await page.request.put("/api/floor4/mapping", { data: { mapping: mapped } })).ok()).toBe(true);
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toHaveAttribute("data-mapped-count", "9");
   await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
@@ -967,7 +967,7 @@ test("main dashboard, signed in: an AHU's pop-up is set in EDIT (one device, its
   expect((await page.request.put("/api/floor4/equipment", { data: { unit: "vrv-board-room-1", config: { kind: "ahu", devID: device.devID, sensors: { returnAir: "D32" } } } })).status()).toBe(400);
   expect((await (await page.request.get("/api/floor4/equipment")).json()).data).toEqual({ equipment: {}, runs: {}, vrv: {}, yoga: {} });
 
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toBeVisible();
   // With no pop-up settings, the tile opens the plain pop-up as before.
@@ -1094,7 +1094,7 @@ test("main dashboard, signed in: the CSU, a VRV unit and a Yoga location get the
   const device = options.devices.find((d) => ["D0", "D10", "D32", "D60"].every((id) => d.sensors.some((s) => s.sensorId === id)))!;
   expect(device).toBeTruthy();
 
-  await page.goto("/?floor=4");
+  await page.goto("/gurgaon?floor=4");
   const root = page.getByTestId("dashboard-floor4");
   await expect(root).toBeVisible();
   await expect(page.getByTestId("f4-yoga-card")).toBeVisible();

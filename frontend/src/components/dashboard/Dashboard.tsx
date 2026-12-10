@@ -20,6 +20,7 @@ import { YogaCard } from "./YogaCard";
 import { ZoneDetail } from "./ZoneDetail";
 import { Floor5Edit } from "@/components/floor5/Floor5Edit";
 import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/floors/FloorTools";
+import { useMay } from "@/components/locations/LocationContext";
 import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { Floor5LayoutEdit } from "@/components/floor5/Floor5LayoutEdit";
 import { floor5Drawing, FLOOR5_PLAN_IMAGE } from "@/components/floor5/plan";
@@ -95,6 +96,8 @@ export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKE
   const shown = useRef(initialData.period);
   // The EDIT table of the floor's data mapping. A saved change (here or in another tab) is counted, and the values are read again at once.
   const [editing, setEditing] = useState(false);
+  // A sub-user without Edit on this floor gets no editing button (the server refuses the change in any case).
+  const mayEdit = useMay(TOOL_FLOOR.key).edit;
   const closeEdit = useCallback(() => setEditing(false), []);
   const [arranging, setArranging] = useState(false);
   const closeArrange = useCallback(() => setArranging(false), []);
@@ -171,7 +174,7 @@ export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKE
       <DashboardHeader
         live={live}
         actions={
-          live ? (
+          live && mayEdit ? (
             <>
               <button type="button" data-testid="f5-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">
                 EDIT LAYOUT
@@ -181,6 +184,8 @@ export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKE
               </button>
               <DeleteDashboard floor={TOOL_FLOOR} />
             </>
+          ) : live ? (
+            <DeleteDashboard floor={TOOL_FLOOR} />
           ) : null
         }
       >
@@ -209,7 +214,7 @@ export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKE
             onZoneClick={pressZone}
             plan={plan}
             action={
-              live ? (
+              live && mayEdit ? (
                 <button type="button" data-testid="f5-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className="shrink-0 cursor-pointer rounded border border-[#CFD3D8] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">
                   EDIT FLOOR LAYOUT
                 </button>

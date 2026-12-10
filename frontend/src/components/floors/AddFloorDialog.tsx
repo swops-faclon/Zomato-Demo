@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FLOOR_LEVELS, FLOOR_NAME_MAX, levelInName, type FloorRecord } from "@/services/dashboard/floors";
+import { FLOOR_NAME_MAX, levelInName, type FloorRecord } from "@/services/dashboard/floors";
+import { homeLocation, type LocationInfo } from "@/services/dashboard/locations";
 
 const TYPES = /\.(png|jpe?g|svg)$/i;
 const MAX = 5 * 1024 * 1024;
@@ -13,8 +14,8 @@ const field = "w-full rounded border border-[#CBD5E2] bg-white px-3 py-2 text-[1
  * preview before it is saved. The new floor gets the complete dashboard, editors and 3D view of the
  * existing floors, with nothing of another floor in it: no zone, no equipment and no device mapped.
  */
-export function AddFloorDialog({ floors, onAdded, onClose }: { floors: FloorRecord[]; onAdded: (floor: FloorRecord, floors: FloorRecord[]) => void; onClose: () => void }) {
-  const free = FLOOR_LEVELS.filter((n) => !floors.some((f) => f.number === n));
+export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onClose }: { /** The floors of this location. */ floors: FloorRecord[]; /** The location the floor is added to; left out, Gurgaon. */ location?: LocationInfo; onAdded: (floor: FloorRecord, floors: FloorRecord[]) => void; onClose: () => void }) {
+  const free = location.levels.filter((n) => !floors.some((f) => f.number === n));
   const [name, setName] = useState("");
   // The level follows the number in the name ("6th Floor" is level 6) until the user picks one.
   const [picked, setPicked] = useState<number | null>(null);
@@ -63,6 +64,7 @@ export function AddFloorDialog({ floors, onAdded, onClose }: { floors: FloorReco
       const form = new FormData();
       form.append("name", typed);
       form.append("number", String(level));
+      form.append("location", location.id);
       form.append("image", file as File);
       const res = await fetch("/api/floors", { method: "POST", cache: "no-store", body: form });
       const json = await res.json().catch(() => null);
@@ -80,7 +82,7 @@ export function AddFloorDialog({ floors, onAdded, onClose }: { floors: FloorReco
       <section role="dialog" aria-modal="true" aria-labelledby="floor-add-title" data-testid="floor-add-panel" data-level={level ?? ""} className="flex max-h-full w-full max-w-[860px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
-            <h2 id="floor-add-title" className="text-[17px] font-semibold leading-tight">Add New Floor</h2>
+            <h2 id="floor-add-title" className="text-[17px] font-semibold leading-tight">Add New Floor{location.builtIn ? "" : ` · ${location.name}`}</h2>
             <p className="text-[12.5px] text-[#40566D]">The new floor gets the complete dashboard, the editors and the 3D view of the existing floors, with a configuration of its own.</p>
           </div>
           <button type="button" aria-label="Close" data-testid="floor-add-close" onClick={onClose} disabled={busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
@@ -96,7 +98,7 @@ export function AddFloorDialog({ floors, onAdded, onClose }: { floors: FloorReco
               <select value={level ?? ""} data-testid="floor-add-level" disabled={!free.length} onChange={(e) => { setPicked(Number(e.target.value)); setError(""); }} className={`mt-1.5 ${field}`}>
                 {free.length ? free.map((n) => <option key={n} value={n}>Level {n}</option>) : <option value="">No free level</option>}
               </select>
-              <span className="mt-1.5 block text-[12px] font-normal leading-relaxed text-[#40566D]">Where the floor stands in the 3D building. Level 1 is the reception; levels 4 and 5 are the existing floors.</span>
+              <span className="mt-1.5 block text-[12px] font-normal leading-relaxed text-[#40566D]">{location.builtIn ? "Where the floor stands in the 3D building. Level 1 is the reception; levels 4 and 5 are the existing floors." : `Where the floor stands in the 3D building of ${location.name}.`}</span>
             </label>
             <div>
               <p className="mb-1.5 text-[12.5px] font-semibold text-[#40566D]">FLOOR LAYOUT IMAGE</p>
