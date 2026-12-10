@@ -62,6 +62,30 @@ function Picture({ location }: { location: LocationOverview }) {
   );
 }
 
+/**
+ * The building's floors: how many are active (have a dashboard, the floors lit in the drawing), in green with a
+ * dot, out of all its floors, in grey: "● 3 / 9", "Floors active".
+ */
+function FloorsStat({ location }: { location: LocationOverview }) {
+  const active = location.floors.length;
+  const total = Math.max(location.storeys, 1);
+  return (
+    <div className="min-w-0" title={`${active} of ${total} ${total === 1 ? "floor has" : "floors have"} a dashboard`}>
+      <div data-testid={`location-floors-${location.id}`} data-active={active} data-total={total} className="flex items-center gap-1.5 text-[20px] font-bold leading-tight">
+        <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${active ? "bg-[#008542]" : "bg-[#9AA8B8]"}`} />
+        <span aria-hidden className="flex items-baseline gap-1 whitespace-nowrap">
+          <span data-testid={`location-floors-active-${location.id}`} className={active ? "text-[#008542]" : "text-[#40566D]"}>{active}</span>
+          <span className="text-[16px] font-semibold text-[#6B7B8E]">
+            / <span data-testid={`location-storeys-${location.id}`}>{total}</span>
+          </span>
+        </span>
+        <span className="sr-only">{`${active} of ${total} floors active`}</span>
+      </div>
+      <div aria-hidden className="truncate text-[12px] text-[#40566D]">Floors active</div>
+    </div>
+  );
+}
+
 function Stat({ value, label, testid }: { value: number | string; label: string; testid?: string }) {
   return (
     <div className="min-w-0">
@@ -98,7 +122,7 @@ function LocationCard({ location, signedIn, edit }: { location: LocationOverview
       {/* The counts stay with the buttons, at the foot of the card. */}
       <div className="mt-auto flex flex-col gap-3">
         <div className="grid grid-cols-3 gap-2 border-t border-[#CBD5E2] pt-3">
-          <Stat value={location.storeys} label="Floors" testid={`location-storeys-${location.id}`} />
+          <FloorsStat location={location} />
           <Stat value={signedIn ? location.devices : "--"} label="Devices mapped" testid={`location-devices-${location.id}`} />
           <Stat value={signedIn ? location.equipment : "--"} label="Equipment" />
         </div>

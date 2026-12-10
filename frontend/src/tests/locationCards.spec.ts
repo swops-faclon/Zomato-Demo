@@ -58,6 +58,16 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await expect(page.getByTestId("location-card-gurgaon").locator("a.rounded-full")).toHaveCount(0);
   await expect(page.getByTestId("location-building-gurgaon")).toHaveAttribute("data-storeys", "9");
   await expect(page.getByTestId("location-floor-4")).toHaveAttribute("href", "/gurgaon?floor=4");
+  // Floors: the active ones (with a dashboard) out of all the building's floors, "● 3 / 9".
+  for (const id of ["gurgaon", "mumbai", "bangalore"]) {
+    const card = page.getByTestId(`location-card-${id}`);
+    const active = await card.getAttribute("data-floors");
+    await expect(page.getByTestId(`location-floors-active-${id}`)).toHaveText(active!);
+    await expect(page.getByTestId(`location-storeys-${id}`)).toHaveText((await card.getAttribute("data-storeys"))!);
+    await expect(page.getByTestId(`location-floors-${id}`)).toContainText(`${active} of ${await card.getAttribute("data-storeys")} floors active`);
+    await expect(card).toContainText("Floors active");
+  }
+  await expect(page.getByTestId("location-floors-gurgaon")).toHaveAttribute("data-total", "9");
   // The counts and the buttons stand at the same height on every card.
   const counts = await Promise.all(["gurgaon", "mumbai", "bangalore"].map((id) => top(page, `location-storeys-${id}`)));
   expect(new Set(counts).size, `counts at ${counts}`).toBe(1);
@@ -101,6 +111,8 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await expect(card).toBeVisible();
   await expect(page.getByTestId(`location-name-${id}`)).toHaveText(name);
   await expect(page.getByTestId(`location-storeys-${id}`)).toHaveText("14");
+  // A new location has no floor with a dashboard yet: 0 of its 14 floors are active.
+  await expect(page.getByTestId(`location-floors-active-${id}`)).toHaveText("0");
   const building = page.getByTestId(`location-building-${id}`);
   await expect(building).toHaveAttribute("data-scrolls", "true");
   expect(await building.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);

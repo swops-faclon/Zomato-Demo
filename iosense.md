@@ -1226,3 +1226,9 @@ No new IOsense call. The user's rule: the header's Administration button is a dr
 
 - Code: `frontend/src/components/locations/AdminMenu.tsx`, `AccessButtons.tsx`, `frontend/src/components/admin/AdminPage.tsx`.
 - Tests: `frontend/src/tests/locations.spec.ts` (the menu by press and keyboard, Escape, a press outside, both items open their tab), `subUserManagement.spec.ts`.
+
+## Location cards: floors active out of the building's floors (2026-12-10)
+
+No new IOsense call. The user's rule: the card's floor count shows how many floors are active out of the building's floors (Gurgaon: 9 floors, 3 active). The user chose the look "● 3 / 9" (the active number in green with a green dot, the total in grey, label "Floors active") and that a floor is active when it has a dashboard (the floors lit in the card's building drawing).
+
+- Code: `frontend/src/components/locations/LocationsPage.tsx` (`FloorsStat`). Test: `frontend/src/tests/locationCards.spec.ts`.
