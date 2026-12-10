@@ -20,8 +20,8 @@ import { findIosenseSubUser } from "./subUsers";
  * Every cookie here is signed by the server and httpOnly: a browser can neither make nor change one.
  */
 export type Viewer =
-  | { kind: "master"; name: string; signIn: "app" | "iosense"; /** iosense: the organisation of that SSO sign-in. */ organisation?: string }
-  | { kind: "sub"; id: string; name: string; organisation: string; signIn: "app" | "iosense"; access: Access }
+  | { kind: "master"; name: string; signIn: "app" | "iosense"; /** iosense: the organisation of that SSO sign-in. */ organisation?: string; /** iosense: the e-mail address of the IOsense login. */ email?: string }
+  | { kind: "sub"; id: string; name: string; organisation: string; signIn: "app" | "iosense"; access: Access; email?: string }
   | { kind: "blocked"; name: string }
   | null;
 
@@ -54,17 +54,17 @@ export function viewerOf(cookie: Jar): Viewer {
   const io = readToken<IoUser>("iouser", cookie(IOUSER_COOKIE));
   if (io) {
     // The IOsense master account: the owner of the account, so the master user of its organisation.
-    if (io.role === "master") return { kind: "master", name: io.name || io.email || "IOsense master account", signIn: "iosense", organisation: io.organisation };
+    if (io.role === "master") return { kind: "master", name: io.name || io.email || "IOsense master account", signIn: "iosense", organisation: io.organisation, ...(io.email ? { email: io.email } : {}) };
     const user = findIosenseSubUser(io.organisation, io);
     // Tied to a master account: only while IOsense, at this person's sign-in, named that account as their master.
     const underMaster = !user?.masterUserId || (Array.isArray(io.masters) && io.masters.includes(user.masterUserId));
-    if (user && underMaster) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access: user.access };
+    if (user && underMaster) return user.suspended ? { kind: "blocked", name: user.name } : { kind: "sub", id: user.id, name: user.name, organisation: io.organisation, signIn: "iosense", access: user.access, ...(io.email ? { email: io.email } : {}) };
   }
   return null;
 }
 
 /** What a page may know of the viewer. */
-export const viewerInfo = (viewer: Viewer): ViewerInfo => (viewer === null ? { kind: "open", name: "" } : viewer.kind === "sub" ? { kind: "sub", name: viewer.name, signIn: viewer.signIn, access: viewer.access } : viewer.kind === "master" ? { kind: "master", name: viewer.name, signIn: viewer.signIn } : { kind: viewer.kind, name: viewer.name });
+export const viewerInfo = (viewer: Viewer): ViewerInfo => (viewer === null ? { kind: "open", name: "" } : viewer.kind === "sub" ? { kind: "sub", name: viewer.name, signIn: viewer.signIn, access: viewer.access, ...(viewer.email ? { email: viewer.email } : {}) } : viewer.kind === "master" ? { kind: "master", name: viewer.name, signIn: viewer.signIn, ...(viewer.email ? { email: viewer.email } : {}) } : { kind: viewer.kind, name: viewer.name });
 
 /** May the viewer do this on a floor (floor null: on the location as a whole)? Nobody identified: the other rules decide, so yes here. */
 export function can(viewer: Viewer, location: string, floor: string | null, need: Need): boolean {

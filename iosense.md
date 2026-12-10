@@ -1109,14 +1109,14 @@ No new IOsense call. No device ID, sensor ID, mapping or calculation is changed.
 
 ## SSO lock-in, account panel and sub-user management on the navigation page (2026-12-10)
 
-**Flow, start to end.** The IOsense portal opens the application with `?token=<sso>` → `/api/auth/sso` exchanges it (`validateSSOToken`) → IOsense is asked who owns the token and whether that user has a master account above it → the browser lands on the navigation page (`/`).
+**Flow, start to end.** An SSO token is pasted on `/signin` (or the application is opened with `?token=<sso>`) → `/api/auth/sso` exchanges it (`validateSSOToken`) → IOsense is asked who owns the token and whether that user has a master account above it → the browser lands on the navigation page (`/`).
 
 - **Master account** (IOsense names no master above it): the master user of its organisation in this application (chip "Master account"), with the Administration page. Its session is the one the server keeps for the organisation (`data/iosense-session.json`). The organisation notes it as its master account (`data/sub-users.json`, `master`).
 - **Sub-user** of a master account: signed in here only when the master user has set them up, and only while IOsense still names that master account as theirs (checked at their SSO sign-in, kept in the signed `iosense_user` cookie). Their browser reads with their own IOsense session, so IOsense still decides which devices they see. Their session is never kept for the organisation.
 - **IOsense did not say** (the master check failed): held as a sub-user, never as a master; their session is kept only when the organisation has none yet.
 - The user id is the one of the token's own profile (`getUserDetails`). The SSO answer names the master account even when a sub-user signs in, so it is used for a master account only.
 - Sign-in is by IOsense SSO only (see the next section). The Admin password is left only at the 3D page's reception, which is reached with Security Mode ON; such an Admin is a master user ("Admin sign-in · SSO session kept on the server") and uses the kept master session.
-- Sign out (`/api/access/logout`) now also ends an SSO identity (master account or sub-user); the next one comes from the portal.
+- Sign out (`/api/access/logout`) now also ends an SSO identity (master account or sub-user); the next one comes from a fresh SSO token (next section).
 - Security Mode is unchanged: with it ON, an SSO master account is held to its rules like anybody without the reception-verified Admin session.
 
 **New IOsense calls** (`connector.iosense.io`, the signed-in user's own token, read only):
@@ -1145,13 +1145,22 @@ Response shapes were checked on 2026-12-10 against the IOsense catalogue (`subus
 
 Both answer 409 when the IOsense session in use is a sub-user's, and 401 (`expired: true`) when IOsense refuses the token.
 
-Tests: `frontend/src/tests/subUserManagement.spec.ts` (sign-in rules and refusals without IOsense; the account and its sub-users with `E2E_SESSION_COOKIE`; the portal launch with `IOSENSE_SSO_TOKEN`).
+Tests: `frontend/src/tests/subUserManagement.spec.ts` (sign-in rules and refusals without IOsense; the account and its sub-users with `E2E_SESSION_COOKIE`; the sign-in with a fresh token in `IOSENSE_SSO_TOKEN`).
 
 ## Sign-in by IOsense SSO only (2026-12-10)
 
 No new IOsense call. The user's rule: "remove this sign in, it will be based on SSO".
 
-- `/signin` and `/admin` (for anybody but the master user) show "Sign in with IOsense": no user ID, no password, a link to the IOsense portal (`IOSENSE_PORTAL_URL`, default the `IOSENSE_ORGANISATION` address). The portal opens the application with `?token=<sso>` and `/api/auth/sso` decides who it is (previous section).
+- `/signin`, `/login` and `/admin` (for anybody but the master user) show "Sign in with an SSO token": one box for the SSO token, no user ID, no password, no portal link. The box posts a form to `POST /api/auth/sso` (body `token`, `next`), so the token is never put in an address; IOsense validates it (`validateSSOToken`) and the previous section's checks decide who it is. A form from another site is refused before IOsense is asked (`Sec-Fetch-Site` must be same-origin). A launch with `?token=<sso>` (`GET /api/auth/sso`) still works.
 - Removed: the password form (Master user (Admin) / Sub-user), `POST /api/access/sub-login`, app accounts with a password (`POST /api/admin/sub-users` answers 400; no password can be set), and the reading of their session cookie (`bms_sub`, still cleared at sign-out). An app account saved before is listed on the Administration page as "App account · cannot sign in", so the master user can remove it.
 - Kept: the 3D page's reception sign-in with Security Mode ON (`/api/access/login`, Admin / Employer / Visitor), which is that feature's own.
-- Tests: `frontend/src/tests/subUserManagement.spec.ts` (the sign-in pages have no input and link to the portal), `frontend/src/tests/locations.spec.ts` (the Administration journey as the IOsense master account and an IOsense sub-user tied to it).
+- Tests: `frontend/src/tests/subUserManagement.spec.ts` and `frontend/src/tests/sso.spec.ts` (the sign-in pages take an SSO token and nothing else), `frontend/src/tests/locations.spec.ts` (the Administration journey as the IOsense master account and an IOsense sub-user tied to it).
+
+## Header account, and a fresh SSO-token sign-in after sign-out (2026-12-10)
+
+No new IOsense call. The user's rules: "show me the account that you have logged in" and "after sign out it should show me the fresh login again, do not show me this page".
+
+- The header names who is signed in: name, e-mail address and role ("Master account", or "Sub-user"), from the identity `/api/auth/sso` took from IOsense at sign-in (`getUserDetails`, `getMasterUserList`). A browser nobody is signed in on is never told which account the application is connected to.
+- Sign out (`POST /api/access/logout`) clears the browser's identity (`iosense_user`), its own IOsense session (`iosense_session`) and the reception cookie, then opens `/signin`, an empty SSO-token box. The session the server keeps for the organisation stays, and opens nothing without a new sign-in.
+- A browser nobody is signed in on (Security Mode OFF) never sees the locations page: `/` goes to `/signin`, any other page to `/signin?next=<that page>`, and every data API answers 401 (`frontend/src/proxy.ts`). The sign-in card has no link back to the locations page.
+- Tests: `frontend/src/tests/subUserManagement.spec.ts` (signed out → `/signin`; the master account named in the header; Sign out → a fresh `/signin`, both cookies gone), `frontend/src/tests/locations.spec.ts` (the journey, sign out included).

@@ -39,10 +39,10 @@ const SESSION_COOKIE = "iosense_session";
  *   Choosing a role is not enough; only the signed cookie set after the check counts.
  * - OFF: nothing below changes.
  *
- * Sign-in before a dashboard or a 3D view (the rule of 2026-12-10), with Security Mode OFF: a browser
- * nobody is signed in on (no master user, no sub-user) sees the locations page and the sign-in, and
- * nothing else. Every other page leads to /signin?next=<that page>, so after the sign-in the person
- * lands on what they asked for; every data API answers 401. With Security Mode ON its own, stricter
+ * Sign-in first (the rules of 2026-12-10), with Security Mode OFF: a browser nobody is signed in on
+ * (no master user, no sub-user) gets the SSO token sign-in and nothing else. The locations page leads
+ * to /signin, every other page to /signin?next=<that page>, so after the sign-in the person lands on
+ * what they asked for; every data API answers 401. With Security Mode ON its own, stricter
  * rules stay as they are (reception on the 3D page).
  *
  * The master user and the sub-users (security/viewer.ts), in both settings of Security Mode:
@@ -115,10 +115,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Nobody is signed in (Security Mode OFF): the locations page and the sign-in are all there is.
+  // Nobody is signed in (Security Mode OFF): the SSO token sign-in is all there is.
   // Any other page is asked for again after the sign-in.
-  if (viewer === null && !on && pathname !== "/" && pathname !== "/admin" && pathname !== "/signin") {
-    return redirectTo(request, `/signin?${new URLSearchParams({ next: pathname + request.nextUrl.search })}`);
+  if (viewer === null && !on && pathname !== "/admin" && pathname !== "/signin") {
+    const next = pathname + request.nextUrl.search;
+    return redirectTo(request, next === "/" ? "/signin" : `/signin?${new URLSearchParams({ next })}`);
   }
 
   // Security Mode ON: the building overview is the only page; every other one leads to it.

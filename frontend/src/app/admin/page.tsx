@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { getSession } from "@/auth/session";
-import { IOSENSE_PORTAL_URL } from "@/auth/config";
 import { SsoSignIn } from "@/components/admin/SsoSignIn";
 import { AdminPage } from "@/components/admin/AdminPage";
 import { adminData } from "@/security/adminApi";
@@ -19,7 +18,7 @@ export const metadata: Metadata = { title: "Administration · Zomato Demo" };
 async function Admin() {
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);
-  if (viewer?.kind !== "master") return <SsoSignIn portal={IOSENSE_PORTAL_URL} admin />;
+  if (viewer?.kind !== "master") return <SsoSignIn admin next="/admin" />;
   const session = await getSession();
   return (
     // The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for.

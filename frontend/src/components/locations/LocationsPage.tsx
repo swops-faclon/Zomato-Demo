@@ -125,7 +125,7 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
           <p role="alert" data-testid="locations-denied" className="rounded border border-[#B42318] bg-[#FDF5F4] px-4 py-3 text-[14px] font-semibold text-[#B42318]">{DENIED_MESSAGE}</p>
         ) : null}
         {anonymous ? (
-          <p role="status" data-testid="locations-sign-in" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">Sign in with IOsense: open this application from the IOsense portal. The locations and floors you were given then open here.</p>
+          <p role="status" data-testid="locations-sign-in" className="rounded border border-[#CBD5E2] bg-white px-4 py-3 text-[14px] text-[#40566D]">Sign in with the SSO token of your IOsense login. The locations and floors you were given then open here.</p>
         ) : !signedIn ? (
           <p role="status" data-testid="locations-signed-out" className="rounded border border-[#F2D58A] bg-[#FFF8E1] px-4 py-3 text-[14px] text-[#7A5600]">Not signed in to IOsense, so no values are shown. Open this dashboard with your SSO token to see live data.</p>
         ) : null}

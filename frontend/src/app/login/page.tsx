@@ -1,22 +1,22 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
-import { LoginCard } from "@/components/LoginCard";
+import { Suspense } from "react";
+import { safeNextPath } from "@/auth/safeNext";
+import { SsoSignIn } from "@/components/admin/SsoSignIn";
 
 export const metadata: Metadata = { title: "Sign in · Zomato Demo" };
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+/** Signed out, or a sign-in failed: the SSO token box, with the reason when there is one. */
 async function LoginContent({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
   const params = await searchParams;
-  return <LoginCard error={first(params.error)} />;
+  return <SsoSignIn error={first(params.error)} next={safeNextPath(first(params.next))} />;
 }
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-16">
-      <Suspense fallback={<LoginCard />}>
-        <LoginContent searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<SsoSignIn />}>
+      <LoginContent searchParams={searchParams} />
+    </Suspense>
   );
 }

@@ -176,21 +176,20 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await signIn(admin, baseURL!);
   const page = await admin.newPage();
 
-  // 1, 2. Nobody is signed in: the locations page shows the three cards with nothing saved for them,
-  // every data API refuses, and Open dashboards and 3D view both lead to the sign-in, which is IOsense SSO.
+  // 1, 2. Nobody is signed in: the browser is sent to the fresh SSO-token sign-in, never the locations page,
+  // every data API refuses, and a location asked for directly comes back after the sign-in.
   await page.goto("/");
-  await expect(page.getByTestId("locations-page")).toHaveAttribute("data-viewer", "open");
-  for (const id of ["gurgaon", "mumbai", "bangalore"]) await expect(page.getByTestId(`location-card-${id}`)).toBeVisible();
-  await expect(page.getByTestId("locations-total-devices")).toHaveText("--");
+  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page.getByTestId("locations-page")).toHaveCount(0);
   for (const url of ["/api/floors", "/api/locations", "/api/dashboard", "/api/floor4/layout", `/api/floors/${mumbai[0].id}/layout`, "/api/floor-settings"]) {
     expect((await admin.request.get(url)).status(), url).toBe(401);
   }
-  await page.getByTestId("location-open-gurgaon").click();
+  await page.goto("/gurgaon");
   await expect(page).toHaveURL(/\/signin\?next=%2Fgurgaon$/);
   await expect(page.getByTestId("sso-signin-page")).toBeVisible();
-  // No user ID and no password anywhere: the way in is the IOsense portal.
-  await expect(page.locator("input")).toHaveCount(0);
-  await expect(page.getByTestId("sso-portal-link")).toHaveAttribute("href", /^https?:\/\//);
+  // No user ID and no password: the one box is for an IOsense SSO token.
+  await expect(page.getByTestId("sso-token")).toBeVisible();
+  await expect(page.locator("input:not([type=hidden])")).toHaveCount(1);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/signin-sso.png`, fullPage: true });
   for (const [url, next] of [["/bangalore", "%2Fbangalore"], [`/mumbai?floor=${mumbai[0].id}`, `%2Fmumbai%3Ffloor%3D${mumbai[0].id}`], ["/test", "%2Ftest"], ["/test?location=mumbai", "%2Ftest%3Flocation%3Dmumbai"], ["/ups", "%2Fups"]]) {
     await page.goto(url);
@@ -204,7 +203,7 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   // Without a sign-in the Administration page is the SSO sign-in, and its API gives nothing.
   await page.goto("/admin");
   await expect(page.getByTestId("sso-signin-page")).toBeVisible();
-  await expect(page.locator("input")).toHaveCount(0);
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
   expect((await admin.request.get("/api/admin/sub-users")).status()).toBe(401);
   // 3. The IOsense master account, signed in with SSO: the 3D view and the dashboards open.
   await asMaster(admin, baseURL!);
@@ -249,7 +248,7 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await signIn(sub, baseURL!);
   await asSub(sub, baseURL!, []);
   await view.goto("/");
-  await expect(view.getByTestId("locations-page")).toHaveAttribute("data-viewer", "open");
+  await expect(view).toHaveURL(/\/signin$/);
   await asSub(sub, baseURL!, [MASTER_ID]);
   await view.goto("/mumbai");
   await expect(view).toHaveURL(/\/mumbai/, { timeout: 30_000 });
@@ -342,7 +341,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   // Sign out: who the browser signed in as with SSO is cleared, and the next view asks for the sign-in again.
   await page.goto("/");
   await page.getByTestId("access-signout").click();
-  await expect(page.getByTestId("locations-page")).toHaveAttribute("data-viewer", "open");
+  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page.getByTestId("sso-token")).toBeVisible();
   await page.goto("/bangalore");
   await expect(page).toHaveURL(/\/signin\?next=%2Fbangalore$/);
   expect((await admin.request.get("/api/floors")).status()).toBe(401);

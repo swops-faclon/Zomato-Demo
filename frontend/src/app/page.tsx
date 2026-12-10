@@ -23,11 +23,11 @@ async function Account({ token, organisation, signIn }: { token: string; organis
     read =
       identity.role === "master"
         ? { account: await accountOverview(token, organisation, signIn) }
-        : { error: identity.role === "sub" ? "The IOsense session in use is a sub-user's, not the master account's. Open the application from the IOsense portal with the master account." : "IOsense did not say whether this account is a master account. Reload the page in a moment." };
+        : { error: identity.role === "sub" ? "The IOsense session in use is a sub-user's, not the master account's. Sign in with an SSO token of the master account." : "IOsense did not say whether this account is a master account. Reload the page in a moment." };
   } catch (e) {
     const expired = e instanceof IOsenseError && e.isAuthError;
     if (!expired) console.error("[locations] could not read the IOsense account:", (e as Error)?.message);
-    read = { error: expired ? "The IOsense session has expired. Open the application from the IOsense portal again." : `Could not read the IOsense account: ${(e as Error)?.message || "IOsense did not answer"}.` };
+    read = { error: expired ? "The IOsense session has expired. Sign in again with a fresh SSO token." : `Could not read the IOsense account: ${(e as Error)?.message || "IOsense did not answer"}.` };
   }
   return "account" in read ? <AccountPanel account={read.account} /> : <AccountPanelError message={read.error} />;
 }

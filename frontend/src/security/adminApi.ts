@@ -19,7 +19,7 @@ export async function master(): Promise<{ organisation: string; signIn: "app" | 
   if (!session?.organisation) return NextResponse.json({ success: false, error: "Not signed in to IOsense. Open the application with your SSO token, then manage the sub-users." }, { status: 401 });
   // A master account signed in with SSO works in its own organisation only.
   if (viewer?.kind === "master" && viewer.organisation && viewer.organisation !== session.organisation) {
-    return NextResponse.json({ success: false, error: "This browser's IOsense session is of another organisation. Open the application from the IOsense portal again." }, { status: 401 });
+    return NextResponse.json({ success: false, error: "This browser's IOsense session is of another organisation. Sign in again with a fresh SSO token." }, { status: 401 });
   }
   return { organisation: session.organisation, signIn: viewer?.kind === "master" ? viewer.signIn : "app" };
 }
@@ -37,7 +37,7 @@ export async function masterAccount(): Promise<{ organisation: string; signIn: "
   try {
     const identity = await accountIdentity(session.token);
     if (identity.role !== "master") {
-      return NextResponse.json({ success: false, error: identity.role === "sub" ? "The IOsense session in use is a sub-user's, not the master account's. Open the application from the IOsense portal with the master account." : "IOsense did not say whether this account is a master account. Try again in a moment." }, { status: 409, headers: noStore });
+      return NextResponse.json({ success: false, error: identity.role === "sub" ? "The IOsense session in use is a sub-user's, not the master account's. Sign in with an SSO token of the master account." : "IOsense did not say whether this account is a master account. Try again in a moment." }, { status: 409, headers: noStore });
     }
     return { ...who, token: session.token, identity };
   } catch (e) {
@@ -48,7 +48,7 @@ export async function masterAccount(): Promise<{ organisation: string; signIn: "
 /** A failed IOsense call as an answer: an expired session asks for a new sign-in. */
 export function iosenseFailure(e: unknown, what: string): NextResponse {
   if (e instanceof IOsenseError && e.isAuthError) {
-    return NextResponse.json({ success: false, error: "The IOsense session has expired. Open the application from the IOsense portal again.", expired: true }, { status: 401, headers: noStore });
+    return NextResponse.json({ success: false, error: "The IOsense session has expired. Sign in again with a fresh SSO token.", expired: true }, { status: 401, headers: noStore });
   }
   console.error(`[admin] could not ${what}:`, (e as Error)?.message);
   return NextResponse.json({ success: false, error: `Could not ${what}: ${(e as Error)?.message || "IOsense did not answer"}.` }, { status: 502, headers: noStore });

@@ -52,7 +52,7 @@ export function SubUserManagement({ locations }: { locations: LocationOverview[]
           <h2 className="mt-1 text-[22px] font-bold leading-tight text-[#192839]">
             Sub-users of <span data-testid="subuser-management-master">{master ? master.name || master.email : "your IOsense master account"}</span>
           </h2>
-          <p className="mt-1 text-[14px] leading-relaxed text-[#40566D]">Read live from IOsense sub-user management: only the sub-users of the master account signed in with SSO are listed. Set up a person, then tick the locations and floors they may open. They sign in from the IOsense portal with their own login.</p>
+          <p className="mt-1 text-[14px] leading-relaxed text-[#40566D]">Read live from IOsense sub-user management: only the sub-users of the master account signed in with SSO are listed. Set up a person, then tick the locations and floors they may open. They sign in with an SSO token of their own IOsense login.</p>
         </div>
         <button type="button" disabled={loading} data-testid="subuser-management-refresh" onClick={() => void reload()} className={plain}>
           {loading ? "Reading IOsense…" : "Refresh"}

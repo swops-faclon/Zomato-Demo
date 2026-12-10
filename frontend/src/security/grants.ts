@@ -69,6 +69,8 @@ export interface ViewerInfo {
   name: string;
   /** How the master user or a sub-user signed in: the application's own sign-in, or IOsense SSO. */
   signIn?: "app" | "iosense";
+  /** The e-mail address of the IOsense login (signed in with SSO): shown to that person only. */
+  email?: string;
   /** A sub-user's grants. */
   access?: Access;
 }

@@ -46,7 +46,7 @@ test.describe("who an SSO sign-in makes", () => {
     const who = { userId: "e2e0000000000000000000aa", email: "owner@e2e.example", organisation: "e2e-org", name: "E2E Owner" };
 
     // IOsense said: no master above this account.
-    expect(await me(signed("iouser", { ...who, role: "master", masters: [] }))).toEqual({ kind: "master", name: "E2E Owner", signIn: "iosense" });
+    expect(await me(signed("iouser", { ...who, role: "master", masters: [] }))).toEqual({ kind: "master", name: "E2E Owner", signIn: "iosense", email: "owner@e2e.example" });
     // A sub-user nobody set up, a role IOsense did not give, and a cookie from before roles: not signed in.
     expect((await me(signed("iouser", { ...who, role: "sub", masters: ["e2e0000000000000000000bb"] }))).kind).toBe("open");
     expect((await me(signed("iouser", { ...who, role: "unknown", masters: [] }))).kind).toBe("open");
@@ -68,20 +68,23 @@ test.describe("who an SSO sign-in makes", () => {
     await context.close();
   });
 
-  test("signed out, the navigation page has no account panel and no sub-user list, and the sign-in is IOsense SSO only", async ({ browser, baseURL }) => {
+  test("signed out, the navigation page is not shown at all: the fresh SSO-token sign-in is, and nothing else", async ({ browser, baseURL }) => {
     const context = await nobody(browser, baseURL!);
     const page = await context.newPage();
     const errors = consoleErrors(page);
     await page.goto("/");
-    await expect(page.getByTestId("locations-page")).toBeVisible();
+    await expect(page).toHaveURL(/\/signin$/);
+    await expect(page.getByTestId("sso-signin-page")).toBeVisible();
+    await expect(page.getByTestId("locations-page")).toHaveCount(0);
     await expect(page.getByTestId("account-panel")).toHaveCount(0);
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
-    // The sign-in is IOsense SSO only: no user ID, no password, a way to the portal. The same on the Administration page.
+    await expect(page.getByTestId("access-signin")).toHaveCount(0);
+    // The sign-in is an IOsense SSO token only: no user ID, no password. The same on the Administration page.
     for (const path of ["/signin", "/admin"]) {
       await page.goto(path);
       await expect(page.getByTestId("sso-signin-page"), path).toBeVisible();
-      await expect(page.locator("input"), path).toHaveCount(0);
-      await expect(page.getByTestId("sso-portal-link"), path).toHaveAttribute("href", /^https?:\/\//);
+      await expect(page.getByTestId("sso-token"), path).toBeVisible();
+      await expect(page.locator("input:not([type=hidden])"), path).toHaveCount(1);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/signin");
@@ -103,7 +106,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     // The account, as IOsense gives it for this token.
     const accountRes = await context.request.get("/api/admin/account");
     expect(accountRes.ok(), await accountRes.text()).toBeTruthy();
-    const account = (await accountRes.json()).data as { role: string; email: string; devices: number; clusters: number | null; subUsers: number | null; devicesChecked: boolean; locations: { id: string; mapped: number; found: number; missingCount: number }[] };
+    const account = (await accountRes.json()).data as { role: string; name: string; email: string; devices: number; clusters: number | null; subUsers: number | null; devicesChecked: boolean; locations: { id: string; mapped: number; found: number; missingCount: number }[] };
     expect(account.role).toBe("master");
     expect(account.devices).toBeGreaterThan(0);
     expect(account.devicesChecked).toBe(true);
@@ -156,6 +159,41 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       await expect(page.getByTestId(`iosense-subuser-${person.userId}`)).toHaveAttribute("data-configured", "false");
     }
 
+    // Nobody signed in in this browser, even with an IOsense session cookie: the fresh SSO-token sign-in, never the
+    // locations page, and the account is not named.
+    const stranger2 = await nobody(page.context().browser()!, baseURL!);
+    await stranger2.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+    const anon = await stranger2.newPage();
+    await anon.goto("/");
+    await expect(anon).toHaveURL(/\/signin$/);
+    await expect(anon.getByTestId("sso-token")).toBeVisible();
+    await expect(anon.getByTestId("locations-page")).toHaveCount(0);
+    await expect(anon.locator("body")).not.toContainText(account.name);
+    // Signed in with SSO as the master account: the header names it, its e-mail address and its role.
+    await stranger2.addCookies([{ name: "iosense_user", value: signed("iouser", { userId: "e2e0000000000000000000dd", email: account.email, organisation: JSON.parse(sessionCookie!).organisation, role: "master", name: "Admin Account", masters: [] }), url: baseURL!, httpOnly: true }]);
+    await anon.goto("/");
+    await expect(anon.getByTestId("locations-page")).toBeVisible({ timeout: 30_000 });
+    await expect(anon.getByTestId("viewer-chip")).toContainText("Admin Account");
+    await expect(anon.getByTestId("viewer-email")).toHaveText(` · ${account.email}`);
+    await expect(anon.getByTestId("viewer-chip")).toContainText("Master account");
+    await anon.setViewportSize({ width: 1280, height: 400 });
+    await anon.screenshot({ path: `${SHOTS}/header-signed-in-account.png` });
+    // Sign out: straight to a fresh SSO-token sign-in, and the IOsense session and identity are gone from the browser.
+    await anon.getByTestId("access-signout").click();
+    await expect(anon).toHaveURL(/\/signin$/);
+    await expect(anon.getByTestId("sso-token")).toBeVisible();
+    await expect(anon.getByTestId("sso-token")).toHaveValue("");
+    await expect(anon.getByTestId("locations-page")).toHaveCount(0);
+    const left = (await stranger2.cookies()).map((c) => c.name);
+    expect(left).not.toContain("iosense_session");
+    expect(left).not.toContain("iosense_user");
+    await anon.goto("/");
+    await expect(anon).toHaveURL(/\/signin$/);
+    await anon.setViewportSize({ width: 1280, height: 720 });
+    await expect(anon.getByTestId("sso-signin-page")).toBeVisible();
+    await anon.screenshot({ path: `${SHOTS}/signin-after-signout-1280.png` });
+    await stranger2.close();
+
     // Phone width: nothing runs off the side.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
@@ -166,24 +204,26 @@ test.describe("the account and its sub-users, live from IOsense", () => {
   });
 });
 
-test.describe("portal launch with a fresh SSO token", () => {
+test.describe("sign-in with a fresh SSO token", () => {
   test.skip(!ssoToken, "needs IOSENSE_SSO_TOKEN (one use, about 60 seconds)");
 
-  test("the master account lands on the navigation page, locked to its account", async ({ browser, baseURL }) => {
+  test("the master account pastes its token and lands on the navigation page, locked to its account", async ({ browser, baseURL }) => {
     test.setTimeout(120_000);
     const context = await nobody(browser, baseURL!);
     const page = await context.newPage();
     const errors = consoleErrors(page);
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(`/?token=${encodeURIComponent(ssoToken!)}`);
-    await expect(page).toHaveURL(/\/$/);
+    await page.goto("/signin");
+    await page.getByTestId("sso-token").fill(ssoToken!);
+    await page.getByTestId("sso-submit").click();
+    await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
     await expect(page.getByTestId("viewer-chip")).toContainText("Master account");
     await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("account-panel")).toHaveAttribute("data-sign-in", "iosense");
     await expect(page.getByTestId("subuser-management")).not.toHaveAttribute("data-count", "-1", { timeout: 60_000 });
     await page.screenshot({ path: `${SHOTS}/sso-navigation-page-1440.png`, fullPage: true });
-    // The token left the address, and the master opens Administration too.
-    expect(page.url()).not.toContain("token=");
+    // The token was in no address, and the master opens Administration too.
+    expect(page.url()).not.toContain(ssoToken!);
     await page.getByTestId("admin-link").click();
     await expect(page.getByTestId("admin-page")).toBeVisible();
     expect(errors).toEqual([]);

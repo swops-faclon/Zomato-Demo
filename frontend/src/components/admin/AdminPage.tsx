@@ -122,7 +122,7 @@ function AddSubUser({ onAdded, onClose }: { onAdded: (data: AdminData, user: Sub
   return (
     <form data-testid="subuser-add-form" className="flex flex-col gap-3 rounded-lg border border-[#2F55D4] bg-white p-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <h3 className="text-[15px] font-bold text-[#192839]">Add a sub-user</h3>
-      <p className="text-[13px] leading-relaxed text-[#40566D]">Sub-users sign in with their own IOsense login, from the IOsense portal. Pick one of the sub-users of your IOsense master account.</p>
+      <p className="text-[13px] leading-relaxed text-[#40566D]">Sub-users sign in with an SSO token of their own IOsense login. Pick one of the sub-users of your IOsense master account.</p>
       <label className={label}>
         SUB-USER OF YOUR IOSENSE MASTER ACCOUNT
         <select value={person} disabled={iosense.loading || !!iosense.error} data-testid="subuser-iosense-pick" onChange={(e) => setPerson(e.target.value)} className={`${field} cursor-pointer`}>
@@ -257,7 +257,7 @@ export function SubUserPanel({ user, locations, onData }: { user: SubUser; locat
             {kindChip(user.kind)}
             <span data-testid="subuser-state" className={`${chip} ${user.suspended ? "border-[#B42318] bg-[#FDF5F4] text-[#B42318]" : "border-[#008542] bg-[#F3FBF4] text-[#008542]"}`}>{user.suspended ? "Suspended" : "Active"}</span>
           </div>
-          <p className="mt-0.5 break-words text-[13px] text-[#40566D]">{user.kind === "iosense" ? `${user.email} · the password is managed in IOsense` : `${user.loginId ?? ""} · made before sign-in became IOsense SSO only: it cannot sign in. Remove it, or set the person up from IOsense.`}</p>
+          <p className="mt-0.5 break-words text-[13px] text-[#40566D]">{user.kind === "iosense" ? `${user.email} · signs in with an IOsense SSO token` : `${user.loginId ?? ""} · made before sign-in became IOsense SSO only: it cannot sign in. Remove it, or set the person up from IOsense.`}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} data-testid="subuser-suspend" onClick={() => void run(() => send(url, "PUT", { suspended: !user.suspended }))} className={plain}>{user.suspended ? "Resume" : "Suspend"}</button>
@@ -366,9 +366,9 @@ export function AdminPage({ initial, master }: { initial: AdminData; master: str
     try {
       await fetch("/api/access/logout", { method: "POST", cache: "no-store" });
     } finally {
-      // A full load: the server decides afresh what this browser may see.
+      // A full load of the fresh sign-in: the server decides afresh what this browser may see.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/");
+      window.location.assign("/signin");
     }
   };
   const tabButton = (value: "users" | "locations", text: string) => (

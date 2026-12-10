@@ -9,7 +9,7 @@ const plain = "inline-flex min-h-[40px] shrink-0 cursor-pointer items-center rou
 /**
  * Who is signed in to the application, with the way in and out: the master user gets the link to
  * the Administration page, an identified person can sign out, and nobody identified gets Sign in.
- * Signing out here ends who the browser is signed in as (password or IOsense SSO); the IOsense data session is left as it is.
+ * Signing out ends who the browser is signed in as and its own IOsense session, and opens the fresh SSO token sign-in.
  */
 export function AccessButtons({ viewer }: { viewer: ViewerInfo }) {
   const [busy, setBusy] = useState(false);
@@ -18,16 +18,22 @@ export function AccessButtons({ viewer }: { viewer: ViewerInfo }) {
     try {
       await fetch("/api/access/logout", { method: "POST", cache: "no-store" });
     } finally {
-      // A full load: the server decides afresh what this browser may see.
+      // A full load of the fresh sign-in: the server decides afresh what this browser may see.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/");
+      window.location.assign("/signin");
     }
   };
   return (
     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
       {viewer.kind !== "open" ? (
-        <span data-testid="viewer-chip" data-kind={viewer.kind} className="min-w-0 truncate rounded-full border border-[#CBD5E2] bg-[#F1F5FA] px-3 py-1.5 text-[13px] text-[#40566D]">
-          {viewer.kind === "master" ? (viewer.signIn === "iosense" ? "Master account" : "Master user") : "Sub-user"} · {viewer.name}
+        // The account this browser is signed in with: role, name and (IOsense SSO) the e-mail address of the login.
+        <span data-testid="viewer-chip" data-kind={viewer.kind} title={[viewer.name, viewer.email].filter(Boolean).join(" · ")} className="flex min-w-0 max-w-full items-center gap-2 rounded-full border border-[#CBD5E2] bg-[#F1F5FA] py-1 pl-1.5 pr-3.5 text-[13px] text-[#40566D]">
+          <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#2F55D4] text-[12px] font-bold text-white">{(viewer.name.trim()[0] ?? "?").toUpperCase()}</span>
+          <span className="min-w-0 truncate">
+            <b className="font-semibold text-[#192839]">{viewer.name}</b>
+            {viewer.email ? <span data-testid="viewer-email"> · {viewer.email}</span> : null}
+            <span> · {viewer.kind === "master" ? (viewer.signIn === "iosense" ? "Master account" : "Master user") : viewer.kind === "blocked" ? "Suspended" : "Sub-user"}</span>
+          </span>
         </span>
       ) : null}
       {viewer.kind === "master" ? (

@@ -624,12 +624,30 @@ test("invalid token in the URL is rejected by IOsense and removed from the URL",
   await page.screenshot({ path: "test-results/screenshots/login-invalid-token.png", fullPage: true });
 });
 
-test("login page has no token field, button or link", async ({ page, request }) => {
-  await page.goto("/login");
-  await expect(page.locator("input")).toHaveCount(0);
-  await expect(page.getByRole("main").locator("a, button")).toHaveCount(0);
-  const posted = await request.post("/api/auth/sso", { form: { token: "x" }, maxRedirects: 0 });
-  expect(posted.status()).toBe(405);
+test("the sign-in pages take an SSO token and nothing else; a token is never put in the address", async ({ browser, baseURL, request }) => {
+  // A browser nobody is signed in on (this project's own pages carry the master user's cookie).
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  for (const path of ["/login", "/signin", "/admin"]) {
+    await page.goto(path);
+    await expect(page.getByTestId("sso-token"), path).toBeVisible();
+    await expect(page.locator("input:not([type=hidden])"), path).toHaveCount(1);
+    await expect(page.locator("input[type=password]"), path).toHaveCount(0);
+  }
+  // A token IOsense refuses: back on the sign-in page with IOsense's reason, the token in no address.
+  await page.goto("/signin?next=%2Fmumbai");
+  await expect(page.getByTestId("sso-submit")).toBeDisabled();
+  await page.getByTestId("sso-token").fill("not-a-real-sso-token");
+  await page.getByTestId("sso-submit").click();
+  await expect(page).toHaveURL(/\/signin\?next=%2Fmumbai&error=/);
+  expect(page.url()).not.toContain("not-a-real-sso-token");
+  await expect(page.getByTestId("login-error")).toContainText("Invalid or expired token");
+  await page.screenshot({ path: "test-results/screenshots/signin-invalid-token.png", fullPage: true });
+  // A form on another site cannot sign a browser in: refused before IOsense is asked.
+  const forged = await request.post("/api/auth/sso", { form: { token: "x" }, headers: { "sec-fetch-site": "cross-site" }, maxRedirects: 0 });
+  expect(forged.status()).toBe(303);
+  expect(forged.headers().location).toContain("error=Sign+in+from+this+application");
+  await context.close();
 });
 
 test("data API refuses signed-out callers", async ({ request }) => {
