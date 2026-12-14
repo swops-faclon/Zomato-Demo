@@ -101,3 +101,5 @@
     # Temporary folders
     tmp/
     temp/
+# Design pictures made for review: kept on this machine only (they can show people's names and e-mails).
+/design-suggestions/
