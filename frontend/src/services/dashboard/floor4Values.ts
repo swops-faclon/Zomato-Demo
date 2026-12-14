@@ -1,6 +1,6 @@
 import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
-import { clusterValue, periodConsumption, PeriodError } from "./data";
+import { clusterValue, periodConsumption, PeriodError, sensorAverage } from "./data";
 import { floor4Daily, floor4Widgets, type Floor4Mapping, type Floor4Values } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { readFloor4Mapping } from "./floor4Mapping";
@@ -13,6 +13,9 @@ import { comparisonPeriod, periodProblem, presetPeriod, type Period } from "./pe
  * the cluster's energy or average over the card's own time (the picked range, or today).
  * A cluster card also carries the figure of the earlier period it is compared with, as the 5th
  * floor's cards do: the equivalent earlier range for the picked range, the whole of yesterday for today.
+ * A data card of the picked range mapped to one sensor in place of a cluster reads that sensor the same way
+ * (its energy used, or its average, over the range and the earlier range); a design's energy meter is also
+ * compared with the earlier range.
  * An element that is not mapped has no entry; a read that fails leaves its element with no value.
  */
 export async function getFloor4Values(session: { token: string; organisation?: string }, period: Period, mapping: Floor4Mapping = readFloor4Mapping(session.organisation),
@@ -27,9 +30,11 @@ export async function getFloor4Values(session: { token: string; organisation?: s
   if (problem) throw new PeriodError(problem);
   const widgets = floor4Widgets(readFloor4Layout(session.organisation)).filter((w) => mapping[w.id]);
   const values: Floor4Values = {};
+  /** A data card of the picked range mapped to one sensor: read over the range as its cluster would be. */
+  const rangeCard = (w: (typeof widgets)[number]) => mapping[w.id].mode === "sensor" && w.cluster?.range === "period";
   const pairs = widgets.flatMap((w) => {
     const source = mapping[w.id];
-    return source.mode === "sensor" && !floor4Daily(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
+    return source.mode === "sensor" && !floor4Daily(w) && !rangeCard(w) ? [{ devID: source.devID, sensor: source.sensor }] : [];
   });
   /** A table row that reads the asked range in place of today; a design's energy meter always reads the asked range. */
   const ranged = (w: (typeof widgets)[number]) => !!w.periodEnergy || (rows === "period" && w.type === "Table row");
@@ -40,6 +45,8 @@ export async function getFloor4Values(session: { token: string; organisation?: s
     });
   const meters = metersOf((w) => !ranged(w));
   const rangeMeters = metersOf(ranged);
+  // A design's energy meters are compared with the earlier range, as the 5th floor's energy figures are.
+  const comparedMeters = metersOf((w) => !!w.periodEnergy);
   const rangeOf = { period, today: presetPeriod("today", now) };
   const earlierOf = { period: comparisonPeriod(period).period, today: presetPeriod("yesterday", now) };
   const consumed = (times: Period, of = meters) =>
@@ -50,14 +57,33 @@ export async function getFloor4Values(session: { token: string; organisation?: s
     });
   // Yesterday is asked for only when a card (not a table row, not a meter of the asked range) is compared with it.
   const compared = widgets.some((w) => mapping[w.id].mode === "sensor" && floor4Daily(w) && !ranged(w) && w.type !== "Table row");
-  const [latest, used, usedBefore, usedInRange] = await Promise.all([
+  const [latest, used, usedBefore, usedInRange, usedEarlier] = await Promise.all([
     pairs.length ? getLastDataPoints(session.token, pairs) : Promise.resolve([]),
     // A read that fails leaves the rows with no value; the rest of the page is still shown.
     meters.length ? consumed(rangeOf.today) : Promise.resolve(null),
     compared ? consumed(earlierOf.today) : Promise.resolve(null),
     rangeMeters.length ? consumed(rangeOf.period, rangeMeters) : Promise.resolve(null),
+    comparedMeters.length ? consumed(earlierOf.period, comparedMeters) : Promise.resolve(null),
     ...widgets.map(async (w) => {
       const source = mapping[w.id];
+      if (source.mode === "sensor" && rangeCard(w) && w.cluster) {
+        // The earlier figure is an extra: when it cannot be read, the card still shows its own.
+        const quiet = <T,>(read: Promise<T>) => read.catch((e) => { if ((e as { isAuthError?: boolean })?.isAuthError) throw e; return null; });
+        const one = { devID: source.devID, sensor: source.sensor };
+        const key = `${one.devID}/${one.sensor}`;
+        try {
+          const [value, previous] =
+            w.cluster.read === "consumption"
+              ? await Promise.all([periodConsumption(session.token, rangeOf.period, [one]).then((m) => m.get(key) ?? null), quiet(periodConsumption(session.token, earlierOf.period, [one]).then((m) => m.get(key) ?? null))])
+              : await Promise.all([sensorAverage(session.token, rangeOf.period, one.devID, one.sensor), quiet(sensorAverage(session.token, earlierOf.period, one.devID, one.sensor))]);
+          values[w.id] = { value, unit: w.cluster.read === "consumption" ? "kWh" : "", time: null, previous };
+        } catch (e) {
+          if ((e as { isAuthError?: boolean })?.isAuthError) throw e;
+          console.error(`[floor4] range of ${w.id}:`, (e as Error)?.message);
+          values[w.id] = { value: null, unit: "", time: null };
+        }
+        return;
+      }
       if (source.mode !== "cluster" || !w.cluster) return;
       try {
         // A single recent day can truly be 0 (for example, a generator that did not run).
@@ -79,11 +105,11 @@ export async function getFloor4Values(session: { token: string; organisation?: s
   const byPair = new Map(latest.map((p) => [`${p.devID}/${p.sensor}`, p]));
   for (const w of widgets) {
     const source = mapping[w.id];
-    if (source.mode !== "sensor") continue;
+    if (source.mode !== "sensor" || rangeCard(w)) continue;
     if (floor4Daily(w)) {
       const key = `${source.devID}/${source.sensor}`;
       if (ranged(w)) {
-        values[w.id] = { value: usedInRange?.get(key) ?? null, unit: "kWh", time: null };
+        values[w.id] = { value: usedInRange?.get(key) ?? null, unit: "kWh", time: null, ...(w.periodEnergy ? { previous: usedEarlier?.get(key) ?? null } : {}) };
         continue;
       }
       // A card is compared with the whole of yesterday, as when it reads a cluster.

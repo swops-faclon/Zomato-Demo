@@ -1,13 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
 import { formatNumber } from "@/components/dashboard/format";
-import { areaWidget, type DesignItem, type DesignSection, type DesignStatus, type FloorDesign } from "@/services/dashboard/design";
+import { StatusSummary } from "@/components/dashboard/StatusSummary";
+import { areaHumidityWidget, areaWidget, designUnitKind, isStatusUnit, type DesignItem, type DesignSection, type DesignStatus, type DesignUnitKind, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Mapping, Floor4Values } from "@/services/dashboard/floor4";
+import { runState, upsState, type RunState } from "@/services/dashboard/runStatus";
+import type { YogaLocation } from "@/services/dashboard/types";
 import { temperatureStatus } from "@/services/dashboard/zone";
 
 /** A trend pop-up: its title and the elements it draws (id, name, unit). */
 export type OpenTrend = (title: string, parts: [id: string, label: string, unit: string][]) => void;
+
+/** The 5th floor's pop-ups, opened by the page: a name on the plan (zone), a tile of an energy card (meter), a unit. */
+export interface DesignPopups {
+  onArea: (id: string) => void;
+  onMeter: (id: string) => void;
+  /** Opens the unit's own pop-up; false when it has none, and its trend opens. */
+  onUnit: (id: string, kind: DesignUnitKind) => boolean;
+}
 
 const STATUS_COLOR: Record<DesignStatus, string> = { cold: "#2950DA", normal: "#00A251", hot: "#D92D20" };
 const STATUS_NAME: Record<DesignStatus, string> = { cold: "Cool", normal: "Normal", hot: "Hot" };
@@ -21,9 +33,39 @@ const textTop = (y: number, size: number) => y - size * 0.17;
  * screen it fills that space, width and height, with no empty sides and no scrolling; on a narrow one it fits the
  * width in proportion and the page scrolls. A tile
  * or a name that is mapped (EDIT) shows the live value of its device and sensor; one that is not shows a
- * dash. A press on a tile, an energy card's total or a name opens its trend chart.
+ * dash. As on the 5th floor: a name on the plan opens its zone pop-up (Temperature and Humidity), a meter of an
+ * energy card its energy pop-up, an AHU, CSU, VRV unit or Yoga location with pop-up settings its pop-up; an AHU,
+ * CSU or UPS shows ON / OFF (an OFF one lit amber) and its card counts the ON ones; a Yoga location with settings
+ * shows its ON and OFF purifiers. Anything else, and an energy card's total, opens its trend chart.
  */
-export function DesignedFloor({ design, image, name, mapping, values, loading, onOpen }: { design: FloorDesign; image: string | null; name: string; mapping: Floor4Mapping; values: Floor4Values; loading: boolean; onOpen: OpenTrend }) {
+export function DesignedFloor({
+  design,
+  image,
+  name,
+  mapping,
+  values,
+  loading,
+  live,
+  yoga,
+  earlierLabel,
+  onOpen,
+  popups,
+}: {
+  design: FloorDesign;
+  image: string | null;
+  name: string;
+  mapping: Floor4Mapping;
+  values: Floor4Values;
+  loading: boolean;
+  /** Signed in and reading: the ON / OFF counts and colours are shown. */
+  live: boolean;
+  /** The Yoga locations that have pop-up settings, by the tile's id. */
+  yoga: Record<string, YogaLocation>;
+  /** What the earlier period of the comparison is called (an energy meter is compared with it). */
+  earlierLabel: string;
+  onOpen: OpenTrend;
+  popups: DesignPopups;
+}) {
   const space = useRef<HTMLDivElement>(null);
   // The scale across and down, and the size the design takes on the page.
   const [scale, setScale] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -74,10 +116,14 @@ export function DesignedFloor({ design, image, name, mapping, values, loading, o
           ) : null}
           {design.areas.map((a) => {
             const id = areaWidget(a.id);
+            const humidityId = areaHumidityWidget(a.id);
             const v = reading(id);
             const status = temperatureStatus(v?.value ?? null);
             const color = status ? colorOf(status) : NOT_MAPPED;
             const value = shown(id, "°C");
+            // Humidity is optional: shown beside the temperature only when it is mapped.
+            const humidity = mapping[humidityId] ? shown(humidityId, "%") : null;
+            const label = [value, humidity].flatMap((r) => (r?.tone === "value" ? [r.text] : [])).join(" · ");
             const line = Math.min(a.box.h, 16);
             return (
               <button
@@ -87,13 +133,15 @@ export function DesignedFloor({ design, image, name, mapping, values, loading, o
                 data-name={a.name}
                 data-status={status ?? ""}
                 data-mapped={!!mapping[id]}
-                title={`${a.name} · Temperature: ${value.tone === "value" ? `${value.text}${status ? ` (${STATUS_NAME[status]})` : ""}` : value.title}`}
-                onClick={() => onOpen(`${a.name} · Temperature`, [[id, "Temperature", "°C"]])}
+                data-humidity-mapped={!!mapping[humidityId]}
+                aria-haspopup="dialog"
+                title={`${a.name} · Temperature: ${value.tone === "value" ? `${value.text}${status ? ` (${STATUS_NAME[status]})` : ""}` : value.title}${humidity ? ` · Humidity: ${humidity.tone === "value" ? humidity.text : humidity.title}` : ""}`}
+                onClick={() => popups.onArea(a.id)}
                 style={{ position: "absolute", left: a.box.x - 18, top: a.box.y - 4, width: a.box.w + 22, height: a.box.h + 8, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
               >
                 <span aria-hidden style={{ position: "absolute", left: 2, top: 4 + line / 2 - 5, width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #fff" }} />
-                {value.tone === "value" ? (
-                  <span data-testid={`design-area-value-${a.id}`} style={{ position: "absolute", left: 18, top: a.box.h + 8, fontSize: 11.5, lineHeight: "15px", fontWeight: 600, whiteSpace: "nowrap", color: status ? color : "#40566D", background: "rgba(255,255,255,0.9)", padding: "0 4px", borderRadius: 3 }}>{value.text}</span>
+                {label ? (
+                  <span data-testid={`design-area-value-${a.id}`} style={{ position: "absolute", left: 18, top: a.box.h + 8, fontSize: 11.5, lineHeight: "15px", fontWeight: 600, whiteSpace: "nowrap", color: status ? color : "#40566D", background: "rgba(255,255,255,0.9)", padding: "0 4px", borderRadius: 3 }}>{label}</span>
                 ) : null}
               </button>
             );
@@ -112,7 +160,7 @@ export function DesignedFloor({ design, image, name, mapping, values, loading, o
             </div>
           ) : null}
           {design.sections.map((s) => (
-            <Card key={s.id} section={s} shown={shown} values={values} mapping={mapping} onOpen={onOpen} />
+            <Card key={s.id} section={s} shown={shown} values={values} mapping={mapping} live={live} yoga={yoga} earlierLabel={earlierLabel} onOpen={onOpen} popups={popups} />
           ))}
         </div>
       </div>
@@ -122,12 +170,35 @@ export function DesignedFloor({ design, image, name, mapping, values, loading, o
 
 type Shown = (id: string, unit?: string) => { text: string; tone: "empty" | "value"; title: string };
 
-function Card({ section: s, shown, values, mapping, onOpen }: { section: DesignSection; shown: Shown; values: Floor4Values; mapping: Floor4Mapping; onOpen: OpenTrend }) {
+/** A figure in a tooltip, the way the tiles write it. */
+const figure = (n: number) => formatNumber(n, Math.abs(n) >= 1000 ? 0 : 2);
+/** An energy figure compared with the earlier period, as the 5th floor's cards compare theirs: the earlier figure and the change. */
+function compared(now: number | null, before: number | null | undefined, earlierLabel: string): string {
+  if (now === null || before === null || before === undefined) return "";
+  const change = before === 0 ? "" : ` (${now >= before ? "▲" : "▼"} ${formatNumber((Math.abs(now - before) / Math.abs(before)) * 100, 1)}%)`;
+  return ` · ${earlierLabel}: ${figure(before)} kWh${change}`;
+}
+
+/**
+ * The ON / OFF state of a unit's tile, by the 5th floor's rules: an AHU or a CSU is ON at 1 and OFF at 0 (else N/A),
+ * a UPS is ON from 1 up and OFF otherwise. undefined: the tile has no state to show (not such a unit, not mapped, not read yet).
+ */
+function stateOf(kind: DesignUnitKind | null, id: string, mapping: Floor4Mapping, values: Floor4Values): RunState | null | undefined {
+  if (!isStatusUnit(kind) || !mapping[id] || !values[id]) return undefined;
+  return kind === "ups" ? upsState(values[id].value) : runState(values[id].value);
+}
+
+function Card({ section: s, shown, values, mapping, live, yoga, earlierLabel, onOpen, popups }: { section: DesignSection; shown: Shown; values: Floor4Values; mapping: Floor4Mapping; live: boolean; yoga: Record<string, YogaLocation>; earlierLabel: string; onOpen: OpenTrend; popups: DesignPopups }) {
   const energy = s.kind === "energy";
   const unit = energy ? "kWh" : "";
-  // An energy card's header shows its meters added up.
-  const known = s.items.flatMap((i) => (mapping[i.id] && typeof values[i.id]?.value === "number" ? [values[i.id].value as number] : []));
-  const total = known.length ? known.reduce((a, b) => a + b, 0) : null;
+  // An energy card's header shows its meters added up, and the earlier period's when every one of them has it.
+  const counted = s.items.filter((i) => mapping[i.id] && typeof values[i.id]?.value === "number");
+  const total = counted.length ? counted.reduce((a, i) => a + (values[i.id].value as number), 0) : null;
+  const earlierTotal = counted.length && counted.every((i) => typeof values[i.id].previous === "number") ? counted.reduce((a, i) => a + (values[i.id].previous as number), 0) : null;
+  const kinds = s.items.map((i) => designUnitKind(s, i));
+  const states = s.items.map((i, n) => stateOf(kinds[n], i.id, mapping, values));
+  // The header counts the AHUs, CSUs and UPSs that are mapped and read, as the 5th floor's status cards do.
+  const counts = states.filter((st): st is RunState | null => st !== undefined);
   const icon = s.head.icon;
   const tall = s.head.h >= s.head.titleY + s.head.text.size * 2.8;
   const totalSize = tall ? Math.min(26, Math.max(18, s.head.h * 0.28)) : Math.max(14, s.head.text.size);
@@ -142,44 +213,68 @@ function Card({ section: s, shown, values, mapping, onOpen }: { section: DesignS
           <button
             type="button"
             data-testid={`design-total-${s.id}`}
-            title={`${s.title}: the meters of the card added up, over the time range`}
+            title={`${s.title}: the meters of the card added up, over the time range${compared(total, earlierTotal, earlierLabel)}`}
+            data-previous={earlierTotal ?? ""}
             onClick={() => onOpen(`${s.title} · Total`, s.items.map((i): [string, string, string] => [i.id, i.label, "kWh"]))}
             style={{ position: "absolute", ...totalStyle, background: "transparent", border: 0, padding: 0, cursor: "pointer", fontSize: totalSize, lineHeight: 1.2, fontWeight: 600, color: total === null ? "#A0A7B4" : "#2B2B2B", whiteSpace: "nowrap" }}
           >
             {total === null ? "—" : `${formatNumber(total, total >= 1000 ? 0 : 2)} kWh`}
           </button>
         ) : null}
+        {live && counts.length ? (
+          <span style={{ position: "absolute", right: icon ? s.box.w - icon.box.x + 10 : 14, top: textTop(s.head.titleY, s.head.text.size) + s.head.text.size * 0.6 - 10, display: "flex" }}>
+            <StatusSummary testId={`design-summary-${s.id}`} states={counts} />
+          </span>
+        ) : null}
         {icon ? (
           // eslint-disable-next-line @next/next/no-img-element -- the card's icon as the design draws it (a small data: picture)
           <img src={icon.src} alt="" aria-hidden draggable={false} style={{ position: "absolute", left: icon.box.x, top: icon.box.y, width: icon.box.w, height: icon.box.h }} />
         ) : null}
       </div>
-      {s.items.map((item) => (
-        <Tile key={item.id} section={s} item={item} value={shown(item.id, unit)} onOpen={() => onOpen(s.kind === "fields" ? `${s.title} · ${item.label}` : item.label, [[item.id, item.label, unit]])} />
-      ))}
+      {s.items.map((item, n) => {
+        const kind = kinds[n];
+        const trend = () => onOpen(s.kind === "fields" ? `${s.title} · ${item.label}` : item.label, [[item.id, item.label, unit]]);
+        const v = values[item.id];
+        let value = shown(item.id, unit);
+        // A Yoga location with pop-up settings shows its purifiers ON and OFF, as the 5th floor's Yoga card.
+        const place = kind === "yoga" ? yoga[item.id] : undefined;
+        if (place && live) {
+          const whole = place.missing === 0 && place.on !== null && place.off !== null;
+          value = { text: whole ? `${place.on} ON · ${place.off} OFF` : "N/A", tone: "value", title: whole ? `${item.label}: ${place.on} ON, ${place.off} OFF of ${place.purifiers.length}` : `${item.label}: ${place.missing} purifier(s) with no recent reading, so the counts are not shown` };
+        } else if (energy && value.tone === "value") {
+          value = { ...value, title: `${item.label}: ${value.text}${compared(v?.value ?? null, v?.previous, earlierLabel)}` };
+        }
+        // A unit with its own pop-up opens it; one without opens its trend.
+        const open = energy ? () => popups.onMeter(item.id) : kind ? () => { if (!popups.onUnit(item.id, kind)) trend(); } : trend;
+        return <Tile key={item.id} section={s} item={item} value={value} state={states[n]} live={live} previous={energy ? v?.previous : undefined} onOpen={open} />;
+      })}
     </section>
   );
 }
 
-function Tile({ section: s, item, value, onOpen }: { section: DesignSection; item: DesignItem; value: ReturnType<Shown>; onOpen: () => void }) {
+function Tile({ section: s, item, value, state, live, previous, onOpen }: { section: DesignSection; item: DesignItem; value: ReturnType<Shown>; /** An AHU's, CSU's or UPS's ON / OFF (null: N/A); undefined: the tile shows its reading. */ state: RunState | null | undefined; live: boolean; /** An energy meter's figure for the earlier period. */ previous: number | null | undefined; onOpen: () => void }) {
   const { box, text } = item;
   // A name written in the middle of its tile has its value at the right; a name at the top has its value under it.
   const centred = Math.abs(item.labelY + text.size * 0.36 - box.h / 2) < box.h * 0.22;
   const size = centred ? Math.max(14, text.size) : Math.min(Math.max(text.size * 1.6, 18), box.h * 0.32);
   const at: CSSProperties = centred ? { right: Math.max(10, item.labelX), top: box.h / 2 - size * 0.6 } : { left: item.labelX, bottom: Math.max(8, Math.min(item.labelY, box.h * 0.2)) };
   const whole = s.box.w === box.w && s.box.h === box.h && box.x === 0 && box.y === 0;
+  // A unit that is OFF is lit amber with an outline, as on the 5th floor.
+  const off = live && state === "off";
   return (
     <button
       type="button"
       data-testid={`design-item-${item.id}`}
       data-label={item.label}
-      data-mapped={value.tone === "value" || value.text === "…"}
+      data-mapped={value.tone === "value" || value.text === "…" || state !== undefined}
+      data-status={state === undefined ? "" : (state ?? "unavailable")}
+      data-previous={previous ?? ""}
       onClick={onOpen}
-      title={value.title || `${item.label}: ${value.text}`}
-      style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, background: whole ? "transparent" : s.tile.fill, border: !whole && s.tile.border ? `1px solid ${s.tile.border}` : 0, borderRadius: s.tile.radius, padding: 0, cursor: "pointer", textAlign: "left" }}
+      title={state !== undefined ? `${item.label}: ${state ? state.toUpperCase() : "N/A"}` : value.title || `${item.label}: ${value.text}`}
+      style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, background: off ? "#FFFBEB" : whole ? "transparent" : s.tile.fill, boxShadow: off ? "inset 0 0 0 1px #FCD34D" : undefined, border: !whole && s.tile.border ? `1px solid ${s.tile.border}` : 0, borderRadius: s.tile.radius, padding: 0, cursor: "pointer", textAlign: "left" }}
     >
       {whole ? null : <span style={{ position: "absolute", left: item.labelX, top: textTop(item.labelY, text.size), fontSize: text.size, lineHeight: 1.2, color: text.color, whiteSpace: "nowrap" }}>{item.label}</span>}
-      <span data-testid={`design-value-${item.id}`} style={{ position: "absolute", ...(whole ? { left: s.head.titleX, top: s.head.h + 4 } : at), fontSize: whole ? 24 : size, lineHeight: 1.2, fontWeight: 600, color: value.tone === "value" ? "#2B2B2B" : "#A0A7B4", whiteSpace: "nowrap" }}>{value.text}</span>
+      <span data-testid={`design-value-${item.id}`} style={{ position: "absolute", ...(whole ? { left: s.head.titleX, top: s.head.h + 4 } : at), fontSize: whole ? 24 : size, lineHeight: 1.2, fontWeight: 600, color: value.tone === "value" ? "#2B2B2B" : "#A0A7B4", whiteSpace: "nowrap", ...(state !== undefined ? { display: "flex", alignItems: "center" } : {}) }}>{state !== undefined ? <RunStatusBadge status={state} /> : value.text}</span>
     </button>
   );
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getFloorSession } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { readFloor4Equipment } from "@/services/dashboard/floor4EquipmentStore";
+import { popupUnits } from "@/services/dashboard/floor4Equipment";
 import { readFloor4Layout } from "@/services/dashboard/floor4Layout";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import { getLocationOffHistory } from "@/services/dashboard/yogaHistory";
@@ -17,7 +18,8 @@ export async function GET(request: Request) {
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const slug = params.get("location") ?? "";
-  const place = readFloor4Layout(session.organisation).yoga.find((l) => yogaSlug(l.label) === slug);
+  // A Yoga location of the layout, or of a design's units card.
+  const place = popupUnits(readFloor4Layout(session.organisation)).find((u) => u.kinds.includes("yoga") && yogaSlug(u.label) === slug);
   const config = place ? readFloor4Equipment(session.organisation)[place.id] : undefined;
   if (!place || config?.kind !== "yoga" || !config.purifiers?.length) return NextResponse.json({ success: false, error: "Unknown location." }, { status: 400 });
   const start = params.get("start");

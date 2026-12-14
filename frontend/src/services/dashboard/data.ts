@@ -209,6 +209,14 @@ export async function clusterValue(
       key: "value",
     },
   ]);
+  return monthsAsOne(months, reading, zero);
+}
+
+/**
+ * The months' figures as one: energy added up, an average weighted by how much of the period each month covers.
+ * null when no month has a figure.
+ */
+function monthsAsOne(months: Bucket[], reading: ClusterReading, zero: "noData" | "value"): number | null {
   let sum = 0;
   let weight = 0;
   let highest: number | null = null;
@@ -225,6 +233,15 @@ export async function clusterValue(
   }
   if (highest === null) return null;
   return reading === "average" ? sum / weight : sum;
+}
+
+/**
+ * The average of one device's sensor over a period, read per calendar month as a cluster's is: the figure of a
+ * data card (a headline card of another floor) that is mapped to one sensor in place of a cluster.
+ */
+export async function sensorAverage(token: string, times: Period, devID: string, sensor: string, zero: "noData" | "value" = "noData"): Promise<number | null> {
+  const months = await consumptionBuckets(token, times, "month", [{ type: "device", devID, sensor, operator: "mean", key: "value" }]);
+  return monthsAsOne(months, "average", zero);
 }
 
 /**

@@ -15,13 +15,16 @@ import { SET_POINT_DEFAULT } from "@/components/dashboard/SetPointEditor";
 import { UnitDetail } from "@/components/dashboard/UnitDetail";
 import { announceFloorChange } from "@/components/floorSync";
 import { YogaCard } from "@/components/dashboard/YogaCard";
+import { defaultYogaOffPrefs, YogaOffHistory, type YogaOffPrefs } from "@/components/dashboard/YogaOffHistory";
 import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
 import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/floors/FloorTools";
 import { useMay } from "@/components/locations/LocationContext";
 import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
-import { floor4VrvUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
-import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
+import { designVrvUnit, floor4VrvUnits, popupUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
+import { designAreaZoneConfig, floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
+import type { DesignUnitKind } from "@/services/dashboard/design";
+import { yogaSlug } from "@/services/dashboard/yoga";
 import { comparisonPeriod, presetPeriod } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
 import { DesignEdit } from "./DesignEdit";
@@ -106,7 +109,10 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [openZone, setOpenZone] = useState<CalloutId | null>(null);
   const closeZone = useCallback(() => setOpenZone(null), []);
   const zoneShown = openZone ? layout.zones.find((z) => z.id === openZone) : undefined;
-  const zoneConfig = useMemo(() => (zoneShown ? floor4ZoneConfig(zoneShown, mapping, values) : null), [zoneShown, mapping, values]);
+  // A design floor's zones are the names on its plan; their pop-up is the same.
+  const areaShown = openZone && design ? design.areas.find((a) => a.id === openZone) : undefined;
+  const zoneConfig = useMemo(() => (areaShown ? designAreaZoneConfig(areaShown, mapping, values) : zoneShown ? floor4ZoneConfig(zoneShown, mapping, values) : null), [areaShown, zoneShown, mapping, values]);
+  const zoneOpenId = areaShown?.id ?? zoneShown?.id;
   // The first-drawn zones keep the first-drawn plan as it is; an organisation's own zones give their own boxes and names.
   const plan = useMemo(() => {
     // An added floor has no first-drawn plan: always its own picture, boxes and names.
@@ -223,11 +229,14 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       clearInterval(timer);
     };
   }, [live, ahuRead, mapping, api]);
-  const ahuShown = layout.ahuCsu.find((u) => u.id === openAhuUnit && ahus.equipment[u.id]);
+  // An AHU or CSU with pop-up settings: of the AHU / CSU card, or a tile of a design's units card.
+  const ahuShown = popupUnits(layout).find((u) => u.id === openAhuUnit && (ahus.equipment[u.id]?.kind === "ahu" || ahus.equipment[u.id]?.kind === "csu"));
   const [openSource, setOpenSource] = useState<string | null>(null);
   const [energyPrefs, setEnergyPrefs] = useState<Record<string, EnergyPrefs>>({});
   const closeSource = useCallback(() => setOpenSource(null), []);
-  const sourceRow = layout.energy.rows.find((r) => r.id === openSource);
+  // A row of the energy table, or a meter of a design's energy card (one feed).
+  const designMeter = design?.sections.flatMap((s) => (s.kind === "energy" ? s.items : [])).find((i) => i.id === openSource);
+  const sourceRow = designMeter ?? layout.energy.rows.find((r) => r.id === openSource);
   const [trendOpen, setTrendOpen] = useState<{ title: string; parts: [id: string, label: string, unit: string][] } | null>(null);
   const closeTrend = useCallback(() => setTrendOpen(null), []);
   const trendLines = useMemo<TrendLine[]>(
@@ -317,7 +326,36 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   // them (without them on / off is not known). The Automation widget is the 5th floor's sample, tied to no unit.
   const vrvUnits: VrvUnit[] = floor4VrvUnits(layout, values, ahus.vrv);
   const vrvIndex = layout.vrv.findIndex((u) => u.id === openVrvUnit);
-  const vrvShown: VrvUnit | null = vrvIndex >= 0 ? vrvUnits[vrvIndex] : null;
+  // A VRV tile of a design's units card: its own reading is the room temperature.
+  const designVrv = design && openVrvUnit ? design.sections.flatMap((s) => s.items).find((i) => i.id === openVrvUnit) : undefined;
+  const vrvShown: VrvUnit | null = designVrv ? designVrvUnit(designVrv.id, designVrv.label, mapping[designVrv.id] ? values : {}, ahus.vrv) : vrvIndex >= 0 ? vrvUnits[vrvIndex] : null;
+  // The OFF history of a Yoga location of a design (with pop-up settings), as the 5th floor's Yoga card opens it.
+  const [openYogaHistory, setOpenYogaHistory] = useState<string | null>(null);
+  const [yogaPrefs, setYogaPrefs] = useState<Record<string, YogaOffPrefs>>({});
+  const closeYogaHistory = useCallback(() => setOpenYogaHistory(null), []);
+  const yogaHistoryShown = openYogaHistory ? ahus.yoga[openYogaHistory] : undefined;
+  // The pop-ups of a design's names, meters and units.
+  const designPopups = {
+    onArea: (id: string) => setOpenZone(id as CalloutId),
+    onMeter: openRow,
+    onUnit: (id: string, kind: DesignUnitKind) => {
+      if ((kind === "ahu" || kind === "csu") && ahus.equipment[id]) {
+        setOpenAhuUnit(id);
+        return true;
+      }
+      // Every VRV unit opens the 5th floor's unit pop-up; without settings its on / off is not known.
+      if (kind === "vrv") {
+        setOpenVrvUnit(id);
+        return true;
+      }
+      if (kind === "yoga" && ahus.yoga[id]) {
+        setYogaPrefs((all) => (all[id] ? all : { ...all, [id]: defaultYogaOffPrefs(Date.now()) }));
+        setOpenYogaHistory(id);
+        return true;
+      }
+      return false;
+    },
+  };
   // With pop-up settings on a Yoga location, the card is the 5th floor's (ON and OFF counts, purifier list, OFF
   // history). A location without settings keeps its mapped Total and has no counts.
   const yogaShown: YogaLocation[] | null = layout.yoga.some((l) => ahus.yoga[l.id])
@@ -380,7 +418,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
               {startError ? <p role="alert" data-testid="f4-template-error" className="w-full text-[#B42318]">{startError}</p> : null}
             </div>
           ) : null}
-          <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} onOpen={(title, parts) => setTrendOpen({ title, parts })} />
+          <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => setTrendOpen({ title, parts })} popups={designPopups} />
         </>
       ) : (
       <div className={`flex min-h-0 flex-1 flex-col gap-3 ${showSide ? "lg:grid lg:grid-cols-[1247fr_521fr]" : ""}`}>
@@ -402,8 +440,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                 icon={kpi.icon}
                 iconColor={kpi.iconColor}
                 glow={kpi.glow}
-                // Only a card mapped to a cluster has a figure for the earlier period; a sensor gives its latest reading.
-                hidePrevious={mapping[kpi.id]?.mode !== "cluster" || values[kpi.id]?.previous === undefined}
+                // A card read over the range (a cluster, or one sensor) has the earlier period's figure, as the 5th floor's cards.
+                hidePrevious={!mapping[kpi.id] || values[kpi.id]?.previous === undefined}
                 onOpen={() => setTrendOpen({ title: kpi.title, parts: [[kpi.id, kpi.title, kpi.unit]] })}
               />
             ))}
@@ -430,7 +468,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           ) : null}
           {/* A card is shown for the equipment the floor has. (The 4th floor has at least one of each.) */}
           {hvac.meters.length ? <HvacCard hvac={data.hvac} onMeterClick={openMeter} /> : null}
-          {layout.ahuCsu.length ? <Floor4AhuCard layout={layout} values={values} onOpen={openAhu} /> : null}
+          {layout.ahuCsu.length ? <Floor4AhuCard layout={layout} values={values} live={live} onOpen={openAhu} /> : null}
           {layout.vrv.length ? <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} /> : null}
           {!layout.yoga.length ? null : yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi={`${api}/yoga-off-history`} className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>}
@@ -438,7 +476,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       )}
       {designing ? <DesignEdit api={api} name={info.name} design={design} onSaved={onDesignSaved} onClose={() => setDesigning(false)} /> : null}
       {editing ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
-      {zoneShown && zoneConfig ? <ZoneDetail key={zoneShown.id} zone={zoneShown.id} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
+      {zoneOpenId && zoneConfig ? <ZoneDetail key={zoneOpenId} zone={zoneOpenId as CalloutId} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
       {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
       {ahuShown ? (
         <AhuDetail key={ahuShown.id} title={ahuShown.label} place={info.name} item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi={`${api}/ahu-trend`} unitId={ahuShown.id} onClose={closeAhu} />
@@ -449,12 +487,28 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           label={sourceRow.label}
           devID={openSource}
           api={`${api}/energy-trend`}
+          // A design's meter reads the one sensor mapped to it.
+          feed={designMeter ? "Energy Consumption" : undefined}
           // A feed with no meter mapped has nothing to read.
-          live={live && mapping[rowWidget(openSource, energyPrefs[openSource].source)]?.mode === "sensor"}
+          live={live && mapping[designMeter ? openSource : rowWidget(openSource, energyPrefs[openSource].source)]?.mode === "sensor"}
           prefs={energyPrefs[openSource]}
           onPrefs={(next) => setEnergyPrefs((all) => ({ ...all, [openSource]: next }))}
           global={selection}
           onClose={closeSource}
+        />
+      ) : null}
+      {yogaHistoryShown && openYogaHistory && yogaPrefs[openYogaHistory] ? (
+        <YogaOffHistory
+          key={openYogaHistory}
+          label={yogaHistoryShown.label}
+          slug={yogaSlug(yogaHistoryShown.label)}
+          devID={yogaHistoryShown.devID}
+          purifiers={yogaHistoryShown.purifiers}
+          live={live}
+          prefs={yogaPrefs[openYogaHistory]}
+          onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [openYogaHistory]: next }))}
+          onClose={closeYogaHistory}
+          api={`${api}/yoga-off-history`}
         />
       ) : null}
       {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} onClose={closeTrend} /> : null}

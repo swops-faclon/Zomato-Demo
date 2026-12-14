@@ -2,23 +2,29 @@ import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
 import { formatNumber } from "@/components/dashboard/format";
 import { Panel } from "@/components/dashboard/Panel";
 import { pressable } from "@/components/dashboard/pressable";
+import { StatusSummary, tileTone } from "@/components/dashboard/StatusSummary";
 import { VrvCard } from "@/components/dashboard/VrvCard";
 import { yogaWidget, type Floor4Layout, type Floor4Values } from "@/services/dashboard/floor4";
+import { runState } from "@/services/dashboard/runStatus";
 import type { VrvUnit } from "@/services/dashboard/types";
 
 /**
  * AHU / CSU Status of the 4th floor: each unit of the layout. A mapped unit shows the ON or OFF
  * image of its sensor's latest reading (1 ON, 0 OFF, anything else N/A); an unmapped one, its name only.
+ * As on the 5th floor, a unit that is OFF is lit amber and the header counts the mapped units that are ON.
  */
-export function Floor4AhuCard({ layout, values, onOpen }: { layout: Floor4Layout; values: Floor4Values; /** A press on a unit opens its trend pop-up. */ onOpen: (id: string) => void }) {
+export function Floor4AhuCard({ layout, values, live, onOpen }: { layout: Floor4Layout; values: Floor4Values; /** Signed in and reading: the count and the OFF colour are shown. */ live: boolean; /** A press on a unit opens its trend pop-up. */ onOpen: (id: string) => void }) {
+  // Only the units mapped to a run status are counted; one not mapped has no state to count.
+  const states = layout.ahuCsu.flatMap((unit) => (values[unit.id] ? [runState(values[unit.id].value)] : []));
   return (
-    <Panel title="AHU / CSU Status" testId="f4-ahu-card" className="lg:flex-[144]">
+    <Panel title="AHU / CSU Status" testId="f4-ahu-card" className="lg:flex-[144]" aside={live ? <StatusSummary testId="f4-ahu-summary" states={states} /> : undefined}>
       <div className={layout.ahuCsu.length > 4 ? "grid min-h-0 flex-1 grid-cols-2 gap-3 lg:grid-cols-4" : "flex min-h-0 flex-1 flex-wrap items-stretch gap-3 lg:flex-nowrap"}>
         {layout.ahuCsu.map((unit) => {
           const reading = values[unit.id];
+          const status = reading ? runState(reading.value) : null;
           return (
-            <div key={unit.id} data-testid={`f4-${unit.id}`} data-value={reading?.value ?? ""} {...pressable(() => onOpen(unit.id), `${unit.label}: view trend`)} className="flex min-h-[2.1875rem] min-w-0 flex-1 items-center justify-center gap-2 rounded bg-[#F3F4F5] px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)]">
-              {reading ? <RunStatusBadge status={reading.value === 1 ? "on" : reading.value === 0 ? "off" : null} /> : null}
+            <div key={unit.id} data-testid={`f4-${unit.id}`} data-value={reading?.value ?? ""} data-status={reading ? (status ?? "unavailable") : ""} {...pressable(() => onOpen(unit.id), `${unit.label}: view trend`)} className={`flex min-h-[2.1875rem] min-w-0 flex-1 items-center justify-center gap-2 rounded px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)] ${tileTone(status, live)}`}>
+              {reading ? <RunStatusBadge status={status} /> : null}
               <span className="truncate text-[#646465]">{unit.label}</span>
             </div>
           );

@@ -97,6 +97,11 @@ interface EnergyDetailProps {
   onClose: () => void;
   /** Where the trend is read from; another floor gives its own (same answer shape). The 5th floor's when not given. */
   api?: string;
+  /**
+   * The name of the meter's one feed (a design's energy meter reads one energy counter): no Source choice and
+   * the chart is named so. Not given: the incomer's EB and DG feeds, as the 5th floor's source table.
+   */
+  feed?: string;
 }
 
 /**
@@ -104,8 +109,9 @@ interface EnergyDetailProps {
  * (EB) or the generator (DG) over time. Each feed's chart keeps its own
  * settings; linked, it follows the dashboard's time picker, otherwise its own.
  */
-export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClose, api = "/api/energy-trend" }: EnergyDetailProps) {
-  const source = prefs.source;
+export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClose, api = "/api/energy-trend", feed }: EnergyDetailProps) {
+  // One feed: its chart keeps the settings of the first feed's.
+  const source: EnergySource = feed ? "eb" : prefs.source;
   const chart = prefs.charts[source];
   const selection = chart.linked ? global : chart.selection;
   const { preset } = selection;
@@ -168,8 +174,9 @@ export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClo
   const loading = live && !data && !error;
   const periodicity = data ? data.periodicity : periodicityFor(selection.period);
   const sourceName = ENERGY_SOURCES.find((s) => s.id === source)!;
-  const series: ChartSeries[] = [{ key: "value", label: sourceName.series, unit: "kWh", color: SERIES_COLOR[source], marker: "circle", floor: 0 }];
-  const title = `${sourceName.series} Trend`;
+  const seriesName = feed ?? sourceName.series;
+  const series: ChartSeries[] = [{ key: "value", label: seriesName, unit: "kWh", color: SERIES_COLOR[source], marker: "circle", floor: 0 }];
+  const title = `${seriesName} Trend`;
 
   const setChart = (next: Partial<EnergyChartPrefs>) =>
     onPrefs({ ...prefs, charts: { ...prefs.charts, [source]: { ...chart, ...next } } });
@@ -189,13 +196,13 @@ export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClo
       return data.periodicity === "hour" ? `${date} ${two(hour)}:00` : date;
     };
     exportChart(format, {
-      fileName: `${devID}-${source}-consumption-${day(data.period.startTime)}_${day(data.period.endTime)}`,
+      fileName: `${devID}-${feed ? "" : `${source}-`}consumption-${day(data.period.startTime)}_${day(data.period.endTime)}`,
       title: `${label}: ${title}, ${describePeriod(data.period)} (${PERIODICITY_LABEL[data.periodicity]})`,
-      legend: [{ label: `${sourceName.series} (kWh)`, color: SERIES_COLOR[source] }],
+      legend: [{ label: `${seriesName} (kWh)`, color: SERIES_COLOR[source] }],
       chart: trend.current?.querySelector<SVGSVGElement>('[data-testid="zone-chart"] svg[role="img"]') ?? null,
       table: {
-        sheetName: `${sourceName.label} consumption`,
-        headers: ["Time", `${sourceName.series} (kWh)`],
+        sheetName: feed ? "Energy consumption" : `${sourceName.label} consumption`,
+        headers: ["Time", `${seriesName} (kWh)`],
         rows: data.points.map((p) => [timeText(p.time), p.values.value === null ? null : Math.round(p.values.value * 100) / 100]),
       },
     }).catch((e) => setError((e as Error)?.message || "The download could not be made"));
@@ -265,13 +272,15 @@ export function EnergyDetail({ label, devID, live, prefs, onPrefs, global, onClo
             </div>
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            <Dropdown
-              label="Source"
-              testId="energy-source"
-              value={source}
-              options={ENERGY_SOURCES.map((s) => ({ value: s.id, label: s.label }))}
-              onChange={(value) => onPrefs({ ...prefs, source: value as EnergySource })}
-            />
+            {feed ? null : (
+              <Dropdown
+                label="Source"
+                testId="energy-source"
+                value={source}
+                options={ENERGY_SOURCES.map((s) => ({ value: s.id, label: s.label }))}
+                onChange={(value) => onPrefs({ ...prefs, source: value as EnergySource })}
+              />
+            )}
             {/* The incomers carry one mapped parameter per feed: the energy counter the table reads. */}
             <Dropdown
               label="Parameter"

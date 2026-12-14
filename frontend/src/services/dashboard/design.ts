@@ -122,6 +122,32 @@ export const DESIGN_AREA_MAX = 60;
 
 /** The id of an area's temperature reading. */
 export const areaWidget = (area: string) => `${area}-temperature`;
+/** The id of an area's humidity reading: mapped beside its temperature, shown in the area's pop-up as a 5th-floor zone's. */
+export const areaHumidityWidget = (area: string) => `${area}-humidity`;
+
+/**
+ * What a tile of a units card is, as the 5th floor knows its equipment: an AHU or a CSU (ON / OFF from its run
+ * status, 1 ON and 0 OFF), a UPS (ON from 1 up), a VRV unit (its room temperature) or a Yoga location (its
+ * purifiers). Read from the tile's name, then from the card's title; null: a unit of another kind, shown with its reading.
+ */
+export type DesignUnitKind = "ahu" | "csu" | "ups" | "vrv" | "yoga";
+const UNIT_WORDS: [RegExp, DesignUnitKind][] = [
+  [/\bcsu(?![a-z])/i, "csu"],
+  [/\bahu(?![a-z])|air[\s-]?handling/i, "ahu"],
+  [/\bups(?![a-z])/i, "ups"],
+  [/\bvr[vf](?![a-z])|\bfcu(?![a-z])|\bsplit\b|indoor unit/i, "vrv"],
+  [/\byoga\b|purifier/i, "yoga"],
+];
+export function designUnitKind(section: Pick<DesignSection, "kind" | "title">, item: Pick<DesignItem, "label">): DesignUnitKind | null {
+  if (section.kind !== "units") return null;
+  for (const text of [item.label, section.title]) {
+    const hit = UNIT_WORDS.find(([re]) => re.test(text));
+    if (hit) return hit[1];
+  }
+  return null;
+}
+/** The units whose tile shows ON / OFF, as the 5th floor's AHU / CSU and UPS cards do. */
+export const isStatusUnit = (kind: DesignUnitKind | null): kind is "ahu" | "csu" | "ups" => kind === "ahu" || kind === "csu" || kind === "ups";
 
 /** What legend status a temperature has (cold below, normal within, hot above the zone limits). */
 export const DESIGN_STATUS_WORDS: [RegExp, DesignStatus][] = [
@@ -132,7 +158,7 @@ export const DESIGN_STATUS_WORDS: [RegExp, DesignStatus][] = [
 export const statusOfWord = (word: string): DesignStatus | null => DESIGN_STATUS_WORDS.find(([re]) => re.test(word))?.[1] ?? null;
 
 /** The data-driven elements of a design, in the order of the page: every tile of every card, then every name on the plan. */
-export function designWidgets(design: FloorDesign): { id: string; name: string; type: "Card" | "Widget"; periodEnergy?: true }[] {
+export function designWidgets(design: FloorDesign): { id: string; name: string; type: "Card" | "Widget" | "Status"; periodEnergy?: true }[] {
   const seen = new Map<string, number>();
   const named = (name: string) => {
     const n = (seen.get(name.toLowerCase()) ?? 0) + 1;
@@ -141,8 +167,17 @@ export function designWidgets(design: FloorDesign): { id: string; name: string; 
   };
   return [
     ...design.sections.flatMap((s) =>
-      s.items.map((i) => ({ id: i.id, name: named(`${s.title} · ${i.label}`), type: s.kind === "fields" ? ("Widget" as const) : ("Card" as const), ...(s.kind === "energy" ? { periodEnergy: true as const } : {}) })),
+      s.items.map((i) => ({
+        id: i.id,
+        name: named(`${s.title} · ${i.label}`),
+        // An AHU, CSU or UPS tile shows its run status (1 ON, 0 OFF), as the 5th floor's status cards.
+        type: s.kind === "fields" ? ("Widget" as const) : isStatusUnit(designUnitKind(s, i)) ? ("Status" as const) : ("Card" as const),
+        ...(s.kind === "energy" ? { periodEnergy: true as const } : {}),
+      })),
     ),
-    ...design.areas.map((a) => ({ id: areaWidget(a.id), name: named(`${a.name} · Temperature`), type: "Widget" as const })),
+    ...design.areas.flatMap((a) => [
+      { id: areaWidget(a.id), name: named(`${a.name} · Temperature`), type: "Widget" as const },
+      { id: areaHumidityWidget(a.id), name: named(`${a.name} · Humidity`), type: "Widget" as const },
+    ]),
   ];
 }

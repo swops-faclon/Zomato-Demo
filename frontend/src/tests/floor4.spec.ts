@@ -798,12 +798,14 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
   await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-state", "ready", { timeout: 90_000 });
 
-  // The comparison: the cluster card has the figure of the earlier period, the same one IOsense gives; the sensor card has none.
+  // The comparison: the cluster card has the figure of the earlier period, the same one IOsense gives; so has a card mapped
+  // to one sensor, which is read over the range (its average) as the 5th floor's cards are, not as its latest reading.
   const period = (await root.getAttribute("data-period"))!.split("/");
   const values = (await (await page.request.get(`/api/floor4/values?start=${period[0]}&end=${period[1]}`)).json()).data as Record<string, { value: number | null; previous?: number | null; unit: string; time: string | null }>;
   expect("previous" in values["kpi-consumption"]).toBe(true);
   expect("previous" in values["energy-eb-today"]).toBe(true);
-  expect("previous" in values["kpi-demand"]).toBe(false);
+  expect("previous" in values["kpi-demand"]).toBe(true);
+  expect(values["kpi-demand"].time).toBeNull();
   // A row of the energy table is the energy the meter used today, as on the 5th floor, not the meter's running reading.
   expect(values["energy-row-sdb-s1-eb"]).toMatchObject({ unit: "kWh", time: null });
   const rowTrend = (await (await page.request.get(`/api/floor4/trend?ids=energy-row-sdb-s1-eb&start=${period[0]}&end=${period[1]}`)).json()).data as { series: { kind: string }[] };
@@ -828,7 +830,13 @@ test("main dashboard, signed in: cluster cards are compared with the earlier per
   await expect(page.getByTestId("kpi-consumption-previous")).toContainText(before === null ? "Last Month (no data)" : "Last Month (");
   if (before !== null) expect(Math.abs(Number(await page.getByTestId("kpi-consumption").getAttribute("data-previous")) - before)).toBeLessThan(Math.max(1, Math.abs(before) * 0.01));
   if (before !== null && values["kpi-consumption"].value !== null && before !== values["kpi-consumption"].value) await expect(page.getByTestId("kpi-consumption")).toHaveAttribute("data-change", /up|down/);
-  await expect(page.getByTestId("kpi-demand-previous")).toHaveText("");
+  await expect(page.getByTestId("kpi-demand-previous")).toContainText("Last Month (");
+  // The AHU / CSU card counts the mapped units that are ON, and an OFF unit is lit amber, as on the 5th floor.
+  const st3 = values["ahu-st3"].value;
+  await expect(page.getByTestId("f4-ahu-st3")).toHaveAttribute("data-status", st3 === 1 ? "on" : st3 === 0 ? "off" : "unavailable");
+  await expect(page.getByTestId("f4-ahu-st1")).toHaveAttribute("data-status", "");
+  await expect(page.getByTestId("f4-ahu-summary")).toHaveAttribute("data-total", "1");
+  await expect(page.getByTestId("f4-ahu-summary")).toHaveAttribute("data-on", st3 === 1 ? "1" : "0");
   // Today's EB against the whole of yesterday, as on the 5th floor.
   const ebBefore = values["energy-eb-today"].previous ?? null;
   await expect(page.getByTestId("energy-eb-today")).toHaveAttribute("data-previous", ebBefore === null ? "" : String(ebBefore));

@@ -6,6 +6,7 @@
  */
 import { controlMode, deltaT, type AhuParameter } from "./ahu";
 import { csuMode, tripState } from "./csu";
+import { designUnitKind, type DesignUnitKind } from "./design";
 import { vrvWidget, type Floor4Layout, type Floor4Values } from "./floor4";
 import { runState } from "./runStatus";
 import type { RunStatusItem, VrvUnit, YogaLocation } from "./types";
@@ -84,8 +85,24 @@ export interface PopupUnit {
   /** The row of the EDIT table that carries the unit's "Configure pop-up" button. */
   row: string;
 }
-/** Every unit of the layout that can have a pop-up dashboard. A unit of the AHU / CSU card can be either. */
+/** What pop-up a tile of a design's units card can have, by what the tile is (design.ts). A UPS has none. */
+const DESIGN_POPUP: Partial<Record<DesignUnitKind, PopupKind[]>> = { ahu: ["ahu", "csu"], csu: ["csu", "ahu"], vrv: ["vrv"], yoga: ["yoga"] };
+
+/**
+ * Every unit of the layout that can have a pop-up dashboard. A unit of the AHU / CSU card can be either. A floor
+ * drawn from its design: every AHU, CSU, VRV unit and Yoga location among the tiles of its units cards, whose own
+ * reading is the row that carries the settings.
+ */
 export function popupUnits(layout: Floor4Layout): PopupUnit[] {
+  if (layout.design) {
+    return layout.design.sections.flatMap((s) =>
+      s.items.flatMap((i): PopupUnit[] => {
+        const kind = designUnitKind(s, i);
+        const kinds = kind ? DESIGN_POPUP[kind] : undefined;
+        return kinds ? [{ id: i.id, label: i.label, kinds, row: i.id }] : [];
+      }),
+    );
+  }
   return [
     ...layout.ahuCsu.map((u): PopupUnit => ({ id: u.id, label: u.label, kinds: u.id.startsWith("csu-") ? ["csu", "ahu"] : ["ahu", "csu"], row: u.id })),
     ...layout.vrv.map((u): PopupUnit => ({ id: u.id, label: u.label, kinds: ["vrv"], row: `${u.id}-temperature` })),
@@ -249,4 +266,23 @@ export function floor4VrvUnits(layout: Floor4Layout, values: Floor4Values, vrv: 
     temperatureLabel: "Room Temperature",
     automation: true,
   }));
+}
+
+/**
+ * A VRV unit of a design's units card in the same shape: its room temperature is the tile's own reading (EDIT);
+ * on / off, the device and the error rule come from its pop-up settings, when it has them. A tile has no error row.
+ */
+export function designVrvUnit(id: string, label: string, values: Floor4Values, vrv: Record<string, Floor4VrvRead>): VrvUnit {
+  return {
+    label,
+    title: label,
+    roomTemperature: values[id]?.value ?? null,
+    setPoint: null,
+    errorCode: null,
+    power: vrv[id]?.power ?? null,
+    devID: vrv[id]?.devID ?? "",
+    faultRule: vrv[id]?.faultRule ?? "nonZero",
+    temperatureLabel: "Room Temperature",
+    automation: true,
+  };
 }

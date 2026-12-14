@@ -158,30 +158,81 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   await page.getByTestId("f4-edit").click();
   const edit = page.getByTestId("f4-edit-panel");
   await expect(edit).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
-  for (const name of ["Total Consumption · Meter A", "Chiller Water · Flow Rate", "UPS · UPS 2", "Reception · Temperature"]) await expect(edit).toContainText(name);
+  for (const name of ["Total Consumption · Meter A", "Chiller Water · Flow Rate", "UPS · UPS 2", "Reception · Temperature", "Reception · Humidity"]) await expect(edit).toContainText(name);
+  // An AHU of a units card can have the 5th floor's pop-up settings, as an AHU of the standard layout.
+  await expect(page.getByTestId(`f4-popup-${design.sections[1].items[0].id}`)).toBeVisible();
+  await expect(page.getByTestId(`f4-popup-${design.sections[3].items[0].id}`)).toHaveCount(0);
   for (const name of ["Zone A", "Total Energy Consumption", "Peak Demand"]) await expect(edit).not.toContainText(name);
   await page.getByTestId("f4-edit-cancel").click();
 
-  // A meter, a reading and a name are mapped to a real device and sensor of the account: the page shows their live values.
+  // Meters, readings, units and a name are mapped to a real device and sensor of the account: the page shows their live values.
   const options = await json<{ devices: { devID: string; devName: string; sensors: { sensorId: string }[] }[] }>(`${api}/options`);
   const device = options.devices.find((d) => d.sensors.length > 0)!;
   const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
   const meterA = design.sections[0].items[0].id;
   const flow = design.sections[2].items[0].id;
   const reception = `${design.areas[0].id}-temperature`;
-  expect((await page.request.put(`${api}/mapping`, { data: { mapping: { [meterA]: source, [flow]: source, [reception]: source } } })).ok()).toBe(true);
+  const receptionHumidity = `${design.areas[0].id}-humidity`;
+  const ahu1 = design.sections[1].items[0].id;
+  const ups2 = design.sections[3].items[1].id;
+  expect((await page.request.put(`${api}/mapping`, { data: { mapping: { [meterA]: source, [flow]: source, [reception]: source, [receptionHumidity]: source, [ahu1]: source, [ups2]: source } } })).ok()).toBe(true);
   const now = Date.now();
-  const values = await json<Record<string, { value: number | null; unit: string }>>(`${api}/values?start=${now - 86_400_000}&end=${now}`);
-  expect(Object.keys(values).sort()).toEqual([flow, meterA, reception].sort());
+  const values = await json<Record<string, { value: number | null; unit: string; previous?: number | null }>>(`${api}/values?start=${now - 86_400_000}&end=${now}`);
+  expect(Object.keys(values).sort()).toEqual([flow, meterA, reception, receptionHumidity, ahu1, ups2].sort());
+  // A meter is compared with the earlier period, as the 5th floor's energy figures are.
+  expect("previous" in values[meterA]).toBe(true);
   await page.reload();
-  await expect(root).toHaveAttribute("data-mapped-count", "3");
+  await expect(root).toHaveAttribute("data-mapped-count", "6");
+  await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  // An AHU and a UPS show ON / OFF by the 5th floor's rules (AHU: 1 ON, 0 OFF, else N/A; UPS: ON from 1), and their card counts them.
+  const ahuWant = values[ahu1].value === 1 ? "on" : values[ahu1].value === 0 ? "off" : "unavailable";
+  const upsWant = typeof values[ups2].value === "number" && values[ups2].value >= 1 ? "on" : "off";
+  await expect(page.getByTestId(`design-item-${ahu1}`)).toHaveAttribute("data-status", ahuWant);
+  await expect(page.getByTestId(`design-item-${ups2}`)).toHaveAttribute("data-status", upsWant);
+  await expect(page.getByTestId(`design-item-${design.sections[3].items[0].id}`)).toHaveAttribute("data-status", "");
+  await expect(page.getByTestId(`design-summary-${design.sections[1].id}`)).toHaveAttribute("data-total", "1");
+  await expect(page.getByTestId(`design-summary-${design.sections[3].id}`)).toHaveAttribute("data-on", upsWant === "on" ? "1" : "0");
+  await expect(page.getByTestId(`design-summary-${design.sections[2].id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`design-area-${design.areas[0].id}`)).toHaveAttribute("data-humidity-mapped", "true");
   await expect(page.getByTestId(`design-item-${flow}`)).toHaveAttribute("data-mapped", "true");
   await expect(page.getByTestId(`design-area-${design.areas[0].id}`)).toHaveAttribute("data-mapped", "true");
   await expect(page.getByTestId(`design-value-${design.sections[0].items[1].id}`)).toHaveText("—");
-  // A press on a tile opens its trend.
+  // A press on a reading opens its trend.
   await page.getByTestId(`design-item-${flow}`).click();
   await expect(page.getByTestId("f4-trend-title")).toHaveText("Chiller Water · Flow Rate");
   await page.keyboard.press("Escape");
+  // A name on the plan opens the 5th floor's zone pop-up with its Temperature and Humidity.
+  await page.getByTestId(`design-area-${design.areas[0].id}`).click();
+  const zone = page.getByTestId("zone-dialog");
+  await expect(page.getByTestId("zone-title")).toHaveText("Reception");
+  await expect(zone).toHaveAttribute("data-device", device.devID);
+  await expect(zone).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  await expect(page.getByTestId("zone-error")).toHaveCount(0);
+  await page.getByTestId("zone-close").click();
+  await expect(zone).toHaveCount(0);
+  // A meter opens the 5th floor's energy pop-up, with its one feed (no EB / DG choice), read from its own sensor.
+  await page.getByTestId(`design-item-${meterA}`).click();
+  const energyDialog = page.getByTestId("energy-dialog");
+  await expect(page.getByTestId("energy-title")).toHaveText("Meter A");
+  await expect(page.getByTestId("energy-chart-title")).toHaveText("Energy Consumption Trend");
+  await expect(page.getByTestId("energy-source")).toHaveCount(0);
+  await expect(energyDialog).toHaveAttribute("data-loading", "false", { timeout: 60_000 });
+  await expect(page.getByTestId("energy-error")).toHaveCount(0);
+  await expect(energyDialog).toHaveAttribute("data-sensor", source.sensor);
+  await page.getByTestId("energy-close").click();
+  await expect(energyDialog).toHaveCount(0);
+  // An AHU with no pop-up settings opens its trend; with them, the 5th floor's AHU pop-up.
+  await page.getByTestId(`design-item-${ahu1}`).click();
+  await expect(page.getByTestId("f4-trend-title")).toHaveText("AHU 1");
+  await page.keyboard.press("Escape");
+  expect((await page.request.put(`${api}/equipment`, { data: { unit: ahu1, config: { kind: "ahu", devID: device.devID, sensors: { returnAir: device.sensors[0].sensorId } } } })).ok()).toBe(true);
+  const equipment = page.waitForResponse((r) => r.url().includes(`${api}/equipment`) && r.ok());
+  await page.reload();
+  await equipment;
+  await page.getByTestId(`design-item-${ahu1}`).click();
+  await expect(page.getByTestId("ahu-dialog")).toBeVisible();
+  await page.getByTestId("ahu-close").click();
+  await expect(page.getByTestId("ahu-dialog")).toHaveCount(0);
 
   // EDIT DESIGN: a tile is renamed and a name on the plan is taken away; the mapping of the rest stays.
   await page.getByTestId("f4-design").click();
@@ -198,7 +249,7 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   const edited = (await json<{ design: FloorDesign }>(`${api}/design`)).design;
   expect(edited.sections[0].items.map((i) => i.label)).toEqual(["Meter A", "Meter B", "Meter C (Lab)"]);
   expect(edited.areas.map((a) => a.name)).toEqual(["Reception", "Board Room", "Open Office"]);
-  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([flow, meterA, reception].sort());
+  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([flow, meterA, reception, receptionHumidity, ahu1, ups2].sort());
   // A design with cards is not changed with the editors of the standard layout.
   expect((await page.request.put(`${api}/plan`, { data: { zones: [] } })).status()).toBe(400);
 
@@ -212,7 +263,7 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   expect(again.sections[0].items[0].id).toBe(meterA);
   expect(again.sections[2].items[0].id).toBe(flow);
   expect(again.areas[0].id).toBe(design.areas[0].id);
-  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([flow, meterA, reception].sort());
+  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([flow, meterA, reception, receptionHumidity, ahu1, ups2].sort());
   await expect(page.getByTestId("designed-floor")).toHaveAttribute("data-areas", "4");
 
   // A picture of a floor plan alone gives the plan, with no card; it can then be built by hand.
