@@ -198,21 +198,16 @@ function LocationDialog({ location, onClose }: { location: EditedLocation | null
   );
 }
 
-/** The column on the right of the location cards: it opens Add location. */
-export function AddLocationCard() {
+/** Add location, in the title row of the locations page: it opens the dialog of a new location. */
+export function AddLocationButton({ className }: { className: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        data-testid="location-add"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="flex min-h-[140px] shrink-0 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-[#9DB0E8] bg-white/60 p-4 text-center text-[#2F55D4] hover:border-[#2F55D4] hover:bg-[#F7F9FF] focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(47,85,212,0.25)] sm:w-[150px]"
-      >
-        <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-[#E6EBFA] text-[28px] font-semibold leading-none">+</span>
-        <span className="text-[16px] font-bold">Add location</span>
-        <span className="max-w-[220px] text-[12.5px] leading-relaxed text-[#40566D]">Name, total floors and a picture</span>
+      <button type="button" data-testid="location-add" aria-haspopup="dialog" onClick={() => setOpen(true)} className={className}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        Add location
       </button>
       {open ? <LocationDialog location={null} onClose={() => setOpen(false)} /> : null}
     </>
@@ -220,7 +215,7 @@ export function AddLocationCard() {
 }
 
 /** The pencil after a location's status: it opens the location's name, floors and picture. */
-export function EditLocationButton({ location }: { location: EditedLocation }) {
+export function EditLocationButton({ location, className = "flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#CBD5E2] bg-white text-[#40566D] hover:border-[#2F55D4] hover:bg-[#E6EBFA] hover:text-[#2F55D4]" }: { location: EditedLocation; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -231,7 +226,7 @@ export function EditLocationButton({ location }: { location: EditedLocation }) {
         aria-label={`Edit ${location.name}`}
         title="Edit name, floors and picture"
         onClick={() => setOpen(true)}
-        className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#CBD5E2] bg-white text-[#40566D] hover:border-[#2F55D4] hover:bg-[#E6EBFA] hover:text-[#2F55D4]"
+        className={className}
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 20h9" />

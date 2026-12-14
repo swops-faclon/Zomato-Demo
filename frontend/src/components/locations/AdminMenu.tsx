@@ -24,7 +24,27 @@ const ITEMS = [
  * Keyboard: Enter, Space or ↓ open it on the first item, ↑ on the last; ↑ ↓ Home End move; Escape closes it and
  * gives the focus back to the button; Tab or a press outside closes it.
  */
-export function AdminMenu({ className }: { className: string }) {
+const LOOK = {
+  light: {
+    open: "bg-[#F1F5FA]",
+    menu: "border-[#CBD5E2] bg-white shadow-[0_8px_24px_rgba(25,40,57,0.14)]",
+    item: "hover:bg-[#F1F5FA] focus-visible:bg-[#F1F5FA] focus-visible:ring-[#2F55D4]",
+    icon: "bg-[#EEF2FC] text-[#2F55D4]",
+    text: "text-[#192839]",
+    note: "text-[#5B6B7F]",
+  },
+  dark: {
+    open: "border-[#2A3858] text-white",
+    menu: "border-[#2A3858] bg-[#0E1628] shadow-[0_14px_34px_rgba(0,0,0,0.5)]",
+    item: "hover:bg-[#16213A] focus-visible:bg-[#16213A] focus-visible:ring-[#6D8BFF]",
+    icon: "bg-[rgba(109,139,255,.16)] text-[#A9BAFF]",
+    text: "text-[#E8EDF7]",
+    note: "text-[#95A3BB]",
+  },
+};
+
+export function AdminMenu({ className, tone = "light" }: { className: string; /** dark: on the dark locations page. */ tone?: keyof typeof LOOK }) {
+  const look = LOOK[tone];
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -92,7 +112,7 @@ export function AdminMenu({ className }: { className: string }) {
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onButtonKey}
-        className={`${className} gap-2 ${open ? "bg-[#F1F5FA]" : ""}`}
+        className={`${className} gap-2 ${open ? look.open : ""}`}
       >
         {SHIELD}
         Administration
@@ -107,7 +127,7 @@ export function AdminMenu({ className }: { className: string }) {
           aria-label="Administration"
           data-testid="admin-menu"
           onKeyDown={onMenuKey}
-          className="absolute right-0 top-full z-50 mt-1.5 w-[264px] rounded-md border border-[#CBD5E2] bg-white p-1.5 shadow-[0_8px_24px_rgba(25,40,57,0.14)]"
+          className={`absolute right-0 top-full z-50 mt-1.5 w-[264px] rounded-md border p-1.5 ${look.menu}`}
         >
           {ITEMS.map((item, i) => (
             <Link
@@ -119,12 +139,12 @@ export function AdminMenu({ className }: { className: string }) {
               tabIndex={-1}
               data-testid={`admin-menu-${item.id}`}
               onClick={() => setOpen(false)}
-              className="flex items-center gap-3 rounded px-2.5 py-2 text-left outline-none hover:bg-[#F1F5FA] focus-visible:bg-[#F1F5FA] focus-visible:ring-2 focus-visible:ring-[#2F55D4]"
+              className={`flex items-center gap-3 rounded px-2.5 py-2 text-left outline-none focus-visible:ring-2 ${look.item}`}
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#EEF2FC] text-[#2F55D4]">{item.icon}</span>
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${look.icon}`}>{item.icon}</span>
               <span className="min-w-0">
-                <span className="block text-[14px] font-semibold text-[#192839]">{item.text}</span>
-                <span className="block text-[12px] text-[#5B6B7F]">{item.note}</span>
+                <span className={`block text-[14px] font-semibold ${look.text}`}>{item.text}</span>
+                <span className={`block text-[12px] ${look.note}`}>{item.note}</span>
               </span>
             </Link>
           ))}

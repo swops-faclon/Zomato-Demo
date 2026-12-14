@@ -42,7 +42,7 @@ async function Locations({ searchParams }: { searchParams: Search }) {
  */
 export default function HomePage({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<div data-testid="locations-loading" role="status" className="flex min-h-dvh items-center justify-center text-[14px] text-[#40566D]">Loading the locations…</div>}>
+    <Suspense fallback={<div data-testid="locations-loading" role="status" className="loc-page flex min-h-dvh items-center justify-center text-[14px] text-[#95A3BB]">Loading the locations…</div>}>
       <Locations searchParams={searchParams} />
     </Suspense>
   );

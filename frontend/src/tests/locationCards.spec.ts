@@ -6,10 +6,11 @@ import sharp from "sharp";
 import { checkEquipmentTotals } from "./locationTotals";
 
 /**
- * The location cards (2026-12-10): Add location (name, total floors, a picture that is not
- * required), the pencil that edits a location, the building drawing whose floors open their
- * dashboard and which scrolls above ten floors, the picture or the blank one beside it, and the
- * counts that stand right above the buttons at the same height on every card.
+ * The location cards (2026-12-10, dark page 2026-12-14): Add location in the title row (name, total floors, a
+ * picture that is not required), the pencil that edits a location, the card's floors that open their dashboard,
+ * the picture or the coloured banner, and the counts and buttons at the same height on every card. A building
+ * with more floors gets more floors everywhere: in the Portfolio drawing (every floor thinner so it still fits),
+ * in its card's floor meter and in the totals.
  * Everything is saved in the tests' own locations file (playwright.config.ts), emptied before and after.
  */
 const sessionCookie = process.env.E2E_SESSION_COOKIE;
@@ -77,11 +78,12 @@ test("a location is added with its floors and picture, edited with the pencil, a
   expect(new Set(counts).size, `counts at ${counts}`).toBe(1);
   const buttons = await Promise.all(["gurgaon", "mumbai", "bangalore"].map((id) => top(page, `location-open-${id}`)));
   expect(new Set(buttons).size, `buttons at ${buttons}`).toBe(1);
-  // Add location is on the right of the cards, beside Bangalore.
-  const bangalore = (await page.getByTestId("location-card-bangalore").boundingBox())!;
+  // Add location is in the title row, above the totals and the cards.
   const add = (await page.getByTestId("location-add").boundingBox())!;
-  expect(Math.round(add.y)).toBe(Math.round(bangalore.y));
-  expect(add.x).toBeGreaterThan(bangalore.x + bangalore.width);
+  expect(add.y + add.height).toBeLessThan((await page.getByTestId("kpi-devices").boundingBox())!.y);
+  expect(add.y + add.height).toBeLessThan((await page.getByTestId("location-card-gurgaon").boundingBox())!.y);
+  const storeysBefore = Number(await page.getByTestId("locations-total-storeys").textContent());
+  await expect(page.getByTestId("locations-portfolio")).toHaveAttribute("data-floor-height", "24");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/location-cards-1280.png`, fullPage: true });
 
   // Add location: the name and the total floors are asked for; the picture is not required.
@@ -110,16 +112,22 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await page.getByTestId("location-form-save").click();
   await expect(form).toHaveCount(0);
 
-  // The new card: 14 floors (the drawing scrolls, from the ground floor), its picture, and Add location still on the right.
+  // The new card: 14 floors and its picture.
   const card = page.getByTestId(`location-card-${id}`);
   await expect(card).toBeVisible();
   await expect(page.getByTestId(`location-name-${id}`)).toHaveText(name);
   await expect(page.getByTestId(`location-storeys-${id}`)).toHaveText("14");
   // A new location has no floor with a dashboard yet: 0 of its 14 floors are active.
   await expect(page.getByTestId(`location-floors-active-${id}`)).toHaveText("0");
+  // Every part grows with the floors: the Portfolio building has its 14 floors (each thinner, 18 px, so the tallest
+  // building still fits), the card's meter 14 cells and the totals 14 floors more.
   const building = page.getByTestId(`location-building-${id}`);
-  await expect(building).toHaveAttribute("data-scrolls", "true");
-  expect(await building.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expect(building).toHaveAttribute("data-storeys", "14");
+  await expect(building.locator("[data-level]")).toHaveCount(14);
+  await expect(page.getByTestId("locations-portfolio")).toHaveAttribute("data-floor-height", "18");
+  await expect(page.getByTestId(`location-meter-${id}`).locator("> *")).toHaveCount(14);
+  await expect(page.getByTestId("locations-total-storeys")).toHaveText(String(storeysBefore + 14));
+  await expect(page.getByTestId("locations-lead")).toContainText(`${storeysBefore + 14} floors`);
   const image = page.getByTestId(`location-image-${id}`);
   await expect(image).toBeVisible();
   expect(await image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(480);
@@ -127,8 +135,6 @@ test("a location is added with its floors and picture, edited with the pencil, a
   const served = await page.request.get(src);
   expect(served.status()).toBe(200);
   expect(served.headers()["content-type"]).toBe("image/png");
-  const grid = (await page.getByTestId("locations-grid").boundingBox())!;
-  expect((await page.getByTestId("location-add").boundingBox())!.x).toBeGreaterThan(grid.x + grid.width);
   // No name is cut short at this width.
   for (const shown of ["gurgaon", "mumbai", "bangalore"]) expect(await page.getByTestId(`location-name-${shown}`).evaluate((el) => el.scrollWidth <= el.clientWidth), shown).toBe(true);
   await card.scrollIntoViewIfNeeded();
@@ -153,7 +159,9 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await expect(form).toHaveCount(0);
   await expect(page.getByTestId(`location-name-${id}`)).toHaveText(`${name} West`);
   await expect(page.getByTestId(`location-storeys-${id}`)).toHaveText("6");
-  await expect(page.getByTestId(`location-building-${id}`)).toHaveAttribute("data-scrolls", "false");
+  await expect(page.getByTestId(`location-building-${id}`).locator("[data-level]")).toHaveCount(6);
+  await expect(page.getByTestId(`location-meter-${id}`).locator("> *")).toHaveCount(6);
+  await expect(page.getByTestId("locations-portfolio")).toHaveAttribute("data-floor-height", "24");
   await expect(page.getByTestId(`location-image-none-${id}`)).toBeVisible();
   expect((await page.request.get(src)).status()).toBe(404);
 
@@ -165,7 +173,7 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await page.getByTestId("location-form-cancel").click();
   await expect(form).toHaveCount(0);
 
-  // A floor of the drawing opens that floor's dashboard.
+  // A floor of the card opens that floor's dashboard.
   await page.getByTestId("location-floor-4").click();
   await expect(page).toHaveURL(/\/gurgaon\?floor=4$/);
 
