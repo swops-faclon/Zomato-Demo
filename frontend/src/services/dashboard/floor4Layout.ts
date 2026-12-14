@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { floorOfKey } from "./floors";
-import { DESIGN_KINDS, DESIGN_LABEL_MAX, type FloorDesign } from "./design";
+import { DESIGN_AREA_MAX, DESIGN_KINDS, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, type DesignArea, type DesignBox, type DesignSlot, type DesignZone, type FloorDesign } from "./design";
 import { applyFloor4Custom, floor4Custom, floor4EquipmentList, FLOOR4_CATEGORY_MAX, FLOOR4_EXTRA_MAX, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Extra, type Floor4Item, type Floor4Layout, type Floor4Place, type Floor4Zone } from "./floor4";
 
 /**
@@ -192,8 +192,67 @@ function designOf(raw: unknown): FloorDesign | null {
   if (d.plan !== null && !box(d.plan)) return null;
   if (!d.sections.every((s) => typeof s.id === "string" && typeof s.title === "string" && box(s.box) && Array.isArray(s.items) && s.items.every((i) => typeof i.id === "string" && typeof i.label === "string" && box(i.box)))) return null;
   if (!d.areas.every((a) => typeof a.id === "string" && typeof a.name === "string" && box(a.box))) return null;
-  return d;
+  // A zone or a reading box that is not in its shape is left out; the name stays.
+  return { ...d, areas: d.areas.map((a) => areaShape(a, d.frame, false) ?? { id: a.id, name: a.name, box: a.box }) };
 }
+
+const DESIGN_COLOR = /^#[0-9a-f]{6}$/i;
+const tenth = (n: number) => Math.round(n * 10) / 10;
+const fin = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+
+/** A box on the design, kept inside its frame; null: not a box, or nothing of it is left inside. */
+function frameBox(raw: unknown, frame: { w: number; h: number }): DesignBox | null {
+  const b = raw as Partial<DesignBox> | null | undefined;
+  if (!b || !fin(b.x) || !fin(b.y) || !fin(b.w) || !fin(b.h)) return null;
+  const x = Math.min(Math.max(b.x, 0), frame.w);
+  const y = Math.min(Math.max(b.y, 0), frame.h);
+  const w = Math.min(b.x + b.w, frame.w) - x;
+  const h = Math.min(b.y + b.h, frame.h) - y;
+  return w >= 1 && h >= 1 ? { x: tenth(x), y: tenth(y), w: tenth(w), h: tenth(h) } : null;
+}
+
+/**
+ * An area as it is kept: its zone (a colour and 3 to DESIGN_OUTLINE_MAX corners) and its reading boxes inside the
+ * frame. `strict`: a zone or box that is not right is an error (what a user sent); else it is left out (what was saved).
+ */
+function areaShape(a: DesignArea, frame: { w: number; h: number }, strict: boolean): DesignArea | null {
+  const fail = (why: string) => {
+    if (strict) throw new LayoutError(`${a.name || "A zone"}: ${why}`);
+    return undefined;
+  };
+  const box = frameBox(a.box, frame);
+  if (!box) return strict ? (fail("its name is not on the plan."), null) : null;
+  let zone: DesignZone | undefined;
+  if (a.zone !== undefined && a.zone !== null) {
+    const z = a.zone as Partial<DesignZone>;
+    const outline = Array.isArray(z.outline) ? z.outline.filter((p): p is [number, number] => Array.isArray(p) && fin(p[0]) && fin(p[1])) : [];
+    if (typeof z.color !== "string" || !DESIGN_COLOR.test(z.color)) fail("its colour is not a colour.");
+    else if (outline.length < 3 || outline.length !== (z.outline as unknown[]).length) fail("its boundary needs at least 3 corners.");
+    else if (outline.length > DESIGN_OUTLINE_MAX) fail(`its boundary can have at most ${DESIGN_OUTLINE_MAX} corners.`);
+    else zone = { color: z.color.toUpperCase(), outline: outline.map(([x, y]) => [tenth(Math.min(Math.max(x, 0), frame.w)), tenth(Math.min(Math.max(y, 0), frame.h))]) };
+  }
+  let slots: DesignArea["slots"];
+  if (a.slots !== undefined && a.slots !== null) {
+    if (typeof a.slots !== "object") fail("its reading boxes are not a list.");
+    else
+      for (const kind of DESIGN_READINGS) {
+        const raw = (a.slots as Record<string, unknown>)[kind] as Partial<DesignSlot> | undefined;
+        if (raw === undefined || raw === null) continue;
+        const slotBox = frameBox(raw.box, frame);
+        if (!slotBox || slotBox.w < 8 || slotBox.h < 6) {
+          fail(`its ${kind} box is too small or not on the plan.`);
+          continue;
+        }
+        const textX = fin(raw.textX) ? tenth(Math.min(Math.max(raw.textX, 0), slotBox.w - 4)) : 0;
+        (slots ??= {})[kind] = { box: slotBox, textX };
+      }
+  }
+  return { id: a.id, name: a.name, box, ...(zone ? { zone } : {}), ...(slots ? { slots } : {}), ...(a.showName === true ? { showName: true } : {}) };
+}
+
+/** The id of a new area of a design. */
+const designAreaId = () => `da${randomBytes(5).toString("hex")}`;
+const DESIGN_AREA_ID = /^da[a-f0-9]{10}$/;
 
 /** The layout of an organisation's 4th-floor page: its own lists and zones when it saved any, else the first-drawn layout. */
 export function readFloor4Layout(organisation: string | undefined): Floor4Layout {
@@ -377,6 +436,34 @@ export function editFloorDesign(session: { organisation?: string }, sent: unknow
   });
   const areas = design.areas.flatMap((a) => (sentAreas.has(a.id) ? [{ ...a, name: named(sentAreas.get(a.id)?.name, "name on the plan") }] : []));
   writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, sections, areas } }));
+  return readFloor4Layout(session.organisation);
+}
+
+/**
+ * Saves the zones of a design floor as the user drew them (EDIT FLOOR LAYOUT): `sent` is { areas: [{ id, name, box,
+ * zone: { color, outline }, slots: { temperature: { box, textX }, humidity }, showName }] }, in the design's units.
+ * An area sent with the id of one of the design's areas keeps it, and with it its mapping; one left out is taken
+ * away. The cards and tiles of the design do not change. Layout only: no device or sensor is read or changed.
+ */
+export function saveDesignZones(session: { organisation?: string }, sent: unknown): Floor4Layout {
+  if (!session.organisation) throw new LayoutError("Your organisation is not known, so the zones cannot be saved. Sign in again with a new SSO token.");
+  const design = readFloor4Layout(session.organisation).design;
+  if (!design) throw new LayoutError("This floor is not drawn from a design. Upload a design first.");
+  const list = (typeof sent === "object" && sent !== null ? (sent as { areas?: unknown }).areas : undefined) as unknown;
+  if (!Array.isArray(list)) throw new LayoutError("Send the zones as a list.");
+  if (list.length > DESIGN_AREA_MAX) throw new LayoutError(`A floor can have at most ${DESIGN_AREA_MAX} zones and names.`);
+  const known = new Set(design.areas.map((a) => a.id));
+  const used = new Set<string>();
+  const areas = list.map((raw) => {
+    const e = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<DesignArea> & { name?: unknown; id?: unknown };
+    const name = label(e.name);
+    if (!name) throw new LayoutError("Give every zone a name.");
+    if (name.length > DESIGN_LABEL_MAX) throw new LayoutError(`A name can have at most ${DESIGN_LABEL_MAX} characters.`);
+    const id = typeof e.id === "string" && DESIGN_AREA_ID.test(e.id) && known.has(e.id) && !used.has(e.id) ? e.id : designAreaId();
+    used.add(id);
+    return areaShape({ id, name, box: e.box as DesignBox, zone: e.zone, slots: e.slots, showName: e.showName === true }, design.frame, true) as DesignArea;
+  });
+  writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, areas } }));
   return readFloor4Layout(session.organisation);
 }
 

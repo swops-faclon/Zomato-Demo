@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
 import { formatNumber } from "@/components/dashboard/format";
 import { StatusSummary } from "@/components/dashboard/StatusSummary";
-import { areaHumidityWidget, areaWidget, designUnitKind, isStatusUnit, type DesignItem, type DesignSection, type DesignStatus, type DesignUnitKind, type FloorDesign } from "@/services/dashboard/design";
+import { areaHumidityWidget, areaWidget, designUnitKind, isStatusUnit, type DesignArea, type DesignItem, type DesignReading, type DesignSection, type DesignStatus, type DesignUnitKind, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Mapping, Floor4Values } from "@/services/dashboard/floor4";
 import { runState, upsState, type RunState } from "@/services/dashboard/runStatus";
 import type { YogaLocation } from "@/services/dashboard/types";
@@ -91,7 +91,7 @@ export function DesignedFloor({
 
   const colorOf = (status: DesignStatus) => design.legend?.items.find((i) => i.status === status)?.color ?? STATUS_COLOR[status];
   const reading = (id: string) => (mapping[id] ? values[id] : undefined);
-  const shown = (id: string, unit = "") => {
+  const shown = (id: string, unit = "", digits?: number) => {
     if (!mapping[id]) return { text: "—", tone: "empty" as const, title: "Not mapped yet: map it to a device and sensor with EDIT." };
     const v = values[id];
     if (!v) return { text: loading ? "…" : "—", tone: "empty" as const, title: loading ? "Reading…" : "No reading" };
@@ -99,8 +99,22 @@ export function DesignedFloor({
     // A unit with no letter, digit or sign (IOsense keeps "." or "-" for a sensor with no unit) is not shown.
     const raw = v.unit || unit;
     const u = /[\p{L}\p{N}%°]/u.test(raw) ? raw : "";
-    return { text: `${formatNumber(v.value, Math.abs(v.value) >= 1000 ? 0 : 2)}${u ? ` ${u}` : ""}`, tone: "value" as const, title: "" };
+    return { text: `${formatNumber(v.value, digits ?? (Math.abs(v.value) >= 1000 ? 0 : 2))}${u ? ` ${u}` : ""}`, tone: "value" as const, title: "" };
   };
+  // What an area shows: its temperature (and status) and its humidity, and the tooltip that names them.
+  const areaOf = (a: DesignArea) => {
+    const id = areaWidget(a.id);
+    const humidityId = areaHumidityWidget(a.id);
+    const status = temperatureStatus(reading(id)?.value ?? null);
+    const value = shown(id, "°C");
+    // Humidity is optional: shown when it is mapped, or when the plan has a box for it.
+    const humidity = mapping[humidityId] || a.slots?.humidity ? shown(humidityId, "%") : null;
+    const title = `${a.name} · Temperature: ${value.tone === "value" ? `${value.text}${status ? ` (${STATUS_NAME[status]})` : ""}` : value.title}${humidity ? ` · Humidity: ${humidity.tone === "value" ? humidity.text : humidity.title}` : ""}`;
+    return { id, humidityId, status, color: status ? colorOf(status) : NOT_MAPPED, value, humidity, title };
+  };
+  // The zone under the pointer: its boundary is drawn.
+  const [hover, setHover] = useState<string | null>(null);
+  const zones = design.areas.filter((a) => a.zone);
 
   return (
     <div ref={space} data-testid="design-space" className="flex min-h-[240px] min-w-0 flex-1 justify-center overflow-auto lg:min-h-0">
@@ -114,16 +128,38 @@ export function DesignedFloor({
               ) : null}
             </div>
           ) : null}
+          {zones.length ? (
+            // The zones the plan draws in colour: a press anywhere in one opens its pop-up, as its name does.
+            <svg data-testid="design-zones" width={frame.w} height={frame.h} viewBox={`0 0 ${frame.w} ${frame.h}`} aria-hidden style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+              {zones.map((a) => {
+                const info = areaOf(a);
+                const on = hover === a.id;
+                return (
+                  <polygon
+                    key={a.id}
+                    data-testid={`design-zone-${a.id}`}
+                    data-name={a.name}
+                    points={a.zone!.outline.map(([x, y]) => `${x},${y}`).join(" ")}
+                    fill={on ? "rgba(16,24,40,0.05)" : "transparent"}
+                    stroke={on ? (info.status ? info.color : "#2F55D4") : "transparent"}
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                    style={{ pointerEvents: "fill", cursor: "pointer" }}
+                    onMouseEnter={() => setHover(a.id)}
+                    onMouseLeave={() => setHover((h) => (h === a.id ? null : h))}
+                    onClick={() => popups.onArea(a.id)}
+                  >
+                    <title>{info.title}</title>
+                  </polygon>
+                );
+              })}
+            </svg>
+          ) : null}
           {design.areas.map((a) => {
-            const id = areaWidget(a.id);
-            const humidityId = areaHumidityWidget(a.id);
-            const v = reading(id);
-            const status = temperatureStatus(v?.value ?? null);
-            const color = status ? colorOf(status) : NOT_MAPPED;
-            const value = shown(id, "°C");
-            // Humidity is optional: shown beside the temperature only when it is mapped.
-            const humidity = mapping[humidityId] ? shown(humidityId, "%") : null;
-            const label = [value, humidity].flatMap((r) => (r?.tone === "value" ? [r.text] : [])).join(" · ");
+            const { id, humidityId, status, color, value, humidity, title } = areaOf(a);
+            // A reading with a box on the plan is written in its box; the others under the name.
+            const label = [a.slots?.temperature ? null : value, a.slots?.humidity ? null : humidity].flatMap((r) => (r?.tone === "value" ? [r.text] : [])).join(" · ");
             const line = Math.min(a.box.h, 16);
             return (
               <button
@@ -134,17 +170,55 @@ export function DesignedFloor({
                 data-status={status ?? ""}
                 data-mapped={!!mapping[id]}
                 data-humidity-mapped={!!mapping[humidityId]}
+                data-zone={!!a.zone}
                 aria-haspopup="dialog"
-                title={`${a.name} · Temperature: ${value.tone === "value" ? `${value.text}${status ? ` (${STATUS_NAME[status]})` : ""}` : value.title}${humidity ? ` · Humidity: ${humidity.tone === "value" ? humidity.text : humidity.title}` : ""}`}
+                title={title}
                 onClick={() => popups.onArea(a.id)}
+                onMouseEnter={a.zone ? () => setHover(a.id) : undefined}
+                onMouseLeave={a.zone ? () => setHover((h) => (h === a.id ? null : h)) : undefined}
                 style={{ position: "absolute", left: a.box.x - 18, top: a.box.y - 4, width: a.box.w + 22, height: a.box.h + 8, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
               >
                 <span aria-hidden style={{ position: "absolute", left: 2, top: 4 + line / 2 - 5, width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #fff" }} />
+                {a.showName ? (
+                  // A zone whose name is not on the picture: the page writes it.
+                  <span data-testid={`design-area-name-${a.id}`} style={{ position: "absolute", left: 18, top: 4, height: a.box.h, display: "flex", alignItems: "center", fontSize: Math.max(10, Math.min(16, a.box.h * 0.85)), fontWeight: 600, whiteSpace: "nowrap", color: "#344054" }}>{a.name}</span>
+                ) : null}
                 {label ? (
                   <span data-testid={`design-area-value-${a.id}`} style={{ position: "absolute", left: 18, top: a.box.h + 8, fontSize: 11.5, lineHeight: "15px", fontWeight: 600, whiteSpace: "nowrap", color: status ? color : "#40566D", background: "rgba(255,255,255,0.9)", padding: "0 4px", borderRadius: 3 }}>{label}</span>
                 ) : null}
               </button>
             );
+          })}
+          {design.areas.flatMap((a) => {
+            if (!a.slots) return [];
+            const info = areaOf(a);
+            return (Object.keys(a.slots) as DesignReading[]).flatMap((kind) => {
+              const slot = a.slots![kind];
+              if (!slot) return [];
+              const temperature = kind === "temperature";
+              const r = temperature ? info.value : info.humidity ?? shown(info.humidityId, "%");
+              // One decimal fits the boxes of a plan; the figure is made smaller when the box is narrow.
+              const text = r.tone === "value" ? shown(temperature ? info.id : info.humidityId, temperature ? "°C" : "%", 1).text : r.text;
+              const room = Math.max(10, slot.box.w - slot.textX - 6);
+              const size = Math.max(8, Math.min(18, slot.box.h * 0.46, room / Math.max(3, text.length * 0.6)));
+              return [
+                <button
+                  key={`${a.id}-${kind}`}
+                  type="button"
+                  data-testid={`design-slot-${a.id}-${kind}`}
+                  data-mapped={!!mapping[temperature ? info.id : info.humidityId]}
+                  data-value={r.tone === "value" ? text : ""}
+                  aria-haspopup="dialog"
+                  title={`${a.name} · ${temperature ? "Temperature" : "Humidity"}: ${r.tone === "value" ? `${text}${temperature && info.status ? ` (${STATUS_NAME[info.status]})` : ""}` : r.title}`}
+                  onClick={() => popups.onArea(a.id)}
+                  onMouseEnter={a.zone ? () => setHover(a.id) : undefined}
+                  onMouseLeave={a.zone ? () => setHover((h) => (h === a.id ? null : h)) : undefined}
+                  style={{ position: "absolute", left: slot.box.x, top: slot.box.y, width: slot.box.w, height: slot.box.h, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
+                >
+                  <span style={{ position: "absolute", left: slot.textX, right: 4, top: 0, bottom: 0, display: "flex", alignItems: "center", fontSize: size, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", fontVariantNumeric: "tabular-nums", color: r.tone !== "value" ? NOT_MAPPED : temperature && info.status ? info.color : "#1D2939" }}>{text}</span>
+                </button>,
+              ];
+            });
           })}
           {design.legend ? (
             <div data-testid="design-legend" style={{ position: "absolute", left: design.legend.box.x, top: design.legend.box.y, width: design.legend.box.w, height: design.legend.box.h, display: "flex", alignItems: "center", gap: 12, padding: "0 14px", background: design.legend.fill, border: design.legend.border ? `1px solid ${design.legend.border}` : undefined, borderRadius: design.legend.radius, fontSize: design.legend.text.size, color: design.legend.text.color, whiteSpace: "nowrap", overflow: "hidden" }}>
@@ -168,7 +242,7 @@ export function DesignedFloor({
   );
 }
 
-type Shown = (id: string, unit?: string) => { text: string; tone: "empty" | "value"; title: string };
+type Shown = (id: string, unit?: string, digits?: number) => { text: string; tone: "empty" | "value"; title: string };
 
 /** A figure in a tooltip, the way the tiles write it. */
 const figure = (n: number) => formatNumber(n, Math.abs(n) >= 1000 ? 0 : 2);

@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
 import { createWorker, OEM, PSM } from "tesseract.js";
-import { DESIGN_AREA_MAX, DESIGN_ITEM_MAX, DESIGN_LABEL_MAX, DESIGN_SECTION_MAX, statusOfWord, type DesignArea, type DesignBox, type DesignItem, type DesignKind, type DesignLegend, type DesignSection, type FloorDesign } from "./design";
+import { DESIGN_AREA_MAX, DESIGN_ITEM_MAX, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_SECTION_MAX, statusOfWord, type DesignArea, type DesignBox, type DesignItem, type DesignKind, type DesignLegend, type DesignReading, type DesignSection, type DesignSlot, type FloorDesign } from "./design";
+import { distanceToOutline, findPlanZones, insideOutline } from "./planZones";
 
 /**
  * Reads an uploaded picture of a floor's dashboard design (PNG, JPG or SVG) on this server, with no
@@ -186,6 +187,26 @@ function cornerRadius(r: Raster, b: PxBox, bg: RGB): number {
 }
 
 /** Every card-sized box of the picture: filled boxes and outlined boxes (and what is in them), and large drawings. */
+/**
+ * A large box painted in two or more light tints, each over a good part of it: a floor plan whose zones are
+ * coloured, not a card (a card and its band are one colour).
+ */
+function tintedPlan(r: Raster, b: PxBox): boolean {
+  if ((b.x1 - b.x0) * (b.y1 - b.y0) < 0.04 * r.W * r.H) return false;
+  const counts = new Map<number, number>();
+  let all = 0;
+  const step = Math.max(1, Math.floor(Math.sqrt(((b.x1 - b.x0) * (b.y1 - b.y0)) / 40_000)));
+  for (let y = b.y0; y < b.y1; y += step)
+    for (let x = b.x0; x < b.x1; x += step) {
+      const c = at(r, x, y);
+      all++;
+      if (Math.max(...c) < 200 || Math.min(...c) < 150 || Math.max(...c) - Math.min(...c) < 8) continue;
+      const key = ((c[0] >> 3) << 10) | ((c[1] >> 3) << 5) | (c[2] >> 3);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  return [...counts.values()].filter((n) => n >= all * 0.08).length >= 2;
+}
+
 function findBoxes(r: Raster, page: RGB): Found[] {
   const found: Found[] = [];
   const minW = 36 * r.S;
@@ -194,7 +215,7 @@ function findBoxes(r: Raster, page: RGB): Found[] {
     for (const p of parts(r, region, bg, minW, minH)) {
       const b = p.box;
       const radius = cornerRadius(r, b, bg);
-      if (p.fill >= 0.85) {
+      if (p.fill >= 0.85 && !tintedPlan(r, b)) {
         const color = modeColor(r, b.x0, b.y0, b.x1, b.y1);
         found.push({ ...b, kind: "filled", color, under: bg, radius, density: p.fill, depth });
         if (depth < 3) walk({ x0: b.x0 + Math.ceil(r.S), y0: b.y0 + Math.ceil(r.S), x1: b.x1 - Math.ceil(r.S), y1: b.y1 - Math.ceil(r.S) }, color, depth + 1);
@@ -242,19 +263,38 @@ function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
 }
 
 async function readWords(r: Raster): Promise<Word[]> {
-  const png = await sharp(r.rgb, { raw: { width: r.W, height: r.H, channels: 3 } }).png({ compressionLevel: 1 }).toBuffer();
+  const raw = sharp(r.rgb, { raw: { width: r.W, height: r.H, channels: 3 } });
+  const png = await raw.clone().png({ compressionLevel: 1 }).toBuffer();
+  // The same in grey, with light tints made white: OCR finds one threshold for the whole picture, and a plan painted
+  // in large light tints (its zones) can hide the words written on them.
+  const whitened = await raw.clone().greyscale().linear(255 / 230, 0).png({ compressionLevel: 1 }).toBuffer();
   const worker = await createWorker("eng", OEM.LSTM_ONLY, { langPath: LANG_PATH, gzip: true, cacheMethod: "none", logger: () => undefined, errorHandler: () => undefined });
   try {
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, preserve_interword_spaces: "1" });
-    const { data } = await worker.recognize(png, {}, { blocks: true, text: false });
-    const words: Word[] = [];
-    for (const block of data.blocks ?? [])
-      for (const paragraph of block.paragraphs)
-        for (const line of paragraph.lines)
-          for (const w of line.words) {
-            const text = w.text.trim();
-            if (text) words.push({ text, conf: w.confidence, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 });
-          }
+    const recognize = async (image: Buffer) => {
+      const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
+      const words: Word[] = [];
+      for (const block of data.blocks ?? [])
+        for (const paragraph of block.paragraphs)
+          for (const line of paragraph.lines)
+            for (const w of line.words) {
+              const text = w.text.trim();
+              if (text) words.push({ text, conf: w.confidence, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 });
+            }
+      return words;
+    };
+    const words = await recognize(png);
+    // The second reading adds the words the first did not find: where the first has a word that is read well
+    // enough to be used, it stays; one read too poorly is replaced.
+    const meets = (a: Word, b: Word) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0);
+    for (const w of await recognize(whitened)) {
+      const under = words.filter((o) => meets(o, w));
+      if (under.some((o) => o.conf >= 60) || w.conf < 60) {
+        if (under.length) continue;
+      }
+      for (const o of under) words.splice(words.indexOf(o), 1);
+      words.push(w);
+    }
     return words;
   } finally {
     await worker.terminate().catch(() => undefined);
@@ -422,7 +462,8 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
   const S = r.S;
   const page = modeColor(r, 0, 0, r.W, r.H);
   const boxes = findBoxes(r, page);
-  const cleaned = (await readWords(r)).flatMap((w) => cleanWord(w, false) ?? []);
+  const raw = await readWords(r);
+  const cleaned = raw.flatMap((w) => cleanWord(w, false) ?? []);
   const allLines = lines(cleaned);
   const notes: string[] = [];
 
@@ -621,30 +662,8 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     planBox = { x0: Math.min(grown.x0, planBox.x0), y0: Math.min(grown.y0, planBox.y0), x1: Math.max(grown.x1, planBox.x1), y1: Math.max(grown.y1, planBox.y1) };
   }
 
-  /* The names written on the plan (read strictly: a drawing has many marks that look like letters). */
-  const areas: (DesignArea & { px: PxBox })[] = [];
-  if (planBox) {
-    const plan = planBox;
-    const named = lines(allLines.flatMap((l) => l.words).flatMap((w) => cleanWord(w, true) ?? []))
-      .filter((l) => centreIn(l, plan) && !(legend && centreIn(l, legend.px)) && !COMPASS.test(l.text) && l.text.replace(/[^\p{L}\p{N}]/gu, "").length >= 2 && l.conf >= 85)
-      .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-    // A name written on two lines is one name: the second line right under the first, overlapping it.
-    const joined: Line[] = [];
-    for (const l of named) {
-      const h = l.y1 - l.y0;
-      const above = joined.find((j) => l.y0 - j.y1 >= -h * 0.3 && l.y0 - j.y1 <= h * 0.9 && Math.min(j.x1, l.x1) - Math.max(j.x0, l.x0) > Math.min(j.x1 - j.x0, l.x1 - l.x0) * 0.4);
-      if (above) Object.assign(above, { text: `${above.text} ${l.text}`, x0: Math.min(above.x0, l.x0), x1: Math.max(above.x1, l.x1), y1: l.y1, words: [...above.words, ...l.words] });
-      else joined.push({ ...l });
-    }
-    const oldAreas = [...(previous?.areas ?? [])];
-    for (const l of joined.slice(0, DESIGN_AREA_MAX)) {
-      const name = clip(l.text);
-      const again = oldAreas.findIndex((a) => a.name.toLowerCase() === name.toLowerCase());
-      const id = again >= 0 ? oldAreas.splice(again, 1)[0].id : newId("da");
-      areas.push({ id, name, box: toBox(l, S), px: l });
-    }
-    if (joined.length > DESIGN_AREA_MAX) notes.push(`Only the first ${DESIGN_AREA_MAX} names on the plan are kept.`);
-  }
+  /* The names written on the plan, and the zones and reading boxes it draws. */
+  const areas = planBox ? await planAreas(r, planBox, allLines, raw, legend?.px ?? null, previous?.areas ?? [], notes, (x, y) => [x / S, y / S], S) : [];
 
   /* The dashboard's own frame: everything that was found, from its top left corner (a page header above it, such as a logo, is left out). */
   const extents = [...sections.map((s) => fromBox(s.box, S)), ...(planBox ? [planBox] : []), ...(legend ? [legend.px] : [])];
@@ -680,7 +699,7 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     frame: { w: round((frame.x1 - frame.x0) / S), h: round((frame.y1 - frame.y0) / S), fill: hex(page) },
     plan: planBox ? shift(toBox(planBox, S)) : null,
     legend: legend ? { title: legend.title, box: shift(legend.box), text: legend.text, fill: legend.fill, border: legend.border, radius: legend.radius, items: legend.items } : null,
-    areas: areas.map((a) => ({ id: a.id, name: a.name, box: shift(a.box) })),
+    areas: areas.map((a) => moveArea(a, -frame.x0 / S, -frame.y0 / S)),
     sections: sections.map((s) => ({ ...s, box: shift(s.box) })),
     notes,
   };
@@ -694,3 +713,259 @@ const fromBox = (b: DesignBox, S: number): PxBox => ({ x0: b.x * S, y0: b.y * S,
 /** A box from its card's top left corner. */
 const rel = (b: DesignBox, card: PxBox, S: number): DesignBox => ({ x: round(b.x - card.x0 / S), y: round(b.y - card.y0 / S), w: b.w, h: b.h });
 
+
+/* ---------- the zones of the plan ---------- */
+
+/** The hue of a colour in degrees; null for a grey. */
+function hueOf(c: RGB): number | null {
+  const [r, g, b] = c.map((v) => v / 255);
+  const mx = Math.max(r, g, b);
+  const d = mx - Math.min(r, g, b);
+  if (d < 0.02) return null;
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+const rgbOf = (hexColor: string): RGB => [1, 3, 5].map((i) => parseInt(hexColor.slice(i, i + 2), 16)) as RGB;
+/** The letters a short label keeps of a name: "ZF" of "Zone F", "OO" of "Open Office". */
+const initials = (name: string) => name.split(/[\s_-]+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase();
+const compact = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
+
+/** Words that name a kind of place: a name of one of them alone ("Zone") is missing its letter or number. */
+const PLACE_WORD = /^(zone|area|room|block|wing|bay|hall|section|cabin|suite|pod|cluster|tower|unit|lab|office)$/i;
+
+/**
+ * The names on the plan, read strictly (a drawing has many marks that look like letters); a name on two lines is
+ * one. A letter or number right after a word such as "Zone" is kept even when it was read with less confidence
+ * ("Zone F"): OCR is often unsure of a lone letter.
+ */
+function planNames(allLines: Line[], plan: PxBox, legend: PxBox | null, raw: Word[]): Line[] {
+  const named = lines(allLines.flatMap((l) => l.words).flatMap((w) => cleanWord(w, true) ?? []))
+    .filter((l) => centreIn(l, plan) && !(legend && centreIn(l, legend)) && !COMPASS.test(l.text) && l.text.replace(/[^\p{L}\p{N}]/gu, "").length >= 2 && l.conf >= 85)
+    .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  const joined: Line[] = [];
+  for (const l of named) {
+    const h = l.y1 - l.y0;
+    const above = joined.find((j) => l.y0 - j.y1 >= -h * 0.3 && l.y0 - j.y1 <= h * 0.9 && Math.min(j.x1, l.x1) - Math.max(j.x0, l.x0) > Math.min(j.x1 - j.x0, l.x1 - l.x0) * 0.4);
+    if (above) Object.assign(above, { text: `${above.text} ${l.text}`, x0: Math.min(above.x0, l.x0), x1: Math.max(above.x1, l.x1), y1: l.y1, words: [...above.words, ...l.words] });
+    else joined.push({ ...l });
+  }
+  for (const l of joined) {
+    const last = l.words[l.words.length - 1];
+    if (!PLACE_WORD.test(last.text)) continue;
+    const h = last.y1 - last.y0;
+    const next = raw
+      .filter((w) => w.x0 >= last.x1 - h * 0.2 && w.x0 - last.x1 <= h * 1.5 && Math.min(w.y1, last.y1) - Math.max(w.y0, last.y0) >= h * 0.5 && w.conf >= 30)
+      .sort((a, b) => a.x0 - b.x0)[0];
+    const text = next?.text.replace(/[^\p{L}\p{N}]/gu, "") ?? "";
+    if (!next || !/^[\p{L}\p{N}]{1,3}$/u.test(text)) continue;
+    Object.assign(l, { text: `${l.text} ${text}`, x1: Math.max(l.x1, next.x1), y0: Math.min(l.y0, next.y0), y1: Math.max(l.y1, next.y1), words: [...l.words, { ...next, text }] });
+  }
+  return joined;
+}
+
+/**
+ * The areas of the plan: each zone the plan draws in a colour (its boundary, its colour, the boxes drawn for its
+ * temperature and humidity, and its name: the coloured name written next to it, else a name written in it), then
+ * every other name on the plan. A short name in a zone that stands for the zone's name ("ZF" in Zone F) is not an
+ * area of its own. `place` turns pixels of the raster into the design's units; `S` is pixels per unit.
+ */
+/** The words of a part of the picture, read on their own, in the picture's pixels. */
+async function readPart(r: Raster, b: PxBox): Promise<Word[]> {
+  const x0 = Math.max(0, Math.floor(b.x0));
+  const y0 = Math.max(0, Math.floor(b.y0));
+  const x1 = Math.min(r.W, Math.ceil(b.x1));
+  const y1 = Math.min(r.H, Math.ceil(b.y1));
+  const W = x1 - x0;
+  const H = y1 - y0;
+  if (W < 16 || H < 16) return [];
+  const rgb = Buffer.alloc(W * H * 3);
+  for (let y = 0; y < H; y++) r.rgb.copy(rgb, y * W * 3, ((y0 + y) * r.W + x0) * 3, ((y0 + y) * r.W + x1) * 3);
+  const words = await readWords({ ...r, rgb, W, H });
+  return words.map((w) => ({ ...w, x0: w.x0 + x0, x1: w.x1 + x0, y0: w.y0 + y0, y1: w.y1 + y0 }));
+}
+
+/** The most zones whose part of the picture is read again for their name. */
+const ZONE_REREAD_MAX = 12;
+
+async function planAreas(r: Raster, plan: PxBox, allLines: Line[], raw: Word[], legend: PxBox | null, previous: DesignArea[], notes: string[], place: (x: number, y: number) => [number, number], S: number): Promise<DesignArea[]> {
+  const names = planNames(allLines, plan, legend, raw);
+  const words = raw.flatMap((w) => cleanWord(w, false) ?? []).filter((w) => centreIn(w, plan));
+  const { zones, slots } = findPlanZones({ rgb: r.rgb, W: r.W, H: r.H, S }, plan, words);
+  const inSlot = (l: PxBox) => slots.some((s) => centreIn(l, s.box));
+  const candidates = names.filter((l) => !inSlot(l));
+  const mid = (l: PxBox): [number, number] => [(l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2];
+  const zoneOfLine = (l: PxBox) => zones.findIndex((z) => insideOutline(z.outline, ...mid(l)));
+  const nameOf = new Map<number, Line>();
+  const used = new Set<Line>();
+
+  // A coloured name next to a zone (outside every zone) is that zone's: the nearest, in a colour like the zone's.
+  const reach = 0.1 * Math.max(plan.x1 - plan.x0, plan.y1 - plan.y0);
+  const pairs: { line: Line; zone: number; score: number }[] = [];
+  for (const line of candidates.filter((l) => zoneOfLine(l) < 0)) {
+    const ink = rgbOf(inkOf(r, { x0: Math.floor(line.x0), y0: Math.floor(line.y0), x1: Math.ceil(line.x1), y1: Math.ceil(line.y1) }, modeColor(r, line.x0, line.y0, line.x1, line.y1)));
+    const inkHue = saturation(ink) >= 60 ? hueOf(ink) : null;
+    zones.forEach((z, k) => {
+      const d = distanceToOutline(z.outline, ...mid(line));
+      if (d > reach) return;
+      const zoneHue = hueOf(z.color);
+      const gap = inkHue === null || zoneHue === null ? 0 : Math.min(Math.abs(inkHue - zoneHue), 360 - Math.abs(inkHue - zoneHue));
+      pairs.push({ line, zone: k, score: d * (1 + gap / 60) });
+    });
+  }
+  for (const p of pairs.sort((a, b) => a.score - b.score)) {
+    if (nameOf.has(p.zone) || used.has(p.line)) continue;
+    nameOf.set(p.zone, p.line);
+    used.add(p.line);
+  }
+  // Else a name written in the zone: the longest.
+  zones.forEach((_, k) => {
+    if (nameOf.has(k)) return;
+    const inner = candidates.filter((l) => !used.has(l) && zoneOfLine(l) === k).sort((a, b) => b.text.length - a.text.length)[0];
+    if (inner) {
+      nameOf.set(k, inner);
+      used.add(inner);
+    }
+  });
+  // Else the zone's own part of the picture is read on its own: the layout of a whole page can hide a name from OCR.
+  let reread = 0;
+  for (const [k, z] of zones.entries()) {
+    if (nameOf.has(k) || reread >= ZONE_REREAD_MAX) continue;
+    reread++;
+    const xs = z.outline.map((p) => p[0]);
+    const ys = z.outline.map((p) => p[1]);
+    const part = await readPart(r, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+    const found = planNames(lines(part.flatMap((w) => cleanWord(w, false) ?? [])), plan, legend, part)
+      .filter((l) => zoneOfLine(l) === k && !inSlot(l))
+      .sort((a, b) => b.text.length - a.text.length)[0];
+    if (found) nameOf.set(k, found);
+  }
+
+  const oldAreas = [...previous];
+  const idFor = (name: string) => {
+    const again = oldAreas.findIndex((a) => a.name.toLowerCase() === name.toLowerCase());
+    return again >= 0 ? oldAreas.splice(again, 1)[0].id : newId("da");
+  };
+  const unitBox = (b: PxBox): DesignBox => {
+    const [x0, y0] = place(b.x0, b.y0);
+    const [x1, y1] = place(b.x1, b.y1);
+    return { x: round(x0), y: round(y0), w: round(x1 - x0), h: round(y1 - y0) };
+  };
+  const slotOf = (s: (typeof slots)[number]): DesignSlot => ({ box: unitBox(s.box), textX: round(s.textX / S) });
+
+  const zoneAreas = zones.map((z, k) => {
+    const line = nameOf.get(k);
+    const name = line ? clip(line.text) : "";
+    let box: DesignBox;
+    if (line) box = unitBox(line);
+    else {
+      // No name could be read: the page writes one at the zone's first corner.
+      const [x, y] = z.outline[0];
+      box = unitBox({ x0: x + 8 * S, y0: y + 8 * S, x1: x + 70 * S, y1: y + 24 * S });
+    }
+    const own: Partial<Record<DesignReading, DesignSlot>> = {};
+    for (const s of slots) if (s.zone === k && !own[s.kind]) own[s.kind] = slotOf(s);
+    return { k, line, name, box, own, z };
+  });
+  // A name of a place word alone ("Zone") takes its letter from a short label written in the zone ("ZD": "Zone D").
+  for (const a of zoneAreas) {
+    if (!PLACE_WORD.test(a.name)) continue;
+    const short = candidates.find((l) => !used.has(l) && zoneOfLine(l) === a.k && /^[\p{L}\p{N}]{2,3}$/u.test(compact(l.text)) && compact(l.text)[0] === a.name[0].toUpperCase());
+    if (short) a.name = `${a.name} ${compact(short.text).slice(1)}`;
+  }
+  // Two zones of one name: the second is numbered.
+  for (const a of zoneAreas) {
+    const same = zoneAreas.filter((o) => o.name && o.name.toLowerCase() === a.name.toLowerCase());
+    if (same.length > 1 && same[0] !== a) a.name = clip(`${a.name} ${same.indexOf(a) + 1}`);
+  }
+  // Zones with no name are numbered after the named ones.
+  let n = 0;
+  for (const a of zoneAreas) {
+    if (a.name) continue;
+    do n++;
+    while (zoneAreas.some((o) => o.name.toLowerCase() === `zone ${n}`));
+    a.name = `Zone ${n}`;
+    notes.push(`A zone of the plan has no name that could be read; it is named “${a.name}”.`);
+  }
+  // A short name in a zone that stands for its name ("ZF" in Zone F) is not an area of its own.
+  const shortFor = (l: Line) => {
+    const k = zoneOfLine(l);
+    const text = compact(l.text);
+    return zoneAreas.some((a) => (a.k === k || k < 0) && text.length <= 4 && (text === initials(a.name) || text === compact(a.name)));
+  };
+  const plain = candidates.filter((l) => !used.has(l) && !shortFor(l));
+
+  const areas: DesignArea[] = [
+    ...zoneAreas
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+      .map(
+        (a): DesignArea => ({
+          id: idFor(a.name),
+          name: a.name,
+          box: a.box,
+          zone: { color: hex(a.z.color), outline: simplified(a.z.outline.map(([x, y]) => place(x, y))) },
+          ...(Object.keys(a.own).length ? { slots: a.own } : {}),
+          ...(a.line ? {} : { showName: true }),
+        }),
+      ),
+    ...plain.map((l): DesignArea => ({ id: idFor(clip(l.text)), name: clip(l.text), box: unitBox(l) })),
+  ];
+  // A reading box on no zone is the nearest name's, when that name has none of its kind.
+  for (const s of slots.filter((x) => x.zone < 0)) {
+    const [sx, sy] = mid(s.box);
+    const near = areas
+      .filter((a) => !a.zone && !a.slots?.[s.kind])
+      .map((a) => ({ a, d: Math.hypot(sx - (a.box.x + a.box.w / 2) * S, sy - (a.box.y + a.box.h / 2) * S) }))
+      .filter((x) => x.d <= reach)
+      .sort((a, b) => a.d - b.d)[0];
+    if (near) near.a.slots = { ...near.a.slots, [s.kind]: slotOf(s) };
+  }
+  if (areas.length > DESIGN_AREA_MAX) notes.push(`Only the first ${DESIGN_AREA_MAX} names on the plan are kept.`);
+  return areas.slice(0, DESIGN_AREA_MAX);
+}
+
+/** A boundary in the design's units, rounded, with at most DESIGN_OUTLINE_MAX corners. */
+function simplified(points: [number, number][]): [number, number][] {
+  const out = points.map(([x, y]): [number, number] => [round(x), round(y)]);
+  if (out.length <= DESIGN_OUTLINE_MAX) return out;
+  const step = out.length / DESIGN_OUTLINE_MAX;
+  return Array.from({ length: DESIGN_OUTLINE_MAX }, (_, i) => out[Math.floor(i * step)]);
+}
+
+/** An area moved by (dx, dy) design units: its name, boundary and reading boxes. */
+function moveArea(a: DesignArea, dx: number, dy: number): DesignArea {
+  const move = (b: DesignBox): DesignBox => ({ x: round(b.x + dx), y: round(b.y + dy), w: b.w, h: b.h });
+  const slots = a.slots ? Object.fromEntries(Object.entries(a.slots).map(([k, s]) => [k, { box: move(s.box), textX: s.textX }])) : undefined;
+  return {
+    id: a.id,
+    name: a.name,
+    box: move(a.box),
+    ...(a.zone ? { zone: { color: a.zone.color, outline: a.zone.outline.map(([x, y]): [number, number] => [round(x + dx), round(y + dy)]) } } : {}),
+    ...(slots ? { slots } : {}),
+    ...(a.showName ? { showName: true } : {}),
+  };
+}
+
+/**
+ * Reads the zones of a floor's plan picture again (EDIT FLOOR LAYOUT of a floor drawn from its design): the zones,
+ * their reading boxes and the names on the plan, where the design draws the picture (`plan`, in the design's units).
+ * A name that was there before keeps its id, and so its mapping. Nothing is saved here.
+ */
+export function readPlanZones(bytes: Buffer, svg: boolean, plan: DesignBox, previous: DesignArea[]): Promise<{ areas: DesignArea[]; notes: string[] }> {
+  return oneAtATime(async () => {
+    let r: Raster;
+    try {
+      r = await rasterize(bytes, svg);
+    } catch (e) {
+      if (e instanceof DesignReadError) throw e;
+      throw new DesignReadError("The picture of the floor could not be read as an image.");
+    }
+    const raw = await readWords(r);
+    const words = raw.flatMap((w) => cleanWord(w, false) ?? []);
+    // From the raster to the design: the picture fills the plan's box.
+    const kx = plan.w / r.W;
+    const ky = plan.h / r.H;
+    const notes: string[] = [];
+    const areas = await planAreas(r, { x0: 0, y0: 0, x1: r.W, y1: r.H }, lines(words), raw, null, previous, notes, (x, y) => [plan.x + x * kx, plan.y + y * ky], 1 / kx);
+    return { areas, notes };
+  });
+}

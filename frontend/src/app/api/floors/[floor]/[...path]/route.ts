@@ -5,6 +5,7 @@ import { inFloor } from "@/services/dashboard/floorScope";
 import * as ahuTrend from "../../../floor4/ahu-trend/route";
 import * as energyTrend from "../../../floor4/energy-trend/route";
 import * as design from "../../../floor4/design/route";
+import * as designZones from "../../../floor4/design-zones/route";
 import * as detect from "../../../floor4/detect/route";
 import * as equipment from "../../../floor4/equipment/route";
 import * as image from "../../../floor4/image/route";
@@ -30,6 +31,7 @@ const ROUTES: Record<string, Partial<Record<"GET" | "PUT" | "POST" | "DELETE", H
   "ahu-trend": ahuTrend,
   "energy-trend": energyTrend,
   design,
+  "design-zones": designZones,
   detect,
   equipment,
   image,

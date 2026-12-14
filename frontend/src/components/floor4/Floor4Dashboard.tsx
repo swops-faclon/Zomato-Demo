@@ -28,6 +28,7 @@ import { yogaSlug } from "@/services/dashboard/yoga";
 import { comparisonPeriod, presetPeriod } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
 import { DesignEdit } from "./DesignEdit";
+import { DesignZonesEdit } from "./DesignZonesEdit";
 import { DesignedFloor } from "./DesignedFloor";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
@@ -80,6 +81,9 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   // UPLOAD / EDIT DESIGN: an added floor's page drawn from the picture of its dashboard design.
   const [designing, setDesigning] = useState(false);
   const design = layout.design;
+  // EDIT FLOOR LAYOUT of a design floor: the zones of its plan and the boxes of their readings.
+  const [zoning, setZoning] = useState(false);
+  const designPlan = design?.plan ? { ...design, plan: design.plan } : null;
   // An added floor whose picture was not read yet: EDIT FLOOR LAYOUT opens once with the reading of the picture.
   const [autoRead, setAutoRead] = useState(false);
   const untouched = !!floor && !!image && !design && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0;
@@ -377,6 +381,11 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                     {design ? "EDIT DESIGN" : "UPLOAD DESIGN"}
                   </button>
                 ) : null}
+                {floor && live && designPlan ? (
+                  <button type="button" data-testid="f4-design-zones" aria-haspopup="dialog" title="The zones of the floor plan and the boxes in which their temperature and humidity are written" onClick={() => setZoning(true)} className={button}>
+                    EDIT FLOOR LAYOUT
+                  </button>
+                ) : null}
                 {design ? null : (
                   <button type="button" data-testid="f4-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className={button}>
                     EDIT LAYOUT
@@ -474,6 +483,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
         </div>}
       </div>
       )}
+      {zoning && designPlan ? <DesignZonesEdit api={api} name={info.name} design={designPlan} image={image} onSaved={onDesignSaved} onClose={() => setZoning(false)} /> : null}
       {designing ? <DesignEdit api={api} name={info.name} design={design} onSaved={onDesignSaved} onClose={() => setDesigning(false)} /> : null}
       {editing ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
       {zoneOpenId && zoneConfig ? <ZoneDetail key={zoneOpenId} zone={zoneOpenId as CalloutId} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}

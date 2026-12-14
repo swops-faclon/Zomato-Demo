@@ -41,11 +41,45 @@ function designSvg(): Buffer {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">${parts.join("")}</svg>`);
 }
 
+/**
+ * A dashboard design whose plan is painted in coloured zones, as the user's floors are: each zone has its name and
+ * two white boxes, one with a drop (humidity) and one with a thermometer (temperature), for its values.
+ */
+function zonesSvg(): Buffer {
+  const t = (x: number, y: number, s: number, text: string, fill = "#2B2B2B", weight = 400) => `<text x="${x}" y="${y}" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="${s}" font-weight="${weight}" fill="${fill}">${text}</text>`;
+  const band = (x: number, y: number, w: number, h: number, fill: string) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`;
+  const tile = (x: number, y: number, w: number, h: number) => `<rect x="${x + 0.5}" y="${y + 0.5}" width="${w}" height="${h}" rx="4" fill="#FFFFFF" stroke="#E2E2E2"/>`;
+  const bolt = (x: number, y: number, c: string) => `<path d="M${x + 12} ${y} L${x} ${y + 16} H${x + 9} L${x + 6} ${y + 28} L${x + 20} ${y + 10} H${x + 11} Z" fill="${c}"/>`;
+  const drop = (x: number, y: number) => `<rect x="${x}" y="${y}" width="120" height="40" rx="6" fill="#FFFFFF"/><path d="M${x + 20} ${y + 8} C${x + 12} ${y + 20} ${x + 11} ${y + 24} ${x + 11} ${y + 26} A9 9 0 0 0 ${x + 29} ${y + 26} C${x + 29} ${y + 24} ${x + 28} ${y + 20} ${x + 20} ${y + 8} Z" fill="#1E88E5"/>`;
+  const thermo = (x: number, y: number) => `<rect x="${x}" y="${y}" width="120" height="40" rx="6" fill="#FFFFFF"/><rect x="${x + 16}" y="${y + 7}" width="8" height="20" rx="4" fill="#E53935"/><circle cx="${x + 20}" cy="${y + 29}" r="6" fill="#E53935"/>`;
+  const parts = [
+    `<rect width="1600" height="900" fill="#FFFFFF"/>`,
+    `<path d="M60 120 H480 V300 H320 V420 H60 Z" fill="#FDE4E4"/>`,
+    `<rect x="500" y="120" width="440" height="300" fill="#E5F0FE"/>`,
+    `<rect x="60" y="440" width="880" height="180" fill="#E5FEEB"/>`,
+    `<path d="M40 100 H960 V640 H40 Z" fill="none" stroke="#8A96A3" stroke-width="3"/>`,
+    `<path d="M490 100 V430 M40 430 H960 M320 310 H490" fill="none" stroke="#8A96A3" stroke-width="2"/>`,
+    ...[300, 360].map((x) => `<rect x="${x}" y="190" width="40" height="70" fill="none" stroke="#B5BEC8" stroke-width="1.5"/>`),
+    ...[800, 860].map((x) => `<rect x="${x}" y="300" width="40" height="70" fill="none" stroke="#B5BEC8" stroke-width="1.5"/>`),
+    ...[160, 220, 760, 820].map((x) => `<rect x="${x}" y="540" width="40" height="50" fill="none" stroke="#B5BEC8" stroke-width="1.5"/>`),
+    t(80, 160, 16, "Zone A", "#454545", 700), t(520, 150, 16, "Zone B", "#454545", 700), t(80, 470, 16, "Zone C", "#454545", 700),
+    drop(120, 200), thermo(120, 250),
+    drop(640, 220), thermo(640, 270),
+    drop(400, 500), thermo(560, 500),
+    band(1020, 0, 580, 80, "#FFF3DF"), t(1034, 32, 17, "Total Consumption"), bolt(1560, 24, "#F5917A"),
+    tile(1032, 92, 176, 90), tile(1220, 92, 176, 90), tile(1408, 92, 176, 90),
+    t(1046, 120, 14, "Meter A", "#646465"), t(1234, 120, 14, "Meter B", "#646465"), t(1422, 120, 14, "Meter C", "#646465"),
+  ];
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">${parts.join("")}</svg>`);
+}
+
 test("design API: signed out, nothing is read or changed", async ({ request }) => {
   expect((await request.get("/api/floors/fl0123456789/design")).status()).toBe(401);
   expect((await request.post("/api/floors/fl0123456789/design", { multipart: { file: { name: "design.svg", mimeType: "image/svg+xml", buffer: designSvg() } } })).status()).toBe(401);
   expect((await request.put("/api/floors/fl0123456789/design", { data: { sections: [], areas: [] } })).status()).toBe(401);
   expect((await request.delete("/api/floors/fl0123456789/design")).status()).toBe(401);
+  expect((await request.post("/api/floors/fl0123456789/design-zones")).status()).toBe(401);
+  expect((await request.put("/api/floors/fl0123456789/design-zones", { data: { areas: [] } })).status()).toBe(401);
 });
 
 test("signed in: the uploaded dashboard design becomes the floor's page (its cards, tiles, plan, legend and names in their places), mapped to live IOsense data, and can be checked and read again", async ({ page, baseURL }) => {
@@ -283,5 +317,177 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   expect((await json<{ design: FloorDesign | null }>(`${api}/design`)).design).toBeNull();
 
   expect((await page.request.delete(`/api/floors/${seven.id}`)).ok()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("signed in: a design whose plan is painted in zones gets its zones, their names and their temperature and humidity boxes from the picture; the values are written in the boxes, a press in a zone opens its pop-up, and EDIT FLOOR LAYOUT changes and reads them again", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(480_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  const json = async <T,>(url: string) => (await (await page.request.get(url)).json()).data as T;
+  const floors = async () => (await json<{ floors: FloorRecord[] }>("/api/floors")).floors;
+  for (const f of (await floors()).filter((f) => f.name === "8th Floor")) expect((await page.request.delete(`/api/floors/${f.id}`)).ok()).toBe(true);
+
+  // The floor is added with its design: the zones are read with the rest, nothing more is asked.
+  await page.goto("/gurgaon");
+  await expect(page.getByTestId("dashboard")).toHaveAttribute("data-live", "true");
+  await page.getByTestId("floor-add").click();
+  await page.getByTestId("floor-add-name").fill("8th Floor");
+  await page.getByTestId("floor-add-file").setInputFiles({ name: "8th-floor-design.svg", mimeType: "image/svg+xml", buffer: zonesSvg() });
+  await page.getByTestId("floor-add-save").click();
+  const root = page.getByTestId("dashboard-floor4");
+  await expect(root).toHaveAttribute("data-floor", "8", { timeout: 90_000 });
+  const eight = (await floors()).find((f) => f.name === "8th Floor")!;
+  const api = `/api/floors/${eight.id}`;
+
+  const { design } = await json<{ design: FloorDesign }>(`${api}/design`);
+  expect(design.sections.map((s) => s.title)).toEqual(["Total Consumption"]);
+  expect(design.notes).toEqual([]);
+  // Each coloured zone with its name, its boundary (Zone A is L-shaped) and its two boxes; no other name.
+  expect(design.areas.map((a) => [a.name, a.zone?.color, Object.keys(a.slots ?? {}).sort(), !!a.showName])).toEqual([
+    ["Zone A", "#FDE4E4", ["humidity", "temperature"], false],
+    ["Zone B", "#E5F0FE", ["humidity", "temperature"], false],
+    ["Zone C", "#E5FEEB", ["humidity", "temperature"], false],
+  ]);
+  const [zoneA, zoneB, zoneC] = design.areas;
+  expect(zoneA.zone!.outline.length).toBeGreaterThanOrEqual(6);
+  expect([zoneB.zone!.outline.length, zoneC.zone!.outline.length]).toEqual([4, 4]);
+  // A zone's boxes are inside it, the drop's above the thermometer's, as drawn; the value starts after the icon.
+  for (const a of design.areas) {
+    const b = a.zone!.outline;
+    const [minX, maxX, minY, maxY] = [Math.min(...b.map((p) => p[0])), Math.max(...b.map((p) => p[0])), Math.min(...b.map((p) => p[1])), Math.max(...b.map((p) => p[1]))];
+    for (const slot of [a.slots!.temperature!, a.slots!.humidity!]) {
+      expect(slot.box.x).toBeGreaterThanOrEqual(minX);
+      expect(slot.box.x + slot.box.w).toBeLessThanOrEqual(maxX);
+      expect(slot.box.y).toBeGreaterThanOrEqual(minY);
+      expect(slot.box.y + slot.box.h).toBeLessThanOrEqual(maxY);
+      expect(Math.abs(slot.box.w - 120)).toBeLessThan(4);
+      expect(slot.textX).toBeGreaterThan(20);
+      expect(slot.textX).toBeLessThan(50);
+    }
+  }
+  expect(zoneA.slots!.humidity!.box.y).toBeLessThan(zoneA.slots!.temperature!.box.y);
+  expect(zoneC.slots!.humidity!.box.x).toBeLessThan(zoneC.slots!.temperature!.box.x);
+
+  // The page: the zones over the plan, and a dash in each box while nothing is mapped. Design floors have EDIT FLOOR LAYOUT.
+  await expect(page.getByTestId("designed-floor")).toHaveAttribute("data-areas", "3");
+  await expect(page.locator('[data-testid^="design-zone-"]')).toHaveCount(3);
+  for (const a of design.areas)
+    for (const kind of ["temperature", "humidity"]) {
+      await expect(page.getByTestId(`design-slot-${a.id}-${kind}`)).toHaveText("—");
+      await expect(page.getByTestId(`design-slot-${a.id}-${kind}`)).toHaveAttribute("data-mapped", "false");
+    }
+  await expect(page.getByTestId("f4-design-zones")).toHaveText("EDIT FLOOR LAYOUT");
+  await expect(page.getByTestId("f4-layout")).toHaveCount(0);
+
+  // Zone A's temperature and humidity are mapped to a real sensor: their values are written in Zone A's boxes.
+  const options = await json<{ devices: { devID: string; sensors: { sensorId: string }[] }[] }>(`${api}/options`);
+  const device = options.devices.find((d) => d.sensors.length > 0)!;
+  const source = { mode: "sensor", devID: device.devID, sensor: device.sensors[0].sensorId };
+  const temperature = `${zoneA.id}-temperature`;
+  const humidity = `${zoneA.id}-humidity`;
+  expect((await page.request.put(`${api}/mapping`, { data: { mapping: { [temperature]: source, [humidity]: source } } })).ok()).toBe(true);
+  const now = Date.now();
+  const values = await json<Record<string, { value: number | null }>>(`${api}/values?start=${now - 86_400_000}&end=${now}`);
+  await page.reload();
+  await expect(root).toHaveAttribute("data-loading", "false", { timeout: 90_000 });
+  for (const [id, kind] of [[temperature, "temperature"], [humidity, "humidity"]] as const) {
+    const slot = page.getByTestId(`design-slot-${zoneA.id}-${kind}`);
+    await expect(slot).toHaveAttribute("data-mapped", "true");
+    const v = values[id]?.value;
+    if (typeof v === "number") await expect(slot).toContainText(v.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+    else await expect(slot).toHaveText("—");
+  }
+  // The value is written inside its box, after the icon.
+  const slotEl = page.getByTestId(`design-slot-${zoneA.id}-temperature`);
+  await expect
+    .poll(async () => {
+      const [b, t] = [await slotEl.boundingBox(), await slotEl.locator("span").boundingBox()];
+      return !!b && !!t && t.x > b.x + 10 && t.x + t.width <= b.x + b.width + 0.5 && t.y >= b.y - 0.5 && t.y + t.height <= b.y + b.height + 0.5;
+    })
+    .toBe(true);
+
+  // A press anywhere in a zone (away from its name and boxes) opens the zone's pop-up.
+  const polygon = page.getByTestId(`design-zone-${zoneC.id}`);
+  const polyBox = (await polygon.boundingBox())!;
+  await polygon.click({ position: { x: polyBox.width * 0.9, y: polyBox.height * 0.8 } });
+  await expect(page.getByTestId("zone-title")).toHaveText("Zone C");
+  await page.getByTestId("zone-close").click();
+  await expect(page.getByTestId("zone-dialog")).toHaveCount(0);
+  // And a press on a box opens its zone's.
+  await page.getByTestId(`design-slot-${zoneA.id}-humidity`).click();
+  await expect(page.getByTestId("zone-title")).toHaveText("Zone A");
+  await expect(page.getByTestId("zone-dialog")).toHaveAttribute("data-device", device.devID);
+  await page.getByTestId("zone-close").click();
+
+  // EDIT FLOOR LAYOUT: a zone renamed, a box taken away, a corner moved and a new zone drawn with its temperature box.
+  await page.getByTestId("f4-design-zones").click();
+  const editor = page.getByTestId("design-zones-edit");
+  await expect(editor).toHaveAttribute("data-zones", "3");
+  await page.getByTestId(`design-zones-name-${zoneC.id}`).fill("Zone C (Lab)");
+  await page.getByTestId(`design-zones-slot-remove-${zoneB.id}-humidity`).click();
+  await page.getByTestId(`design-zones-name-${zoneB.id}`).click();
+  await expect(page.getByTestId(`design-zones-area-${zoneB.id}`)).toHaveAttribute("data-selected", "true");
+  const corner = page.getByTestId(`design-zones-corner-${zoneB.id}-0`);
+  const at = (await corner.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 30, at.y + at.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  await page.getByTestId("design-zones-add").click();
+  await expect(page.getByTestId("design-zones-drawing")).toBeVisible();
+  const canvas = (await page.getByTestId("design-zones-canvas").boundingBox())!;
+  for (const [fx, fy] of [[0.6, 0.3], [0.8, 0.3], [0.8, 0.5], [0.6, 0.5]]) await page.mouse.click(canvas.x + canvas.width * fx, canvas.y + canvas.height * fy);
+  await page.getByTestId("design-zones-finish").click();
+  await expect(page.getByTestId("design-zones-drawing")).toHaveCount(0);
+  await expect(page.getByTestId("design-zones-row-new-1")).toHaveAttribute("data-name", "Zone 4");
+  await page.getByTestId("design-zones-add-slot-new-1-temperature").click();
+  await expect(page.getByTestId("design-zones-row-new-1")).toHaveAttribute("data-slots", "temperature");
+  await expect(editor).toHaveAttribute("data-zones", "4");
+  await page.getByTestId("design-zones-save").click();
+  await expect(editor).toHaveCount(0);
+  const saved = (await json<{ design: FloorDesign }>(`${api}/design`)).design;
+  expect(saved.areas.map((a) => [a.name, Object.keys(a.slots ?? {}).sort(), !!a.showName])).toEqual([
+    ["Zone A", ["humidity", "temperature"], false],
+    ["Zone B", ["temperature"], false],
+    ["Zone C (Lab)", ["humidity", "temperature"], false],
+    ["Zone 4", ["temperature"], true],
+  ]);
+  expect(saved.areas.slice(0, 3).map((a) => a.id)).toEqual([zoneA.id, zoneB.id, zoneC.id]);
+  const added = saved.areas[3];
+  expect(added.id).toMatch(/^da[a-f0-9]{10}$/);
+  expect(added.zone!.outline.length).toBe(4);
+  expect(saved.areas[1].zone!.outline[0][0]).toBeGreaterThan(zoneB.zone!.outline[0][0] + 5);
+  expect(saved.sections).toEqual(design.sections);
+  // Zone A keeps its mapping.
+  expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([humidity, temperature].sort());
+  await expect(page.getByTestId("designed-floor")).toHaveAttribute("data-areas", "4");
+  await expect(page.getByTestId(`design-area-name-${added.id}`)).toHaveText("Zone 4");
+  await expect(page.getByTestId(`design-slot-${added.id}-temperature`)).toHaveText("—");
+  await expect(page.getByTestId(`design-slot-${zoneB.id}-humidity`)).toHaveCount(0);
+
+  // Read from the picture again: its three zones and six boxes; cancelled, nothing changes.
+  await page.getByTestId("f4-design-zones").click();
+  await page.getByTestId("design-zones-read").click();
+  await expect(page.getByTestId("design-zones-notes")).toContainText("3 zones and 6 reading boxes were found on the plan", { timeout: 90_000 });
+  await expect(editor).toHaveAttribute("data-zones", "3");
+  await expect(page.getByTestId(`design-zones-row-${zoneA.id}`)).toHaveAttribute("data-slots", "temperature,humidity");
+  await page.getByTestId("design-zones-cancel").click();
+  await expect(editor).toHaveCount(0);
+  expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(4);
+
+  // What is not a zone is refused, and nothing is saved.
+  const put = (areas: unknown) => page.request.put(`${api}/design-zones`, { data: { areas } });
+  expect((await put([{ id: zoneA.id, name: "", box: zoneA.box }])).status()).toBe(400);
+  expect((await put([{ id: zoneA.id, name: "Zone A", box: zoneA.box, zone: { color: "#FDE4E4", outline: [[1, 1], [2, 2]] } }])).status()).toBe(400);
+  expect((await put([{ id: zoneA.id, name: "Zone A", box: zoneA.box, zone: { color: "red", outline: zoneA.zone!.outline } }])).status()).toBe(400);
+  expect((await put("no")).status()).toBe(400);
+  expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(4);
+
+  expect((await page.request.delete(`/api/floors/${eight.id}`)).ok()).toBe(true);
   expect(errors).toEqual([]);
 });

@@ -93,12 +93,40 @@ export interface DesignLegend {
   items: DesignLegendItem[];
 }
 
-/** A name written on the floor plan (a room, a zone, an area): where it is written on the design. */
+/** The readings of an area that the plan can have a box for. */
+export type DesignReading = "temperature" | "humidity";
+export const DESIGN_READINGS: DesignReading[] = ["temperature", "humidity"];
+
+/** A box drawn on the plan for one reading of an area (a white box with a thermometer or a drop): its value is written in it. */
+export interface DesignSlot {
+  box: DesignBox;
+  /** Where the value starts, from the box's left side (after the icon drawn in it). */
+  textX: number;
+}
+
+/** A zone drawn on the plan in a colour: the colour and its boundary (corner points, in the design's units). */
+export interface DesignZone {
+  color: string;
+  outline: [number, number][];
+}
+
+/**
+ * A name written on the floor plan (a room, a zone, an area): where it is written on the design. An area can be a
+ * zone the plan draws in a colour (a press anywhere in it opens its pop-up), and have boxes on the plan in which its
+ * temperature and humidity are written.
+ */
 export interface DesignArea {
   id: string;
   name: string;
   box: DesignBox;
+  zone?: DesignZone;
+  slots?: Partial<Record<DesignReading, DesignSlot>>;
+  /** The name is not written on the picture (a zone added by hand, or one with no name that could be read): the page writes it. */
+  showName?: boolean;
 }
+
+/** The most corners of a zone's boundary. */
+export const DESIGN_OUTLINE_MAX = 200;
 
 export interface FloorDesign {
   v: 1;
