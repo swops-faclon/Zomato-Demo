@@ -1,9 +1,11 @@
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/auth/config";
+import { bindToken, DEFAULT_SITE, knownSiteOf, rememberSite, SITE_PINNED } from "@/auth/iosenseSite";
+import { launchPortal, organisationKey, siteCandidates, type IOsenseSite } from "@/auth/iosenseSiteRules";
 import { redirectTo } from "@/auth/redirect";
 import { safeNextPath } from "@/auth/safeNext";
 import { encodeSession, sessionCookieOptions } from "@/auth/session";
-import { makeOrgCookie, ORG_COOKIE, ORG_COOKIE_MAX_AGE_SECONDS, readSharedSession, saveSharedSession } from "@/auth/sharedSession";
+import { makeOrgCookie, ORG_COOKIE, ORG_COOKIE_MAX_AGE_SECONDS, readOrgCookie, readSharedSession, saveSharedSession } from "@/auth/sharedSession";
 import { noteMasterAccount, noteSeenUser } from "@/security/subUsers";
 import { refreshRoster } from "@/security/iosenseSubUsers";
 import { IOUSER_COOKIE, IOUSER_MAX_AGE_SECONDS, makeIoUserToken, viewerOf } from "@/security/viewer";
@@ -25,10 +27,33 @@ import { validateSSOToken } from "@/services/iosense/sso";
  *   still decides which devices they see. Anybody else is refused with the reason, and gets nothing.
  * The user id comes from the token's own profile: the SSO answer names the master account even
  * when a sub-user signs in, so it is used for a master account only.
+ *
+ * Any IOsense site, no address set (2026-12-14, auth/iosenseSiteRules.ts): the token is exchanged at
+ * the IOsense site of the portal that opened the application (?portal=, else the page the browser
+ * came from); with no portal, at the site this browser signed in with before; else at the default
+ * site. The organisation of a site other than the default is kept under that site too.
  */
-async function signIn(token: string, next: string, back: "/login" | "/signin") {
+interface SitesToTry {
+  sites: IOsenseSite[];
+  /** The portal the sign-in came from, when known. */
+  portal: string | null;
+}
+
+/** The IOsense sites to try for a sign-in from this portal, by this browser (its organisation cookie). */
+function sitesFor(portal: string | null, organisation: string | null): SitesToTry {
+  if (portal) return { sites: siteCandidates(portal, DEFAULT_SITE, SITE_PINNED), portal };
+  const known = SITE_PINNED ? null : knownSiteOf(organisation);
+  return known ? { sites: [{ api: known.api, organisation: known.organisation }, DEFAULT_SITE], portal: known.portal } : { sites: [DEFAULT_SITE], portal: null };
+}
+
+/** This application's own host, as the browser used it. */
+const ownHost = (request: NextRequest) => request.headers.get("x-forwarded-host") || request.headers.get("host");
+
+async function signIn(token: string, next: string, back: "/login" | "/signin", { sites, portal }: SitesToTry) {
   const backParams = new URLSearchParams();
   if (next !== "/") backParams.set("next", next);
+  // The next try is made at the same IOsense site.
+  if (portal) backParams.set("portal", portal);
   const refuse = (error: string) => {
     backParams.set("error", error);
     return redirectTo(`${back}?${backParams}`, 303);
@@ -37,11 +62,16 @@ async function signIn(token: string, next: string, back: "/login" | "/signin") {
   if (!token) return refuse("Paste the SSO token of your IOsense login.");
 
   try {
-    const session = await validateSSOToken(token);
+    const exchanged = await validateSSOToken(token, sites);
     // The organisation is the one IOsense names for this user. Without it nothing is loaded: no other organisation stands in.
-    if (!session.organisation) {
+    if (!exchanged.organisation) {
       return refuse("IOsense did not name an organisation for this user, so no data can be loaded. Please contact your IOsense administrator.");
     }
+    // A site other than the default is written down now that IOsense there has accepted a sign-in, and the
+    // organisation is kept under that site as well as IOsense's id: one site never stands in for another's.
+    rememberSite(exchanged.site, portal ?? exchanged.site.organisation);
+    bindToken(exchanged.token, exchanged.site);
+    const session = { token: exchanged.token, userId: exchanged.userId, organisation: organisationKey(exchanged.organisation, exchanged.site, DEFAULT_SITE) };
     let identity: AccountIdentity | null = null;
     try {
       identity = await accountIdentity(session.token);
@@ -84,7 +114,9 @@ async function signIn(token: string, next: string, back: "/login" | "/signin") {
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  return signIn((params.get("token") || "").trim(), safeNextPath(params.get("next")), "/login");
+  const portal = launchPortal(params.get("portal"), request.headers.get("referer"), ownHost(request));
+  const organisation = readOrgCookie(request.cookies.get(ORG_COOKIE)?.value);
+  return signIn((params.get("token") || "").trim(), safeNextPath(params.get("next")), "/login", sitesFor(portal, organisation));
 }
 
 /**
@@ -109,5 +141,9 @@ export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null);
   const token = form?.get("token");
   const next = form?.get("next");
-  return signIn(typeof token === "string" ? token.trim().slice(0, 512) : "", safeNextPath(typeof next === "string" ? next : null), "/signin");
+  // The portal the sign-in page was opened for (?portal=); the page itself is not a portal.
+  const named = form?.get("portal");
+  const portal = launchPortal(typeof named === "string" ? named.slice(0, 300) : null, null, ownHost(request));
+  const organisation = readOrgCookie(request.cookies.get(ORG_COOKIE)?.value);
+  return signIn(typeof token === "string" ? token.trim().slice(0, 512) : "", safeNextPath(typeof next === "string" ? next : null), "/signin", sitesFor(portal, organisation));
 }

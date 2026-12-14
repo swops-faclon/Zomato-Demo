@@ -12,6 +12,8 @@ process.env.USERS_FILE ||= path.join(os.tmpdir(), `e2e-users-${PORT}.json`);
 process.env.VISITORS_FILE ||= path.join(os.tmpdir(), `e2e-visitors-${PORT}.json`);
 // The tests check the signed-out pages, so the session kept on the server is off for them.
 process.env.IOSENSE_SESSION_FILE ||= "off";
+// The IOsense sites written down at a sign-in: a file of the tests' own, never data/iosense-sites.json.
+process.env.IOSENSE_SITES_FILE ||= path.join(os.tmpdir(), `e2e-iosense-sites-${PORT}.json`);
 // The 4th floor's mapping: a file of the tests' own, never data/floor4-mapping.json.
 process.env.FLOOR4_MAPPING_FILE ||= path.join(os.tmpdir(), `e2e-floor4-mapping-${PORT}.json`);
 process.env.FLOOR4_EQUIPMENT_FILE ||= path.join(os.tmpdir(), `e2e-floor4-equipment-${PORT}.json`);

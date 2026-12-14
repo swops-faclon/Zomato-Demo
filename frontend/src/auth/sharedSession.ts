@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readToken, signToken } from "@/security/access";
+import { bindToken, siteOfOrganisation } from "./iosenseSite";
 import type { Session } from "./session";
 
 /**
@@ -79,7 +80,10 @@ export function readSharedSession(organisation: string | null): Session | null {
   const all = readAll();
   const names = Object.keys(all);
   const pick = organisation ? all[organisation] : names.length === 1 ? all[names[0]] : undefined;
-  return pick ? { token: pick.token, userId: pick.userId, organisation: pick.organisation } : null;
+  if (!pick) return null;
+  // Its token goes to the IOsense site of its organisation, and only there.
+  bindToken(pick.token, siteOfOrganisation(pick.organisation));
+  return { token: pick.token, userId: pick.userId, organisation: pick.organisation };
 }
 
 export function saveSharedSession(session: Session): void {

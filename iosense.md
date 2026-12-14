@@ -1,9 +1,9 @@
 # IOsense API tracking
 
-All calls go to `https://connector.iosense.io` (`IOSENSE_BASE_URL`) from the server only.
+All calls go to the IOsense site the signed-in user's sign-in came from, from the server only: `https://connector.iosense.io` for IOsense's own portals, the organisation's own connector for a portal on another domain (see "Any IOsense site, no address set" below). `IOSENSE_BASE_URL` pins one.
 The browser never holds the IOsense token: it lives in the httpOnly `iosense_session` cookie.
 
-Common headers: `organisation: https://iosense.io`, `ngsw-bypass: true`,
+Common headers: `organisation: https://iosense.io` (another site: its portal's address), `ngsw-bypass: true`,
 `Content-Type: application/json`, and `Authorization: Bearer <JWT>` on every call except the SSO exchange.
 
 ## Authentication (SSO)
@@ -1255,3 +1255,15 @@ No new IOsense call. The page reads what it read before (`locationsOverview(orga
 - Replaces `FloorsStat` and `EquipmentTotal` of the earlier notes. Code: `frontend/src/components/locations/` (`LocationsPage.tsx`, `locationsModel.ts`, `locationIcons.tsx` and the files above), styles `.loc-*` in `frontend/src/app/globals.css`.
 - Tests: `frontend/src/tests/locationsBoard.spec.ts` (every building has its floors; a picked floor's devices and equipment are the server's own counts; card meter, cross, Escape, search and filter; no overflow at 390 px), `locationCards.spec.ts` (a 14-floor location grows the drawing, the meter and the totals; back to 6 floors), `locations.spec.ts`, `subUserManagement.spec.ts`, `sso.spec.ts`.
 - The IOsense session was renewed on 2026-12-14 with a new SSO token, through `GET /api/auth/sso` on port 4999 (the token is not kept here).
+
+## Any IOsense site, no address set (2026-12-14)
+
+No new IOsense call: `validateSSOToken` (`GET /api/retrieve-sso-token/{token}`) and every other call are the same, sent to another address. The user's rule: "the deployment will be on any organization instead of iosense.io, so make it dynamic so that there is no need to change the url on config". Their organisations can have their own IOsense portal and API on their own domain.
+
+- **The portal** that opens the app is the launch link's `?portal=`, else the page the browser came from (Referer), never a page of this app; it must be `https://` and a DNS name (no IP address, port or user name). A portal that sends no Referer can be named in its app link: `https://<this app>/?portal=https://iot.customer.com` (IOsense adds `&token=`).
+- **The sites tried** for the SSO token (`siteCandidates`): a portal under iosense.io, or none: `https://connector.iosense.io` with `organisation: https://iosense.io`, as before. A portal on another domain, e.g. `https://iot.customer.com`: `https://connector.iot.customer.com`, then `https://connector.customer.com` (header: the portal), then IOsense's own site. A site is passed over only when nothing IOsense answered there (no such address, no answer, a page that is not IOsense's JSON); an answer from IOsense, a refusal too, ends the search. Each site gets 12 s.
+- **After the sign-in**, a site other than IOsense's own is written down (`data/iosense-sites.json`, out of git) and every call of that session goes there (`siteOfToken`, bound when the session is read). Its organisation is kept as `<IOsense id>@<API host>` (e.g. `5b0d…@connector.customer.com`), so a site can never stand in for an organisation of another; IOsense's own organisations keep their plain id, so nothing saved before changes.
+- The sign-in page keeps the portal (`/login?portal=…`, a hidden field of the token box); without it, a browser signs in at the site it used before (its organisation cookie), else at IOsense's own.
+- `IOSENSE_BASE_URL` set: that API for every sign-in, no search. Neither the 4999 server nor the deployed copy sets it.
+- Code: `frontend/src/auth/iosenseSiteRules.ts` (rules), `iosenseSite.ts` (default site, sites written down, token → site), `services/iosense/client.ts`, `sso.ts`, `app/api/auth/sso/route.ts`, `proxy.ts`. Test: `frontend/src/tests/iosenseSite.spec.ts` (the rules; a launch from `https://iot.example.invalid` passes over its two connectors and IOsense's own site refuses the made-up token; nothing written down).
+- Not tested: a sign-in that IOsense on another domain accepts (no such site was at hand).

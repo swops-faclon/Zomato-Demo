@@ -11,7 +11,7 @@ const field = "mt-1.5 w-full rounded border border-[#CBD5E2] bg-white px-3 py-2 
  * user, a sub-user it set up gets the access it was given (api/auth/sso). A token works once, for
  * about 60 seconds, so the button is pressed once.
  */
-export function SsoSignIn({ next, error, admin = false }: { /** The page to open after the sign-in (checked on the server). */ next?: string; /** Why the last sign-in failed. */ error?: string; /** Shown for the Administration page. */ admin?: boolean }) {
+export function SsoSignIn({ next, error, admin = false, portal }: { /** The page to open after the sign-in (checked on the server). */ next?: string; /** Why the last sign-in failed. */ error?: string; /** Shown for the Administration page. */ admin?: boolean; /** The IOsense portal the page was opened for (?portal=): the token is exchanged at its site (checked on the server). */ portal?: string }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -47,6 +47,7 @@ export function SsoSignIn({ next, error, admin = false }: { /** The page to open
           <span className="mt-1.5 block text-[12px] font-normal leading-relaxed">A token works once, for about 60 seconds. Paste a fresh one and sign in at once.</span>
         </label>
         {next && next !== "/" ? <input type="hidden" name="next" value={next} /> : null}
+        {portal ? <input type="hidden" name="portal" value={portal} /> : null}
         <button type="submit" disabled={busy || !token.trim()} data-testid="sso-submit" className="min-h-[44px] cursor-pointer rounded bg-[#2F55D4] px-4 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
           {busy ? "Signing in…" : "Sign in"}
         </button>

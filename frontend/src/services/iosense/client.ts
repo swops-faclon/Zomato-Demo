@@ -1,10 +1,13 @@
 import "server-only";
-import { IOSENSE_BASE_URL, IOSENSE_ORGANISATION } from "@/auth/config";
+import { siteOfToken } from "@/auth/iosenseSite";
+import type { IOsenseSite } from "@/auth/iosenseSiteRules";
 
 export class IOsenseError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** IOsense itself answered (a JSON answer). False: no answer, or a page that is not IOsense's. */
+    readonly fromIOsense = false,
   ) {
     super(message);
     this.name = "IOsenseError";
@@ -21,23 +24,26 @@ interface RequestOptions {
   token?: string;
   body?: unknown;
   timeoutMs?: number;
+  /** The IOsense site to ask. Default: the site that issued the token (auth/iosenseSite.ts). */
+  site?: IOsenseSite;
 }
 
 /** One request to the IOsense connector API. Throws IOsenseError on any failure. */
 export async function iosenseRequest<T>(
   path: string,
-  { method = "GET", token, body, timeoutMs = 20000 }: RequestOptions = {},
+  { method = "GET", token, body, timeoutMs = 20000, site }: RequestOptions = {},
 ): Promise<T> {
+  const target = site ?? siteOfToken(token);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    organisation: IOSENSE_ORGANISATION,
+    organisation: target.organisation,
     "ngsw-bypass": "true",
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let res: Response;
   try {
-    res = await fetch(`${IOSENSE_BASE_URL}${path}`, {
+    res = await fetch(`${target.api}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -57,7 +63,7 @@ export async function iosenseRequest<T>(
 
   if (!res.ok || json === null || json.success === false) {
     const errors = Array.isArray(json?.errors) ? json.errors.join(", ") : "";
-    throw new IOsenseError(errors || `IOsense answered HTTP ${res.status}`, res.status);
+    throw new IOsenseError(errors || `IOsense answered HTTP ${res.status}`, res.status, json !== null);
   }
   return json as T;
 }

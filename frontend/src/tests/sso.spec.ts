@@ -630,8 +630,9 @@ test("the sign-in pages take an SSO token and nothing else; a token is never put
   const page = await context.newPage();
   for (const path of ["/login", "/signin", "/admin"]) {
     await page.goto(path);
-    await expect(page.getByTestId("sso-token"), path).toBeVisible();
+    // The page streams its form in place of the one drawn first: until React swaps them, the new one waits hidden in the page.
     await expect(page.locator("input:not([type=hidden])"), path).toHaveCount(1);
+    await expect(page.getByTestId("sso-token"), path).toBeVisible();
     await expect(page.locator("input[type=password]"), path).toHaveCount(0);
   }
   // A token IOsense refuses: back on the sign-in page with IOsense's reason, the token in no address.

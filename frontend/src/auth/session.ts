@@ -1,12 +1,14 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "./config";
+import { bindToken, siteOfOrganisation } from "./iosenseSite";
 import { ORG_COOKIE, readOrgCookie, readSharedSession } from "./sharedSession";
 
 export interface Session {
   /** IOsense JWT, stored without the "Bearer " prefix. */
   token: string;
   userId?: string;
+  /** The key the organisation is kept under: IOsense's id, with its site's API host for a site other than the default (auth/iosenseSiteRules.ts). */
   organisation?: string;
 }
 
@@ -38,7 +40,10 @@ export function decodeSession(raw: string | undefined): Session | null {
       typeof (parsed as Session).token === "string" &&
       (parsed as Session).token.length > 0
     ) {
-      return parsed as Session;
+      const session = parsed as Session;
+      // Its token goes to the IOsense site of its organisation, and only there.
+      bindToken(session.token, siteOfOrganisation(session.organisation));
+      return session;
     }
     return null;
   } catch {

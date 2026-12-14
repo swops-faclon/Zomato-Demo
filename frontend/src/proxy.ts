@@ -92,11 +92,23 @@ export function proxy(request: NextRequest) {
   if (ssoToken) {
     const rest = new URLSearchParams(searchParams);
     rest.delete("token");
+    // The IOsense portal that opened the app: named by the launch link (?portal=), else the page the
+    // browser came from. The sign-in exchanges the token at that portal's IOsense site (api/auth/sso).
+    let portal = rest.get("portal") || "";
+    rest.delete("portal");
+    if (!portal) {
+      try {
+        portal = new URL(request.headers.get("referer") || "").origin;
+      } catch {
+        portal = "";
+      }
+    }
     const next =
       pathname === "/login"
         ? rest.get("next") || "/"
         : pathname + (rest.size ? `?${rest}` : "");
     const callback = new URLSearchParams({ token: ssoToken, next });
+    if (portal) callback.set("portal", portal.slice(0, 300));
     return redirectTo(request, `/api/auth/sso?${callback}`);
   }
 
