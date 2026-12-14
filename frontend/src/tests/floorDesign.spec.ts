@@ -385,17 +385,22 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
       await expect(page.getByTestId(`design-slot-${a.id}-${kind}`)).toHaveAttribute("data-mapped", "false");
     }
   await expect(page.getByTestId("f4-layout")).toHaveCount(0);
-  // As on the 5th floor: the plan in a panel, "Zones:" and their names in their colours at its top left, and EDIT FLOOR
-  // LAYOUT at the right of them, in the same row.
+  // As on the 5th floor: over the floor plan (not over the card beside it), "Zones:" and their names in their colours at
+  // its top left, and EDIT FLOOR LAYOUT at its top right, in the same row.
   const panel = page.getByTestId("design-floor-panel");
   const legend = panel.getByTestId("design-zones-legend");
   await expect(legend).toHaveText(/^Zones:\s*Zone A\s*Zone B\s*Zone C$/);
   const zoneEdit = panel.getByTestId("f4-design-zones");
   await expect(zoneEdit).toHaveText("EDIT FLOOR LAYOUT");
-  const [legendBox, editBox, panelBox] = [(await legend.boundingBox())!, (await zoneEdit.boundingBox())!, (await panel.boundingBox())!];
-  expect(editBox.x).toBeGreaterThan(legendBox.x + legendBox.width);
-  expect(Math.abs(editBox.y - legendBox.y)).toBeLessThan(6);
-  expect(panelBox.x + panelBox.width - (editBox.x + editBox.width)).toBeLessThan(30);
+  const planShown = page.getByTestId("design-plan");
+  await expect
+    .poll(async () => {
+      const [l, e, p] = [(await legend.boundingBox())!, (await zoneEdit.boundingBox())!, (await planShown.boundingBox())!];
+      return [Math.abs(l.x - p.x) < 2, Math.abs(e.x + e.width - (p.x + p.width)) < 2, e.x > l.x + l.width, Math.abs(e.y - l.y) < 6, e.y + e.height < p.y];
+    })
+    .toEqual([true, true, true, true, true]);
+  const energyCard = (await page.locator('[data-testid^="design-card-"][data-title="Total Consumption"]').boundingBox())!;
+  expect((await zoneEdit.boundingBox())!.x + (await zoneEdit.boundingBox())!.width).toBeLessThan(energyCard.x);
 
   // Zone A's temperature and humidity are mapped to a real sensor: their values are written in Zone A's boxes.
   const options = await json<{ devices: { devID: string; sensors: { sensorId: string }[] }[] }>(`${api}/options`);

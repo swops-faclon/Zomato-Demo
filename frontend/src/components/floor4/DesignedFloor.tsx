@@ -54,6 +54,7 @@ export function DesignedFloor({
   earlierLabel,
   onOpen,
   popups,
+  onPlanPlace,
 }: {
   design: FloorDesign;
   image: string | null;
@@ -69,6 +70,8 @@ export function DesignedFloor({
   earlierLabel: string;
   onOpen: OpenTrend;
   popups: DesignPopups;
+  /** Where the floor plan is across the page (from the left of this drawing, and its width, in pixels): the zones' row above it lines up with it. */
+  onPlanPlace?: (place: { left: number; width: number } | null) => void;
 }) {
   const space = useRef<HTMLDivElement>(null);
   // The scale across and down, and the size the design takes on the page.
@@ -92,6 +95,11 @@ export function DesignedFloor({
     observer.observe(el);
     return () => observer.disconnect();
   }, [frame.w, frame.h]);
+  const plan = design.plan;
+  useEffect(() => {
+    if (!onPlanPlace) return;
+    onPlanPlace(scale && plan ? { left: Math.round(plan.x * scale.x), width: Math.round(plan.w * scale.x) } : null);
+  }, [scale, plan, onPlanPlace]);
 
   const colorOf = (status: DesignStatus) => design.legend?.items.find((i) => i.status === status)?.color ?? STATUS_COLOR[status];
   const reading = (id: string) => (mapping[id] ? values[id] : undefined);

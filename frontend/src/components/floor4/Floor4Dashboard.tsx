@@ -87,6 +87,9 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [zoning, setZoning] = useState(false);
   const designPlan = design?.plan ? { ...design, plan: design.plan } : null;
   // The zones of a design floor named above its plan, in their colours, as on the 5th floor.
+  // Where the plan of a design floor is across the page: the row of its zones and EDIT FLOOR LAYOUT is over it.
+  const [planPlace, setPlanPlace] = useState<{ left: number; width: number } | null>(null);
+  const keepPlanPlace = useCallback((next: { left: number; width: number } | null) => setPlanPlace((old) => (old?.left === next?.left && old?.width === next?.width ? old : next)), []);
   const designLegend = (design?.areas ?? []).flatMap((a) => (a.zone ? [{ label: a.name, color: zoneAccent(a.zone.color) }] : []));
   // EDIT FLOOR LAYOUT of a design floor: where the 5th floor has it, at the right of the zones' names.
   const zoneEdit =
@@ -435,13 +438,14 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           ) : null}
           <Panel testId="design-floor-panel" className="flex-1 !p-5">
             {designLegend.length || zoneEdit ? (
-              // As on the 5th floor: the zones' names at the left, EDIT FLOOR LAYOUT at the right.
-              <div data-testid="design-plan-bar" className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3 [&>ul]:mb-0 [&>ul]:min-w-0 [&>ul]:shrink">
+              // As on the 5th floor: over the floor plan, the zones' names at its left and EDIT FLOOR LAYOUT at its
+              // right (not over the cards beside the plan).
+              <div data-testid="design-plan-bar" style={planPlace ? { marginLeft: planPlace.left, width: planPlace.width } : undefined} className="mb-3 flex max-w-full shrink-0 flex-wrap items-start justify-between gap-3 self-start [&>ul]:mb-0 [&>ul]:min-w-0 [&>ul]:shrink">
                 {designLegend.length ? <ZoneLegend zones={designLegend} testId="design-zones-legend" /> : <span />}
                 {zoneEdit}
               </div>
             ) : null}
-            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => setTrendOpen({ title, parts })} popups={designPopups} />
+            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => setTrendOpen({ title, parts })} popups={designPopups} onPlanPlace={keepPlanPlace} />
           </Panel>
         </>
       ) : (
