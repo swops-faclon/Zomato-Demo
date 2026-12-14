@@ -33,9 +33,9 @@ const textTop = (y: number, size: number) => y - size * 0.17;
 
 /**
  * A floor's page drawn from its uploaded design (design.ts): every card, tile, the plan, its legend and
- * the names on it in the design's own places and colours, scaled as one to the space of the page: on a wide
- * screen it fills that space, width and height, with no empty sides and no scrolling; on a narrow one it fits the
- * width in proportion and the page scrolls. A tile
+ * the names on it in the design's own places and colours, scaled as one to the space of the page and never
+ * stretched (its proportions are the picture's): on a wide screen it is as large as fits that space, with no
+ * scrolling, in the middle across; on a narrow one it fits the width and the page scrolls. A tile
  * or a name that is mapped (EDIT) shows the live value of its device and sensor; one that is not shows a
  * dash. As on the 5th floor: a name on the plan opens its zone pop-up (Temperature and Humidity), a meter of an
  * energy card its energy pop-up, an AHU, CSU, VRV unit or Yoga location with pop-up settings its pop-up; an AHU,
@@ -74,8 +74,8 @@ export function DesignedFloor({
   onPlanPlace?: (place: { left: number; width: number } | null) => void;
 }) {
   const space = useRef<HTMLDivElement>(null);
-  // The scale across and down, and the size the design takes on the page.
-  const [scale, setScale] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  // The scale (the same across and down), the size the design takes on the page, and where it starts across.
+  const [scale, setScale] = useState<{ x: number; y: number; w: number; h: number; left: number } | null>(null);
   const { frame } = design;
   useEffect(() => {
     const el = space.current;
@@ -83,12 +83,13 @@ export function DesignedFloor({
     const fit = () => {
       const width = el.clientWidth;
       const height = el.clientHeight;
-      // Wide screen: the design is stretched to the space under the header, across and down each to its own scale,
-      // so it fills the screen (its proportions change a little). Narrow screen: it fits the width in proportion.
-      const fill = window.matchMedia("(min-width: 1024px)").matches && height > 120;
-      const x = width / frame.w;
-      const y = fill ? height / frame.h : x;
-      setScale(x > 0 && y > 0 && Number.isFinite(x) && Number.isFinite(y) ? { x, y, w: width, h: fill ? height : frame.h * x } : { x: 1, y: 1, w: frame.w, h: frame.h });
+      // Wide screen: as large as the space under the header holds, width and height, in its own proportions (a
+      // plan is never stretched), in the middle across. Narrow screen: it fits the width and the page scrolls.
+      const wide = window.matchMedia("(min-width: 1024px)").matches && height > 120;
+      const k = wide ? Math.min(width / frame.w, height / frame.h) : width / frame.w;
+      if (!(k > 0 && Number.isFinite(k))) return setScale({ x: 1, y: 1, w: frame.w, h: frame.h, left: 0 });
+      const w = frame.w * k;
+      setScale({ x: k, y: k, w, h: frame.h * k, left: Math.max(0, (width - w) / 2) });
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -98,7 +99,7 @@ export function DesignedFloor({
   const plan = design.plan;
   useEffect(() => {
     if (!onPlanPlace) return;
-    onPlanPlace(scale && plan ? { left: Math.round(plan.x * scale.x), width: Math.round(plan.w * scale.x) } : null);
+    onPlanPlace(scale && plan ? { left: Math.round(scale.left + plan.x * scale.x), width: Math.round(plan.w * scale.x) } : null);
   }, [scale, plan, onPlanPlace]);
 
   const colorOf = (status: DesignStatus) => design.legend?.items.find((i) => i.status === status)?.color ?? STATUS_COLOR[status];

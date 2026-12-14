@@ -165,22 +165,29 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   expect(ups.x).toBeGreaterThan(water.x + water.width - 2);
   expect(ahu.y).toBeGreaterThan(energy.y + energy.height - 2);
   expect(Math.abs(energy.width / water.width - 580 / 300)).toBeLessThan(0.03);
-  // The design fills the width of a wide screen.
+  // The design is large on a wide screen.
   expect(Number(await drawn.getAttribute("data-scale"))).toBeGreaterThan(0.75);
-  // On a wide screen it fills the whole space under the header, across and down, and the page does not scroll:
-  // on this 1920 × 1080 window and on a laptop's 1366 × 768 one.
-  const fills = async () => {
+  // On a wide screen it is never stretched (one scale across and down, the picture's proportions) and is as large as
+  // the space under the header holds: as wide or as high as it, in the middle across, and the page does not scroll.
+  // On this 1920 × 1080 window and on a laptop's 1366 × 768 one.
+  const fits = async () => {
     const space = (await page.getByTestId("design-space").boundingBox())!;
     const shown = (await drawn.boundingBox())!;
-    expect(Math.abs(shown.width - space.width)).toBeLessThan(1.5);
-    expect(Math.abs(shown.height - space.height)).toBeLessThan(1.5);
-    expect(Math.abs(shown.x - space.x) + Math.abs(shown.y - space.y)).toBeLessThan(1.5);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const scroll = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth);
+    return {
+      same: (await drawn.getAttribute("data-scale")) === (await drawn.getAttribute("data-scale-y")),
+      proportions: Math.abs(shown.width / shown.height - design.frame.w / design.frame.h) < 0.01,
+      inside: shown.x >= space.x - 1 && shown.y >= space.y - 1 && shown.x + shown.width <= space.x + space.width + 1 && shown.y + shown.height <= space.y + space.height + 1,
+      touches: Math.abs(shown.width - space.width) < 1.5 || Math.abs(shown.height - space.height) < 1.5,
+      middle: Math.abs(shown.x - space.x - (space.x + space.width - shown.x - shown.width)) < 1.5,
+      top: Math.abs(shown.y - space.y) < 1.5,
+      scroll,
+    };
   };
-  await fills();
+  const fitted = { same: true, proportions: true, inside: true, touches: true, middle: true, top: true, scroll: true };
+  await expect.poll(fits).toEqual(fitted);
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect.poll(async () => Math.round((await drawn.boundingBox())!.width)).toBe(Math.round((await page.getByTestId("design-space").boundingBox())!.width));
-  await fills();
+  await expect.poll(fits).toEqual(fitted);
   // On a phone it keeps its proportions, as wide as its panel, and the page scrolls down to the rest.
   await page.setViewportSize({ width: 390, height: 844 });
   const spaceWidth = () => page.getByTestId("design-space").evaluate((el) => el.clientWidth);
