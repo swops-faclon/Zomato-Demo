@@ -102,9 +102,14 @@ export interface DesignSlot {
   box: DesignBox;
   /** Where the value starts, from the box's left side (after the icon drawn in it). */
   textX: number;
+  /** The box is not on the picture (it was placed in EDIT FLOOR LAYOUT): the page draws it, with its icon. */
+  drawn?: boolean;
 }
 
-/** A zone drawn on the plan in a colour: the colour and its boundary (corner points, in the design's units). */
+/**
+ * A zone of the plan: its colour (a strong colour, as the 5th floor's zones: its name, its outline in EDIT FLOOR
+ * LAYOUT and the colour it takes under the pointer) and its boundary (corner points, in the design's units).
+ */
 export interface DesignZone {
   color: string;
   outline: [number, number][];

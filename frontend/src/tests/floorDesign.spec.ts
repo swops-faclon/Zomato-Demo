@@ -181,9 +181,11 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   await page.setViewportSize({ width: 1366, height: 768 });
   await expect.poll(async () => Math.round((await drawn.boundingBox())!.width)).toBe(Math.round((await page.getByTestId("design-space").boundingBox())!.width));
   await fills();
-  // On a phone it keeps its proportions, as wide as the screen, and the page scrolls down to the rest.
+  // On a phone it keeps its proportions, as wide as its panel, and the page scrolls down to the rest.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(async () => Number(await drawn.getAttribute("data-scale")).toFixed(4)).toBe((390 / design.frame.w).toFixed(4));
+  const spaceWidth = () => page.getByTestId("design-space").evaluate((el) => el.clientWidth);
+  await expect.poll(async () => Number(await drawn.getAttribute("data-scale")).toFixed(4)).toBe(((await spaceWidth()) / design.frame.w).toFixed(4));
+  expect(await spaceWidth()).toBeGreaterThan(330);
   expect(await drawn.getAttribute("data-scale-y")).toBe(await drawn.getAttribute("data-scale"));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -347,11 +349,12 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
   const { design } = await json<{ design: FloorDesign }>(`${api}/design`);
   expect(design.sections.map((s) => s.title)).toEqual(["Total Consumption"]);
   expect(design.notes).toEqual([]);
-  // Each coloured zone with its name, its boundary (Zone A is L-shaped) and its two boxes; no other name.
+  // Each coloured zone with its name, its boundary (Zone A is L-shaped) and its two boxes; no other name. A zone's
+  // colour is the zone palette's colour of its tint (red, blue and green), as the 5th floor's zones have.
   expect(design.areas.map((a) => [a.name, a.zone?.color, Object.keys(a.slots ?? {}).sort(), !!a.showName])).toEqual([
-    ["Zone A", "#FDE4E4", ["humidity", "temperature"], false],
-    ["Zone B", "#E5F0FE", ["humidity", "temperature"], false],
-    ["Zone C", "#E5FEEB", ["humidity", "temperature"], false],
+    ["Zone A", "#D91200", ["humidity", "temperature"], false],
+    ["Zone B", "#1A76F9", ["humidity", "temperature"], false],
+    ["Zone C", "#0A8A26", ["humidity", "temperature"], false],
   ]);
   const [zoneA, zoneB, zoneC] = design.areas;
   expect(zoneA.zone!.outline.length).toBeGreaterThanOrEqual(6);
@@ -381,8 +384,18 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
       await expect(page.getByTestId(`design-slot-${a.id}-${kind}`)).toHaveText("—");
       await expect(page.getByTestId(`design-slot-${a.id}-${kind}`)).toHaveAttribute("data-mapped", "false");
     }
-  await expect(page.getByTestId("f4-design-zones")).toHaveText("EDIT FLOOR LAYOUT");
   await expect(page.getByTestId("f4-layout")).toHaveCount(0);
+  // As on the 5th floor: the plan in a panel, "Zones:" and their names in their colours at its top left, and EDIT FLOOR
+  // LAYOUT at the right of them, in the same row.
+  const panel = page.getByTestId("design-floor-panel");
+  const legend = panel.getByTestId("design-zones-legend");
+  await expect(legend).toHaveText(/^Zones:\s*Zone A\s*Zone B\s*Zone C$/);
+  const zoneEdit = panel.getByTestId("f4-design-zones");
+  await expect(zoneEdit).toHaveText("EDIT FLOOR LAYOUT");
+  const [legendBox, editBox, panelBox] = [(await legend.boundingBox())!, (await zoneEdit.boundingBox())!, (await panel.boundingBox())!];
+  expect(editBox.x).toBeGreaterThan(legendBox.x + legendBox.width);
+  expect(Math.abs(editBox.y - legendBox.y)).toBeLessThan(6);
+  expect(panelBox.x + panelBox.width - (editBox.x + editBox.width)).toBeLessThan(30);
 
   // Zone A's temperature and humidity are mapped to a real sensor: their values are written in Zone A's boxes.
   const options = await json<{ devices: { devID: string; sensors: { sensorId: string }[] }[] }>(`${api}/options`);
@@ -411,9 +424,19 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
     })
     .toBe(true);
 
-  // A press anywhere in a zone (away from its name and boxes) opens the zone's pop-up.
+  // The 5th floor's hover: a zone takes its own colour under the pointer (15 %), and on its name or boxes.
   const polygon = page.getByTestId(`design-zone-${zoneC.id}`);
+  const opacity = (id: string) => page.getByTestId(`design-zone-${id}`).evaluate((el) => getComputedStyle(el).fillOpacity);
+  await expect(polygon).toHaveAttribute("fill", "#0A8A26");
+  expect(await opacity(zoneC.id)).toBe("0");
   const polyBox = (await polygon.boundingBox())!;
+  await polygon.hover({ position: { x: polyBox.width * 0.9, y: polyBox.height * 0.8 } });
+  await expect.poll(() => opacity(zoneC.id)).toBe("0.15");
+  expect(await opacity(zoneA.id)).toBe("0");
+  await page.getByTestId(`design-slot-${zoneA.id}-temperature`).hover();
+  await expect.poll(() => opacity(zoneA.id)).toBe("0.15");
+  await expect.poll(() => opacity(zoneC.id)).toBe("0");
+  // A press anywhere in a zone (away from its name and boxes) opens the zone's pop-up.
   await polygon.click({ position: { x: polyBox.width * 0.9, y: polyBox.height * 0.8 } });
   await expect(page.getByTestId("zone-title")).toHaveText("Zone C");
   await page.getByTestId("zone-close").click();
@@ -424,12 +447,15 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
   await expect(page.getByTestId("zone-dialog")).toHaveAttribute("data-device", device.devID);
   await page.getByTestId("zone-close").click();
 
-  // EDIT FLOOR LAYOUT: a zone renamed, a box taken away, a corner moved and a new zone drawn with its temperature box.
-  await page.getByTestId("f4-design-zones").click();
+  // EDIT FLOOR LAYOUT, with the 5th floor's functions: a zone renamed, given another colour, a box taken away, a
+  // corner moved, and a new zone added (its name and two boxes are placed by the page) with its boundary drawn.
+  await zoneEdit.click();
   const editor = page.getByTestId("design-zones-edit");
   await expect(editor).toHaveAttribute("data-zones", "3");
+  await expect(page.getByTestId(`design-zones-row-${zoneB.id}`)).toHaveAttribute("data-color", "#1A76F9");
   await page.getByTestId(`design-zones-name-${zoneC.id}`).fill("Zone C (Lab)");
   await page.getByTestId(`design-zones-slot-remove-${zoneB.id}-humidity`).click();
+  await page.getByTestId(`design-zones-color-${zoneB.id}-8501EB`).click();
   await page.getByTestId(`design-zones-name-${zoneB.id}`).click();
   await expect(page.getByTestId(`design-zones-area-${zoneB.id}`)).toHaveAttribute("data-selected", "true");
   const corner = page.getByTestId(`design-zones-corner-${zoneB.id}-0`);
@@ -439,46 +465,70 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
   await page.mouse.move(at.x + at.width / 2 + 30, at.y + at.height / 2 + 20, { steps: 5 });
   await page.mouse.up();
   await page.getByTestId("design-zones-add").click();
-  await expect(page.getByTestId("design-zones-drawing")).toBeVisible();
+  const fresh = page.getByTestId("design-zones-row-new-0");
+  await expect(fresh).toHaveAttribute("data-slots", "temperature,humidity");
+  await expect(page.getByTestId("design-zones-name-new-0")).toBeFocused();
+  await page.getByTestId("design-zones-name-new-0").fill("Zone 4");
+  await page.getByTestId("design-zones-draw-new-0").click();
+  await expect(page.getByTestId("design-zones-canvas")).toHaveAttribute("data-drawing", "new-0");
   const canvas = (await page.getByTestId("design-zones-canvas").boundingBox())!;
   for (const [fx, fy] of [[0.6, 0.3], [0.8, 0.3], [0.8, 0.5], [0.6, 0.5]]) await page.mouse.click(canvas.x + canvas.width * fx, canvas.y + canvas.height * fy);
+  await expect(page.getByTestId("design-zones-boundary-new-0")).toHaveText("Boundary: 4 corners so far");
   await page.getByTestId("design-zones-finish").click();
-  await expect(page.getByTestId("design-zones-drawing")).toHaveCount(0);
-  await expect(page.getByTestId("design-zones-row-new-1")).toHaveAttribute("data-name", "Zone 4");
-  await page.getByTestId("design-zones-add-slot-new-1-temperature").click();
-  await expect(page.getByTestId("design-zones-row-new-1")).toHaveAttribute("data-slots", "temperature");
+  await expect(page.getByTestId("design-zones-boundary-new-0")).toHaveText("Boundary: 4 corners");
   await expect(editor).toHaveAttribute("data-zones", "4");
   await page.getByTestId("design-zones-save").click();
   await expect(editor).toHaveCount(0);
   const saved = (await json<{ design: FloorDesign }>(`${api}/design`)).design;
-  expect(saved.areas.map((a) => [a.name, Object.keys(a.slots ?? {}).sort(), !!a.showName])).toEqual([
-    ["Zone A", ["humidity", "temperature"], false],
-    ["Zone B", ["temperature"], false],
-    ["Zone C (Lab)", ["humidity", "temperature"], false],
-    ["Zone 4", ["temperature"], true],
+  expect(saved.areas.map((a) => [a.name, a.zone?.color, Object.keys(a.slots ?? {}).sort(), !!a.showName])).toEqual([
+    ["Zone A", "#D91200", ["humidity", "temperature"], false],
+    ["Zone B", "#8501EB", ["temperature"], false],
+    ["Zone C (Lab)", "#0A8A26", ["humidity", "temperature"], false],
+    ["Zone 4", "#1A76F9", ["humidity", "temperature"], true],
   ]);
   expect(saved.areas.slice(0, 3).map((a) => a.id)).toEqual([zoneA.id, zoneB.id, zoneC.id]);
   const added = saved.areas[3];
   expect(added.id).toMatch(/^da[a-f0-9]{10}$/);
   expect(added.zone!.outline.length).toBe(4);
+  expect([added.slots!.humidity!.drawn, added.slots!.temperature!.drawn, zoneA.slots!.temperature!.drawn]).toEqual([true, true, undefined]);
   expect(saved.areas[1].zone!.outline[0][0]).toBeGreaterThan(zoneB.zone!.outline[0][0] + 5);
   expect(saved.sections).toEqual(design.sections);
   // Zone A keeps its mapping.
   expect(Object.keys(await json<Record<string, unknown>>(`${api}/mapping`)).sort()).toEqual([humidity, temperature].sort());
   await expect(page.getByTestId("designed-floor")).toHaveAttribute("data-areas", "4");
+  await expect(legend).toHaveText(/^Zones:\s*Zone A\s*Zone B\s*Zone C \(Lab\)\s*Zone 4$/);
+  await expect(page.getByTestId(`design-zone-${zoneB.id}`)).toHaveAttribute("fill", "#8501EB");
   await expect(page.getByTestId(`design-area-name-${added.id}`)).toHaveText("Zone 4");
-  await expect(page.getByTestId(`design-slot-${added.id}-temperature`)).toHaveText("—");
+  for (const kind of ["temperature", "humidity"]) {
+    await expect(page.getByTestId(`design-slot-${added.id}-${kind}`)).toHaveText("—");
+    await expect(page.getByTestId(`design-slot-${added.id}-${kind}`)).toHaveAttribute("data-drawn", "true");
+  }
+  await expect(page.getByTestId(`design-slot-${zoneA.id}-temperature`)).toHaveAttribute("data-drawn", "false");
   await expect(page.getByTestId(`design-slot-${zoneB.id}-humidity`)).toHaveCount(0);
 
   // Read from the picture again: its three zones and six boxes; cancelled, nothing changes.
-  await page.getByTestId("f4-design-zones").click();
+  await zoneEdit.click();
   await page.getByTestId("design-zones-read").click();
-  await expect(page.getByTestId("design-zones-notes")).toContainText("3 zones and 6 reading boxes were found on the plan", { timeout: 90_000 });
+  await expect(page.getByTestId("design-zones-notice")).toContainText("3 zones and 6 reading boxes were found on the plan", { timeout: 90_000 });
   await expect(editor).toHaveAttribute("data-zones", "3");
   await expect(page.getByTestId(`design-zones-row-${zoneA.id}`)).toHaveAttribute("data-slots", "temperature,humidity");
   await page.getByTestId("design-zones-cancel").click();
   await expect(editor).toHaveCount(0);
   expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(4);
+
+  // Change image: the new picture of the plan is saved, and its zones are read at once, to be checked and saved.
+  await zoneEdit.click();
+  await page.getByTestId("design-zones-image").click();
+  const planOnly = Buffer.from(zonesSvg().toString().replace('width="1600" height="900" viewBox="0 0 1600 900"', 'width="969" height="589" viewBox="16.4 76.4 969.2 589.2"'));
+  await page.getByTestId("f4-image-file").setInputFiles({ name: "8th-floor-plan.svg", mimeType: "image/svg+xml", buffer: planOnly });
+  await page.getByTestId("f4-image-save").click();
+  await expect(page.getByTestId("f4-image-panel")).toHaveCount(0);
+  await expect(page.getByTestId("design-zones-notice")).toContainText("3 zones and 6 reading boxes were found on the plan", { timeout: 90_000 });
+  await expect(page.getByTestId(`design-zones-row-${zoneA.id}`)).toHaveAttribute("data-name", "Zone A");
+  await page.getByTestId("design-zones-save").click();
+  await expect(editor).toHaveCount(0);
+  expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.map((a) => a.name)).toEqual(["Zone A", "Zone B", "Zone C"]);
+  await expect(page.getByTestId("design-plan").locator("img")).toHaveAttribute("src", /\/image\?v=\d+$/);
 
   // What is not a zone is refused, and nothing is saved.
   const put = (areas: unknown) => page.request.put(`${api}/design-zones`, { data: { areas } });
@@ -486,7 +536,7 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
   expect((await put([{ id: zoneA.id, name: "Zone A", box: zoneA.box, zone: { color: "#FDE4E4", outline: [[1, 1], [2, 2]] } }])).status()).toBe(400);
   expect((await put([{ id: zoneA.id, name: "Zone A", box: zoneA.box, zone: { color: "red", outline: zoneA.zone!.outline } }])).status()).toBe(400);
   expect((await put("no")).status()).toBe(400);
-  expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(4);
+  expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(3);
 
   expect((await page.request.delete(`/api/floors/${eight.id}`)).ok()).toBe(true);
   expect(errors).toEqual([]);

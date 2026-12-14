@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { createWorker, OEM, PSM } from "tesseract.js";
 import { DESIGN_AREA_MAX, DESIGN_ITEM_MAX, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_SECTION_MAX, statusOfWord, type DesignArea, type DesignBox, type DesignItem, type DesignKind, type DesignLegend, type DesignReading, type DesignSection, type DesignSlot, type FloorDesign } from "./design";
 import { distanceToOutline, findPlanZones, insideOutline } from "./planZones";
+import { zoneAccent } from "./zoneColors";
 
 /**
  * Reads an uploaded picture of a floor's dashboard design (PNG, JPG or SVG) on this server, with no
@@ -902,7 +903,7 @@ async function planAreas(r: Raster, plan: PxBox, allLines: Line[], raw: Word[], 
           id: idFor(a.name),
           name: a.name,
           box: a.box,
-          zone: { color: hex(a.z.color), outline: simplified(a.z.outline.map(([x, y]) => place(x, y))) },
+          zone: { color: zoneAccent(hex(a.z.color)), outline: simplified(a.z.outline.map(([x, y]) => place(x, y))) },
           ...(Object.keys(a.own).length ? { slots: a.own } : {}),
           ...(a.line ? {} : { showName: true }),
         }),

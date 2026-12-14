@@ -7,7 +7,8 @@ import { ComparisonCard } from "@/components/dashboard/ConsumptionCard";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { EnergyCard } from "@/components/dashboard/EnergyCard";
 import { defaultEnergyPrefs, EnergyDetail, type EnergyPrefs } from "@/components/dashboard/EnergyDetail";
-import { FloorPlan } from "@/components/dashboard/FloorPlan";
+import { FloorPlan, ZoneLegend } from "@/components/dashboard/FloorPlan";
+import { Panel } from "@/components/dashboard/Panel";
 import { HvacCard } from "@/components/dashboard/HvacCard";
 import { ZoneDetail } from "@/components/dashboard/ZoneDetail";
 import { TimePicker } from "@/components/dashboard/TimePicker";
@@ -29,6 +30,7 @@ import { comparisonPeriod, presetPeriod } from "@/services/dashboard/period";
 import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
 import { DesignEdit } from "./DesignEdit";
 import { DesignZonesEdit } from "./DesignZonesEdit";
+import { zoneAccent } from "@/services/dashboard/zoneColors";
 import { DesignedFloor } from "./DesignedFloor";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
@@ -84,6 +86,15 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   // EDIT FLOOR LAYOUT of a design floor: the zones of its plan and the boxes of their readings.
   const [zoning, setZoning] = useState(false);
   const designPlan = design?.plan ? { ...design, plan: design.plan } : null;
+  // The zones of a design floor named above its plan, in their colours, as on the 5th floor.
+  const designLegend = (design?.areas ?? []).flatMap((a) => (a.zone ? [{ label: a.name, color: zoneAccent(a.zone.color) }] : []));
+  // EDIT FLOOR LAYOUT of a design floor: where the 5th floor has it, at the right of the zones' names.
+  const zoneEdit =
+    floor && live && mayEdit && designPlan ? (
+      <button type="button" data-testid="f4-design-zones" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setZoning(true)} className={button}>
+        EDIT FLOOR LAYOUT
+      </button>
+    ) : null;
   // An added floor whose picture was not read yet: EDIT FLOOR LAYOUT opens once with the reading of the picture.
   const [autoRead, setAutoRead] = useState(false);
   const untouched = !!floor && !!image && !design && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0;
@@ -381,11 +392,6 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                     {design ? "EDIT DESIGN" : "UPLOAD DESIGN"}
                   </button>
                 ) : null}
-                {floor && live && designPlan ? (
-                  <button type="button" data-testid="f4-design-zones" aria-haspopup="dialog" title="The zones of the floor plan and the boxes in which their temperature and humidity are written" onClick={() => setZoning(true)} className={button}>
-                    EDIT FLOOR LAYOUT
-                  </button>
-                ) : null}
                 {design ? null : (
                   <button type="button" data-testid="f4-layout" aria-haspopup="dialog" onClick={() => setArranging(true)} className={button}>
                     EDIT LAYOUT
@@ -427,7 +433,16 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
               {startError ? <p role="alert" data-testid="f4-template-error" className="w-full text-[#B42318]">{startError}</p> : null}
             </div>
           ) : null}
-          <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => setTrendOpen({ title, parts })} popups={designPopups} />
+          <Panel testId="design-floor-panel" className="flex-1 !p-5">
+            {designLegend.length || zoneEdit ? (
+              // As on the 5th floor: the zones' names at the left, EDIT FLOOR LAYOUT at the right.
+              <div data-testid="design-plan-bar" className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3 [&>ul]:mb-0 [&>ul]:min-w-0 [&>ul]:shrink">
+                {designLegend.length ? <ZoneLegend zones={designLegend} testId="design-zones-legend" /> : <span />}
+                {zoneEdit}
+              </div>
+            ) : null}
+            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => setTrendOpen({ title, parts })} popups={designPopups} />
+          </Panel>
         </>
       ) : (
       <div className={`flex min-h-0 flex-1 flex-col gap-3 ${showSide ? "lg:grid lg:grid-cols-[1247fr_521fr]" : ""}`}>
@@ -483,7 +498,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
         </div>}
       </div>
       )}
-      {zoning && designPlan ? <DesignZonesEdit api={api} name={info.name} design={designPlan} image={image} onSaved={onDesignSaved} onClose={() => setZoning(false)} /> : null}
+      {zoning && designPlan ? <DesignZonesEdit api={api} name={info.name} design={designPlan} image={image} onImage={onImage} onSaved={onDesignSaved} onClose={() => setZoning(false)} /> : null}
       {designing ? <DesignEdit api={api} name={info.name} design={design} onSaved={onDesignSaved} onClose={() => setDesigning(false)} /> : null}
       {editing ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
       {zoneOpenId && zoneConfig ? <ZoneDetail key={zoneOpenId} zone={zoneOpenId as CalloutId} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}

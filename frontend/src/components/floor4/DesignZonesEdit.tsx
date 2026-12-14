@@ -1,79 +1,76 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { DESIGN_AREA_MAX, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, type DesignArea, type DesignBox, type DesignReading, type DesignSlot, type FloorDesign } from "@/services/dashboard/design";
-import type { Floor4Layout, Floor4Mapping } from "@/services/dashboard/floor4";
+import { FLOOR4_ZONE_COLORS, type Floor4Layout, type Floor4Mapping } from "@/services/dashboard/floor4";
+import { zoneAccent } from "@/services/dashboard/zoneColors";
+import { Floor4ImageEdit } from "./Floor4ImageEdit";
 
 type Point = [number, number];
-type Drag =
-  | { kind: "corner"; id: string; index: number }
-  | { kind: "name"; id: string; dx: number; dy: number }
-  | { kind: "slot"; id: string; reading: DesignReading; dx: number; dy: number }
-  | { kind: "size"; id: string; reading: DesignReading }
-  | { kind: "zone"; id: string; from: Point };
+/** One zone (or name on the plan) while the window is open. `id` is empty for a zone that was added here. */
+interface Draft {
+  key: string;
+  id: string;
+  name: string;
+  color: string;
+  /** Where its name is on the plan. */
+  box: DesignBox;
+  /** The corners of its boundary; none when it has no boundary. */
+  outline: Point[];
+  slots: Partial<Record<DesignReading, DesignSlot>>;
+  showName: boolean;
+}
+type Held =
+  | { kind: "corner"; key: string; index: number }
+  | { kind: "name"; key: string; dx: number; dy: number }
+  | { kind: "slot"; key: string; reading: DesignReading; dx: number; dy: number }
+  | { kind: "size"; key: string; reading: DesignReading };
 
 const READING_NAME: Record<DesignReading, string> = { temperature: "Temperature", humidity: "Humidity" };
-const READING_COLOR: Record<DesignReading, string> = { temperature: "#D92D20", humidity: "#1570EF" };
-const NEW_ZONE_COLOR = "#E5F0FE";
-const field = "min-w-0 flex-1 rounded border border-[#CBD5E2] bg-white px-2 py-1 text-[13.5px] text-[#192839] outline-none focus:border-[#2F55D4] focus:shadow-[0_0_0_3px_rgba(47,85,212,0.15)]";
-const chip = "cursor-pointer rounded border border-[#CBD5E2] bg-white px-2 py-0.5 font-semibold text-[#2F55D4] hover:bg-[#E6EBFA] disabled:cursor-not-allowed disabled:opacity-50";
 const tenth = (n: number) => Math.round(n * 10) / 10;
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi);
-const clone = (areas: DesignArea[]): DesignArea[] => JSON.parse(JSON.stringify(areas)) as DesignArea[];
-
-/** A strong colour of a zone's light tint, to draw its boundary in: the tint's hue, darker. */
-function strong(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  const max = Math.max(r, g, b);
-  const d = max - Math.min(r, g, b);
-  if (d < 6) return "#475467";
-  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return `hsl(${Math.round(h * 60)} 72% 40%)`;
-}
-
-/** The smallest box around a boundary. */
-function boundsOf(points: Point[]): DesignBox {
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-}
-
-/** An area moved as one: its name, its boundary and its reading boxes. */
-function moved(a: DesignArea, dx: number, dy: number): DesignArea {
-  const box = (b: DesignBox) => ({ ...b, x: tenth(b.x + dx), y: tenth(b.y + dy) });
-  return {
-    ...a,
-    box: box(a.box),
-    ...(a.zone ? { zone: { ...a.zone, outline: a.zone.outline.map(([x, y]) => [tenth(x + dx), tenth(y + dy)] as Point) } } : {}),
-    ...(a.slots ? { slots: Object.fromEntries(Object.entries(a.slots).map(([k, s]) => [k, { ...s, box: box(s.box) }])) } : {}),
-  };
+const freeColor = (drafts: Draft[]) => FLOOR4_ZONE_COLORS.find((c) => !drafts.some((d) => d.color === c)) ?? FLOOR4_ZONE_COLORS[drafts.length % FLOOR4_ZONE_COLORS.length];
+function draftsOf(areas: DesignArea[]): Draft[] {
+  const drafts: Draft[] = [];
+  for (const a of areas)
+    drafts.push({
+      key: a.id,
+      id: a.id,
+      name: a.name,
+      // A light tint read from a picture is shown in the palette's colour of its hue, as the page shows it.
+      color: a.zone ? zoneAccent(a.zone.color) : freeColor(drafts),
+      box: { ...a.box },
+      outline: a.zone ? a.zone.outline.map((p) => [p[0], p[1]] as Point) : [],
+      slots: JSON.parse(JSON.stringify(a.slots ?? {})) as Draft["slots"],
+      showName: !!a.showName,
+    });
+  return drafts;
 }
 
 /**
- * EDIT FLOOR LAYOUT of a floor drawn from its design: the zones of its plan. The picture is read on the server for
- * its coloured zones, the name of each and the boxes drawn in it for its temperature and humidity (at once when no
- * zone was read yet); the user checks them, moves a corner of a boundary, draws a zone again or adds one, renames it
- * and places, moves, resizes or removes its reading boxes. The page writes each value in its box and opens a zone's
- * pop-up from anywhere in it. Saved for this floor only; the devices and sensors are mapped with EDIT.
+ * EDIT FLOOR LAYOUT of a floor drawn from its design, with the 5th floor's functions: the picture can be changed, and
+ * each zone added, renamed, given another colour or removed; its boundary drawn corner by corner, then each corner
+ * dragged, a corner added on a side or taken away. The zones, their names and the boxes in which their temperature
+ * and humidity are written are read from the picture (at once when the floor has no zone yet), to be checked here;
+ * a zone's name and boxes are dragged (or moved with the arrow keys), and a box resized, added or removed. A zone that
+ * stays keeps its id, and so the mapping of its two readings. Saved for this floor only.
  */
-export function DesignZonesEdit({ api, name, design, image, onSaved, onClose }: { api: string; name: string; design: FloorDesign & { plan: DesignBox }; image: string | null; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void }) {
+export function DesignZonesEdit({ api, name, design, image: firstImage, onImage, onSaved, onClose }: { api: string; name: string; design: FloorDesign & { plan: DesignBox }; image: string | null; onImage: (image: string | null) => void; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void }) {
   const plan = design.plan;
-  const [areas, setAreas] = useState<DesignArea[]>(() => clone(design.areas));
+  const [drafts, setDrafts] = useState<Draft[]>(() => draftsOf(design.areas));
   const [selected, setSelected] = useState<string | null>(null);
-  const [drawing, setDrawing] = useState<{ id: string; points: Point[] } | null>(null);
+  const [drawing, setDrawing] = useState<string | null>(null);
+  const [image, setImage] = useState(firstImage);
+  const [picture, setPicture] = useState(false);
   const [busy, setBusy] = useState<"" | "reading" | "saving">("");
   const [error, setError] = useState("");
-  const [notes, setNotes] = useState<string[]>([]);
-  const [changed, setChanged] = useState(false);
-  // Design units per pixel of the screen, for handles of one size on any screen.
+  const [notice, setNotice] = useState("");
+  const [count, setCount] = useState(0);
+  // Design units per pixel of the screen: handles of one size on any screen.
   const [unit, setUnit] = useState(1);
   const svg = useRef<SVGSVGElement>(null);
-  const drag = useRef<Drag | null>(null);
-  const added = useRef(0);
-  const fresh = useRef(new Set<string>());
+  const held = useRef<Held | null>(null);
+  const pressed = useRef<{ key: string; index: number; at: number } | null>(null);
 
   useEffect(() => {
     const el = svg.current;
@@ -88,44 +85,42 @@ export function DesignZonesEdit({ api, name, design, image, onSaved, onClose }: 
     return () => observer.disconnect();
   }, [plan.w]);
 
-  const change = (fn: (list: DesignArea[]) => DesignArea[]) => {
-    setAreas(fn);
-    setChanged(true);
+  const change = (key: string, next: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => {
     setError("");
+    setDrafts((all) => all.map((d) => (d.key === key ? { ...d, ...(typeof next === "function" ? next(d) : next) } : d)));
   };
-  const update = (id: string, fn: (a: DesignArea) => DesignArea) => change((list) => list.map((a) => (a.id === id ? fn(a) : a)));
-  const setSlot = (id: string, reading: DesignReading, slot: DesignSlot | null) =>
-    update(id, (a) => {
-      const slots = { ...a.slots };
+  const setSlot = (key: string, reading: DesignReading, slot: DesignSlot | null) =>
+    change(key, (d) => {
+      const slots = { ...d.slots };
       if (slot) slots[reading] = slot;
       else delete slots[reading];
-      return { ...a, slots: Object.keys(slots).length ? slots : undefined };
+      return { slots };
     });
-
   /** Where the pointer is on the plan, in the design's units. */
-  const at = (e: { clientX: number; clientY: number }): Point => {
-    const rect = svg.current!.getBoundingClientRect();
-    return [tenth(clamp(plan.x + ((e.clientX - rect.left) / rect.width) * plan.w, plan.x, plan.x + plan.w)), tenth(clamp(plan.y + ((e.clientY - rect.top) / rect.height) * plan.h, plan.y, plan.y + plan.h))];
+  const point = (e: { clientX: number; clientY: number }): Point | null => {
+    const matrix = svg.current?.getScreenCTM();
+    if (!matrix) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    return [tenth(clamp(p.x, plan.x, plan.x + plan.w)), tenth(clamp(p.y, plan.y, plan.y + plan.h))];
   };
 
   const read = useCallback(async () => {
     setBusy("reading");
     setError("");
-    setNotes([]);
+    setNotice("");
     try {
       const res = await fetch(`${api}/design-zones`, { method: "POST", cache: "no-store" });
       const json = await res.json().catch(() => null);
+      if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then edit the floor layout.");
       if (!res.ok || !json?.success) throw new Error(json?.error || `The zones could not be read (HTTP ${res.status}).`);
       const found = json.data.areas as DesignArea[];
-      setAreas(found);
-      setChanged(true);
+      setDrafts(draftsOf(found));
       setSelected(null);
       setDrawing(null);
-      const slots = found.reduce((n, a) => n + Object.keys(a.slots ?? {}).length, 0);
-      setNotes([
-        found.some((a) => a.zone) ? `${found.filter((a) => a.zone).length} zones and ${slots} reading boxes were found on the plan. Check them, then save.` : "No coloured zone was found on the plan: add the zones with “Add zone”.",
-        ...((json.data.notes as string[] | undefined) ?? []),
-      ]);
+      const zones = found.filter((a) => a.zone).length;
+      const boxes = found.reduce((n, a) => n + Object.keys(a.slots ?? {}).length, 0);
+      const notes = (json.data.notes as string[] | undefined) ?? [];
+      setNotice(zones ? `${zones} zones and ${boxes} reading boxes were found on the plan. Check them, then press “Save floor layout”.${notes.length ? ` ${notes.join(" ")}` : ""}` : "No coloured zone was found on the picture: add the zones with “+ Add zone” and draw their boundaries.");
     } catch (e) {
       setError((e as Error).message || "The zones could not be read.");
     } finally {
@@ -133,360 +128,339 @@ export function DesignZonesEdit({ api, name, design, image, onSaved, onClose }: 
     }
   }, [api]);
 
-  // A plan with no zone yet is read at once.
+  // A plan with no zone yet is read at once: the layout is made from the picture.
   const autoRead = useRef(false);
   useEffect(() => {
-    if (autoRead.current || !image || design.areas.some((a) => a.zone)) return;
+    if (autoRead.current || !firstImage || design.areas.some((a) => a.zone)) return;
     const timer = setTimeout(() => {
       autoRead.current = true;
       void read();
     }, 0);
     return () => clearTimeout(timer);
-  }, [image, design.areas, read]);
+  }, [firstImage, design.areas, read]);
 
   const finish = useCallback(() => {
-    if (!drawing || drawing.points.length < 3) return;
-    const { id, points } = drawing;
-    const outline = points.slice(0, DESIGN_OUTLINE_MAX);
-    change((list) =>
-      list.map((a) => {
-        if (a.id !== id) return a;
-        const zone = { color: a.zone?.color ?? NEW_ZONE_COLOR, outline };
-        if (!fresh.current.has(id)) return { ...a, zone };
-        // A new zone's name is written at its top left corner.
-        const b = boundsOf(outline);
-        return { ...a, zone, box: { x: tenth(b.x + Math.min(12, b.w * 0.05)), y: tenth(b.y + Math.min(10, b.h * 0.05)), w: a.box.w, h: a.box.h } };
-      }),
-    );
+    // Fewer than three corners make no boundary.
+    setDrafts((all) => all.map((d) => (d.key === drawing && d.outline.length < 3 ? { ...d, outline: [] } : d)));
     setDrawing(null);
   }, [drawing]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (picture) return;
       if (e.key === "Escape") {
-        if (drawing) setDrawing(null);
+        if (drawing) finish();
         else if (!busy) onClose();
-      } else if (e.key === "Enter" && drawing && (e.target as HTMLElement | null)?.tagName !== "INPUT") finish();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy, drawing, finish]);
+  }, [onClose, busy, drawing, finish, picture]);
 
-  const start = (e: ReactPointerEvent, d: Drag) => {
-    if (drawing || busy) return;
+  /** A name or a box is held: it follows the pointer. */
+  const grab = (e: ReactPointerEvent, d: Draft, h: Held) => {
+    if (drawing) return;
     e.stopPropagation();
+    held.current = h;
     svg.current?.setPointerCapture(e.pointerId);
-    drag.current = d;
-    setSelected(d.id);
+    setSelected(d.key);
   };
-  const onMove = (e: ReactPointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    const [x, y] = at(e);
-    if (d.kind === "corner") update(d.id, (a) => (a.zone ? { ...a, zone: { ...a.zone, outline: a.zone.outline.map((p, i) => (i === d.index ? [x, y] : p)) } } : a));
-    else if (d.kind === "name") update(d.id, (a) => ({ ...a, box: { ...a.box, x: tenth(x - d.dx), y: tenth(y - d.dy) } }));
-    else if (d.kind === "zone") {
-      const [dx, dy] = [x - d.from[0], y - d.from[1]];
-      if (!dx && !dy) return;
-      d.from = [x, y];
-      update(d.id, (a) => moved(a, dx, dy));
-    } else
-      update(d.id, (a) => {
-        const s = a.slots?.[d.reading];
-        if (!s) return a;
-        const box = d.kind === "slot" ? { ...s.box, x: tenth(x - d.dx), y: tenth(y - d.dy) } : { ...s.box, w: tenth(Math.max(12 * unit, x - s.box.x)), h: tenth(Math.max(8 * unit, y - s.box.y)) };
-        return { ...a, slots: { ...a.slots, [d.reading]: { box, textX: tenth(Math.min(s.textX, box.w - 8 * unit)) } } };
-      });
+  /** A corner is held: it follows the pointer. With `insert`, a new corner is first made at that place. */
+  const hold = (e: ReactPointerEvent, d: Draft, index: number, insert?: Point) => {
+    e.stopPropagation();
+    setError("");
+    // The same corner pressed twice, one press soon after the other: the corner is taken away (three always stay).
+    const before = pressed.current;
+    pressed.current = insert ? null : { key: d.key, index, at: e.timeStamp };
+    if (!insert && before && before.key === d.key && before.index === index && e.timeStamp - before.at < 450) {
+      pressed.current = null;
+      if (d.outline.length > 3) change(d.key, { outline: d.outline.filter((_, k) => k !== index) });
+      return;
+    }
+    if (insert) {
+      if (d.outline.length >= DESIGN_OUTLINE_MAX) return;
+      change(d.key, { outline: [...d.outline.slice(0, index), insert, ...d.outline.slice(index)] });
+    }
+    held.current = { kind: "corner", key: d.key, index };
+    svg.current?.setPointerCapture(e.pointerId);
   };
-  const end = () => {
-    drag.current = null;
+  const move = (e: ReactPointerEvent) => {
+    const h = held.current;
+    const p = h ? point(e) : null;
+    if (!h || !p) return;
+    const [x, y] = p;
+    if (h.kind === "corner") return change(h.key, (d) => ({ outline: d.outline.map((c, i) => (i === h.index ? p : c)) }));
+    if (h.kind === "name") return change(h.key, (d) => ({ box: { ...d.box, x: tenth(x - h.dx), y: tenth(y - h.dy) } }));
+    change(h.key, (d) => {
+      const s = d.slots[h.reading];
+      if (!s) return {};
+      const box = h.kind === "slot" ? { ...s.box, x: tenth(x - h.dx), y: tenth(y - h.dy) } : { ...s.box, w: tenth(Math.max(24 * unit, x - s.box.x)), h: tenth(Math.max(12 * unit, y - s.box.y)) };
+      return { slots: { ...d.slots, [h.reading]: { ...s, box, textX: tenth(Math.min(s.textX, box.w - 12 * unit)) } } };
+    });
+  };
+  /** The arrow keys move a name or a box: a little, or more with Shift. */
+  const nudge = (e: ReactKeyboardEvent, d: Draft, reading?: DesignReading) => {
+    const step = (e.shiftKey ? 20 : 4) * unit;
+    const by = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, [number, number]>)[e.key];
+    if (!by) return;
+    e.preventDefault();
+    if (!reading) return change(d.key, { box: { ...d.box, x: tenth(d.box.x + by[0]), y: tenth(d.box.y + by[1]) } });
+    const s = d.slots[reading];
+    if (s) setSlot(d.key, reading, { ...s, box: { ...s.box, x: tenth(s.box.x + by[0]), y: tenth(s.box.y + by[1]) } });
+  };
+  /** Drawing: a press on the plan adds the next corner. */
+  const press = (e: ReactPointerEvent) => {
+    const p = drawing ? point(e) : null;
+    const d = drafts.find((o) => o.key === drawing);
+    if (!p || !d || d.outline.length >= DESIGN_OUTLINE_MAX) return;
+    change(d.key, { outline: [...d.outline, p] });
+  };
+  const draw = (key: string) => {
+    setSelected(key);
+    setDrawing(key);
+    change(key, { outline: [] });
   };
 
-  const addZone = () => {
-    if (areas.length >= DESIGN_AREA_MAX) return setError(`A floor can have at most ${DESIGN_AREA_MAX} zones and names.`);
-    const id = `new-${++added.current}`;
-    fresh.current.add(id);
-    const taken = new Set(areas.map((a) => a.name.toLowerCase()));
-    let n = areas.filter((a) => a.zone).length + 1;
-    while (taken.has(`zone ${n}`)) n++;
-    const h = areas[0]?.box.h ?? Math.max(10, plan.h * 0.02);
-    const zoneName = `Zone ${n}`;
-    change((list) => [...list, { id, name: zoneName, box: { x: plan.x + plan.w / 2, y: plan.y + plan.h / 2, w: tenth(zoneName.length * h * 0.6), h }, showName: true }]);
-    setSelected(id);
-    setDrawing({ id, points: [] });
+  /** The size of the plan's reading boxes: as the others on it, else one of the plan's own size. */
+  const slotSize = () => {
+    const like = drafts.flatMap((d) => DESIGN_READINGS.flatMap((k) => (d.slots[k] ? [d.slots[k]!.box] : [])));
+    const w = like[0]?.w ?? tenth(Math.max(plan.w * 0.075, 60));
+    const h = like[0]?.h ?? tenth(Math.max(w * 0.34, 20));
+    return { w, h };
   };
-
-  const addSlot = (a: DesignArea, reading: DesignReading) => {
-    // The size of the plan's other boxes; else a box of the plan's own size.
-    const like = areas.flatMap((o) => DESIGN_READINGS.flatMap((k) => (o.slots?.[k] ? [{ k, s: o.slots[k]! }] : [])));
-    const model = like.find((l) => l.k === reading)?.s ?? like[0]?.s;
-    const w = model?.box.w ?? tenth(plan.w * 0.075);
-    const h = model?.box.h ?? tenth(plan.w * 0.026);
-    const where = a.zone ? boundsOf(a.zone.outline) : { x: a.box.x, y: a.box.y + a.box.h * 2, w: a.box.w, h: h * 3 };
-    const cx = where.x + where.w / 2;
-    const cy = where.y + where.h / 2;
-    setSlot(a.id, reading, { box: { x: tenth(cx - w / 2), y: tenth(reading === "humidity" ? cy - h - 3 : cy + 3), w, h }, textX: model?.textX ?? tenth(Math.min(6, w * 0.1)) });
-    setSelected(a.id);
+  /** A reading box placed by hand: drawn by the page, with its icon, under the zone's name. */
+  const newSlot = (d: Pick<Draft, "box" | "slots">, reading: DesignReading): DesignSlot => {
+    const { w, h } = slotSize();
+    const below = d.box.y + d.box.h + h * 0.3;
+    const y = reading === "humidity" ? below : below + (d.slots.humidity && !d.slots.humidity.drawn ? 0 : h * 1.15);
+    return { box: { x: tenth(clamp(d.box.x, plan.x, plan.x + plan.w - w)), y: tenth(clamp(y, plan.y, plan.y + plan.h - h)), w, h }, textX: tenth(Math.min(h * 0.62, 18) + Math.min(8, w * 0.08) + 6), drawn: true };
+  };
+  const add = () => {
+    if (drafts.length >= DESIGN_AREA_MAX) return setError(`A floor can have at most ${DESIGN_AREA_MAX} zones and names.`);
+    const key = `new-${count}`;
+    setCount(count + 1);
+    setError("");
+    const h = drafts[0]?.box.h ?? tenth(Math.max(10, plan.h * 0.022));
+    // In the middle of the plan, a little lower for each one added, so two new zones do not hide each other.
+    const box = { x: tenth(plan.x + plan.w / 2 - h * 3 + count * 16 * unit), y: tenth(plan.y + plan.h / 2 - h * 3 + count * 16 * unit), w: tenth(h * 6 * 0.6), h };
+    const humidity = newSlot({ box, slots: {} }, "humidity");
+    const temperature = newSlot({ box, slots: { humidity } }, "temperature");
+    setDrafts((all) => [...all, { key, id: "", name: "", color: freeColor(all), box, outline: [], slots: { humidity, temperature }, showName: true }]);
+    setSelected(key);
   };
 
   const save = async () => {
-    const unnamed = areas.find((a) => !a.name.trim());
-    if (unnamed) return setError("Give every zone a name.");
-    if (drawing) return setError("Finish the boundary you are drawing first, or press Esc.");
+    if (drafts.some((d) => !d.name.trim())) return setError("Give every zone a name, or remove the empty one.");
+    if (drawing) return setError("Finish the boundary you are drawing first.");
     setBusy("saving");
     setError("");
     try {
-      const res = await fetch(`${api}/design-zones`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ areas: areas.map(({ id, name: n, box, zone, slots, showName }) => ({ id, name: n.trim(), box, zone, slots, showName: !!showName })) }),
-      });
+      const areas = drafts.map((d) => ({
+        id: d.id || undefined,
+        name: d.name.trim(),
+        box: d.box,
+        zone: d.outline.length >= 3 ? { color: d.color, outline: d.outline } : undefined,
+        slots: Object.keys(d.slots).length ? d.slots : undefined,
+        showName: d.showName,
+      }));
+      const res = await fetch(`${api}/design-zones`, { method: "PUT", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ areas }) });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error || `The zones could not be saved (HTTP ${res.status}).`);
+      if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then edit the floor layout.");
+      if (!res.ok || !json?.success) throw new Error(json?.error || "The floor layout could not be saved.");
       onSaved(json.data.layout as Floor4Layout, json.data.mapping as Floor4Mapping);
       onClose();
     } catch (e) {
-      setError((e as Error).message || "The zones could not be saved.");
+      setError((e as Error).message || "The floor layout could not be saved.");
       setBusy("");
     }
   };
 
-  const handle = 5 * unit;
-  const zones = areas.filter((a) => a.zone).length;
+  const r = (px: number) => px * unit;
+  const zones = drafts.filter((d) => d.outline.length >= 3 && drawing !== d.key).length;
   return (
-    <div data-testid="design-zones-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy && !drawing) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="design-zones-title" data-testid="design-zones-edit" data-zones={zones} data-areas={areas.length} className="flex max-h-full w-full max-w-[1320px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
-          <div className="min-w-0 flex-1">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="design-zones-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy && !drawing) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="design-zones-title" data-testid="design-zones-edit" data-zones={zones} data-areas={drafts.length} className="flex max-h-full w-full max-w-[1500px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
+        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
+          <div className="min-w-0">
             <h2 id="design-zones-title" className="text-[17px] font-semibold leading-tight">Edit floor layout · {name}</h2>
-            <p className="text-[12.5px] text-[#40566D]">The zones of the floor plan and the boxes in which their temperature and humidity are written. A press anywhere in a zone opens its pop-up.</p>
+            <p className="text-[12.5px] text-[#646465]">Change the picture, set each zone’s boundary, place its name and its temperature and humidity boxes, and add, rename or remove zones.</p>
           </div>
-          <button type="button" data-testid="design-zones-read" onClick={() => void read()} disabled={!!busy || !image} title={image ? "Find the coloured zones, their names and their reading boxes on the picture" : "This floor has no picture of its plan"} className="cursor-pointer rounded border border-[#2F55D4] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#2F55D4] hover:bg-[#E6EBFA] disabled:cursor-not-allowed disabled:opacity-50">
-            {busy === "reading" ? "Reading the picture…" : "Read zones from the picture"}
+          <button type="button" data-testid="design-zones-read" disabled={!!busy || !image} onClick={() => void read()} title={image ? "Find the coloured zones, their names and their temperature and humidity boxes on the picture" : "This floor has no picture of its plan"} className="ml-auto shrink-0 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
+            {busy === "reading" ? "Reading the picture…" : "Read zones from picture"}
           </button>
-          <button type="button" aria-label="Close" data-testid="design-zones-close" onClick={onClose} disabled={!!busy} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
+          <button type="button" data-testid="design-zones-image" aria-haspopup="dialog" disabled={!!busy} onClick={() => setPicture(true)} className="shrink-0 cursor-pointer rounded border border-[#2F55D4] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-50">Change image</button>
+          <button type="button" aria-label="Close" data-testid="design-zones-close" disabled={!!busy} onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
         </header>
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto lg:grid-cols-[minmax(0,1fr)_340px] lg:overflow-hidden">
-          <div className="min-h-0 min-w-0 overflow-auto p-4">
-            {drawing ? (
-              <div role="status" data-testid="design-zones-drawing" className="mb-2 flex flex-wrap items-center gap-2 rounded border border-[#B2CCFF] bg-[#EFF4FF] px-3 py-1.5 text-[12.5px] text-[#1E3A8A]">
-                <span className="min-w-0 flex-1">Press each corner of the zone on the plan ({drawing.points.length} so far). Press the first corner, or Finish, to close it; Esc stops.</span>
-                <button type="button" data-testid="design-zones-undo" disabled={!drawing.points.length} onClick={() => setDrawing({ ...drawing, points: drawing.points.slice(0, -1) })} className={chip}>Undo corner</button>
-                <button type="button" data-testid="design-zones-finish" disabled={drawing.points.length < 3} onClick={finish} className={chip}>Finish</button>
-                <button type="button" onClick={() => setDrawing(null)} className={chip}>Stop</button>
-              </div>
-            ) : (
-              <p className="mb-2 text-[12.5px] text-[#40566D]">Press a zone to choose it, then drag its corners, its name or its boxes; drag inside it to move it all. Double-press a corner to remove it; press a small dot on a side to add one.</p>
-            )}
-            <div className="relative w-full overflow-hidden rounded border border-[#CBD5E2] bg-[#F1F5FA]" style={{ aspectRatio: `${plan.w} / ${plan.h}` }}>
-              {image ? (
-                // eslint-disable-next-line @next/next/no-img-element -- the floor's own picture, served by this app's API
-                <img src={image} alt={`Floor plan of ${name}`} draggable={false} className="absolute inset-0 block h-full w-full select-none" />
-              ) : null}
-              <svg
-                ref={svg}
-                data-testid="design-zones-canvas"
-                viewBox={`${plan.x} ${plan.y} ${plan.w} ${plan.h}`}
-                preserveAspectRatio="none"
-                className="absolute inset-0 h-full w-full touch-none select-none"
-                onPointerMove={onMove}
-                onPointerUp={end}
-                onPointerCancel={end}
-              >
-                <rect x={plan.x} y={plan.y} width={plan.w} height={plan.h} fill="transparent" onPointerDown={() => setSelected(null)} />
-                {areas.map((a) => {
-                  const on = selected === a.id;
-                  const color = a.zone ? strong(a.zone.color) : "#475467";
-                  return (
-                    <g key={a.id} data-testid={`design-zones-area-${a.id}`} data-selected={on}>
-                      {a.zone ? (
-                        <polygon
-                          data-testid={`design-zones-zone-${a.id}`}
-                          points={a.zone.outline.map(([x, y]) => `${x},${y}`).join(" ")}
-                          fill={color}
-                          fillOpacity={on ? 0.16 : 0.03}
-                          stroke={color}
-                          strokeWidth={on ? 2.5 : 1.5}
-                          strokeDasharray={on ? undefined : "6 3"}
-                          vectorEffect="non-scaling-stroke"
-                          style={{ cursor: on ? "move" : "pointer" }}
-                          onPointerDown={(e) => start(e, { kind: "zone", id: a.id, from: at(e) })}
-                        >
-                          <title>{a.name}</title>
-                        </polygon>
-                      ) : null}
-                      <rect
-                        data-testid={`design-zones-label-${a.id}`}
-                        x={a.box.x - 2 * unit}
-                        y={a.box.y - 2 * unit}
-                        width={a.box.w + 4 * unit}
-                        height={a.box.h + 4 * unit}
-                        fill={on ? "rgba(47,85,212,0.12)" : "transparent"}
-                        stroke={on ? "#2F55D4" : color}
-                        strokeWidth={1}
-                        strokeDasharray="3 2"
-                        vectorEffect="non-scaling-stroke"
-                        style={{ cursor: "move" }}
-                        onPointerDown={(e) => {
-                          const [x, y] = at(e);
-                          start(e, { kind: "name", id: a.id, dx: x - a.box.x, dy: y - a.box.y });
-                        }}
-                      >
-                        <title>{`${a.name}: drag to move the name`}</title>
-                      </rect>
-                      {a.showName ? (
-                        <text x={a.box.x} y={a.box.y + a.box.h * 0.82} fontSize={a.box.h} fontWeight={600} fill="#344054" pointerEvents="none">
-                          {a.name}
-                        </text>
-                      ) : null}
-                      {DESIGN_READINGS.map((k) => {
-                        const s = a.slots?.[k];
-                        if (!s) return null;
-                        return (
-                          <g key={k}>
-                            <rect
-                              data-testid={`design-zones-slot-${a.id}-${k}`}
-                              x={s.box.x}
-                              y={s.box.y}
-                              width={s.box.w}
-                              height={s.box.h}
-                              fill={READING_COLOR[k]}
-                              fillOpacity={on ? 0.16 : 0.08}
-                              stroke={READING_COLOR[k]}
-                              strokeWidth={on ? 2 : 1.5}
-                              vectorEffect="non-scaling-stroke"
-                              style={{ cursor: "move" }}
-                              onPointerDown={(e) => {
-                                const [x, y] = at(e);
-                                start(e, { kind: "slot", id: a.id, reading: k, dx: x - s.box.x, dy: y - s.box.y });
-                              }}
-                            >
-                              <title>{`${a.name} · ${READING_NAME[k]}: its value is written in this box`}</title>
-                            </rect>
-                            <line x1={s.box.x + s.textX} x2={s.box.x + s.textX} y1={s.box.y + s.box.h * 0.2} y2={s.box.y + s.box.h * 0.8} stroke={READING_COLOR[k]} strokeWidth={1} strokeDasharray="2 2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
-                            {on ? <rect data-testid={`design-zones-size-${a.id}-${k}`} x={s.box.x + s.box.w - handle} y={s.box.y + s.box.h - handle} width={handle * 2} height={handle * 2} fill="#fff" stroke={READING_COLOR[k]} strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ cursor: "nwse-resize" }} onPointerDown={(e) => start(e, { kind: "size", id: a.id, reading: k })} /> : null}
-                          </g>
-                        );
-                      })}
-                      {on && a.zone && !drawing
-                        ? a.zone.outline.map(([x, y], i) => {
-                            const [nx, ny] = a.zone!.outline[(i + 1) % a.zone!.outline.length];
-                            return (
-                              <g key={i}>
-                                {a.zone!.outline.length < DESIGN_OUTLINE_MAX ? (
-                                  <circle
-                                    data-testid={`design-zones-mid-${a.id}-${i}`}
-                                    cx={(x + nx) / 2}
-                                    cy={(y + ny) / 2}
-                                    r={handle * 0.6}
-                                    fill={color}
-                                    fillOpacity={0.7}
-                                    style={{ cursor: "copy" }}
-                                    onPointerDown={(e) => {
-                                      update(a.id, (o) => (o.zone ? { ...o, zone: { ...o.zone, outline: [...o.zone.outline.slice(0, i + 1), [tenth((x + nx) / 2), tenth((y + ny) / 2)], ...o.zone.outline.slice(i + 1)] } } : o));
-                                      start(e, { kind: "corner", id: a.id, index: i + 1 });
-                                    }}
-                                  />
-                                ) : null}
-                                <circle
-                                  data-testid={`design-zones-corner-${a.id}-${i}`}
-                                  cx={x}
-                                  cy={y}
-                                  r={handle}
-                                  fill="#fff"
-                                  stroke={color}
-                                  strokeWidth={2}
-                                  vectorEffect="non-scaling-stroke"
-                                  style={{ cursor: "grab" }}
-                                  onPointerDown={(e) => start(e, { kind: "corner", id: a.id, index: i })}
-                                  onDoubleClick={() => update(a.id, (o) => (o.zone && o.zone.outline.length > 3 ? { ...o, zone: { ...o.zone, outline: o.zone.outline.filter((_, j) => j !== i) } } : o))}
-                                />
-                              </g>
-                            );
-                          })
-                        : null}
-                    </g>
-                  );
-                })}
-                {drawing ? (
-                  <g data-testid="design-zones-draft">
-                    <rect
-                      x={plan.x}
-                      y={plan.y}
-                      width={plan.w}
-                      height={plan.h}
-                      fill="rgba(25,40,57,0.06)"
-                      style={{ cursor: "crosshair" }}
-                      onPointerDown={(e) => {
-                        const p = at(e);
-                        if (drawing.points.length < DESIGN_OUTLINE_MAX) setDrawing({ ...drawing, points: [...drawing.points, p] });
-                      }}
-                    />
-                    <polyline points={drawing.points.map(([x, y]) => `${x},${y}`).join(" ")} fill="rgba(47,85,212,0.12)" stroke="#2F55D4" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" />
-                    {drawing.points.map(([x, y], i) => (
-                      <circle key={i} cx={x} cy={y} r={i === 0 && drawing.points.length >= 3 ? handle * 1.4 : handle * 0.8} fill={i === 0 ? "#2F55D4" : "#fff"} stroke="#2F55D4" strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ cursor: i === 0 ? "pointer" : "crosshair" }} onPointerDown={i === 0 ? (e) => { e.stopPropagation(); finish(); } : undefined} />
-                    ))}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-auto p-5 lg:grid-cols-[1fr_340px]">
+          <div className="min-w-0 self-start rounded-lg border border-[#E5E5E5] bg-white p-2 lg:sticky lg:top-0">
+            <svg
+              ref={svg}
+              viewBox={`${plan.x} ${plan.y} ${plan.w} ${plan.h}`}
+              preserveAspectRatio="xMidYMid meet"
+              data-testid="design-zones-canvas"
+              data-drawing={drawing ?? ""}
+              className={`block w-full touch-none select-none ${drawing ? "cursor-crosshair" : ""}`}
+              role="group"
+              aria-label="The floor plan with each zone, its name and its reading boxes"
+              onPointerDown={press}
+              onPointerMove={move}
+              onPointerUp={() => (held.current = null)}
+              onPointerCancel={() => (held.current = null)}
+            >
+              {image ? <image href={image} x={plan.x} y={plan.y} width={plan.w} height={plan.h} preserveAspectRatio="none" /> : <rect x={plan.x} y={plan.y} width={plan.w} height={plan.h} fill="#F1F5FA" />}
+              {drafts.map((d) =>
+                d.outline.length === 0 ? null : drawing === d.key ? (
+                  <polyline key={`area-${d.key}`} data-testid={`design-zones-zone-${d.key}`} data-corners={d.outline.length} points={d.outline.map((p) => p.join(",")).join(" ")} fill="none" stroke={d.color} strokeWidth={2.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                ) : (
+                  <polygon key={`area-${d.key}`} data-testid={`design-zones-zone-${d.key}`} data-corners={d.outline.length} points={d.outline.map((p) => p.join(",")).join(" ")} fill={d.color} fillOpacity={selected === d.key ? 0.2 : 0.08} stroke={d.color} strokeWidth={selected === d.key ? 2.5 : 1.2} vectorEffect="non-scaling-stroke" pointerEvents={drawing ? "none" : "fill"} className="cursor-pointer" onPointerDown={() => setSelected(d.key)}>
+                    <title>{d.name || "New zone"}</title>
+                  </polygon>
+                ),
+              )}
+              {drafts.map((d) => (
+                <g key={d.key} data-testid={`design-zones-area-${d.key}`} data-selected={selected === d.key} pointerEvents={drawing ? "none" : undefined}>
+                  {/* Its name: drag to move, or the arrow keys. */}
+                  <g
+                    data-testid={`design-zones-label-${d.key}`}
+                    data-x={d.box.x}
+                    data-y={d.box.y}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${d.name || "New zone"}: name; drag to move, or use the arrow keys`}
+                    className="cursor-move outline-none"
+                    onPointerDown={(e) => {
+                      const p = point(e);
+                      if (p) grab(e, d, { kind: "name", key: d.key, dx: p[0] - d.box.x, dy: p[1] - d.box.y });
+                    }}
+                    onFocus={() => setSelected(d.key)}
+                    onKeyDown={(e) => nudge(e, d)}
+                  >
+                    <rect x={d.box.x - r(3)} y={d.box.y - r(3)} width={d.box.w + r(6)} height={d.box.h + r(6)} rx={r(3)} fill={d.showName ? "white" : "transparent"} stroke={d.color} strokeWidth={selected === d.key ? 2 : 1} strokeDasharray={d.showName ? undefined : "4 3"} vectorEffect="non-scaling-stroke" />
+                    {d.showName ? <text x={d.box.x} y={d.box.y + d.box.h * 0.82} fontSize={d.box.h} fontWeight={700} fill={d.color}>{d.name || "New zone"}</text> : null}
                   </g>
-                ) : null}
-              </svg>
-            </div>
+                  {DESIGN_READINGS.map((k) => {
+                    const s = d.slots[k];
+                    if (!s) return null;
+                    return (
+                      <g
+                        key={k}
+                        data-testid={`design-zones-slot-${d.key}-${k}`}
+                        data-x={s.box.x}
+                        data-y={s.box.y}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${d.name || "New zone"}: ${READING_NAME[k].toLowerCase()} box; drag to move, or use the arrow keys`}
+                        className="cursor-move outline-none"
+                        onPointerDown={(e) => {
+                          const p = point(e);
+                          if (p) grab(e, d, { kind: "slot", key: d.key, reading: k, dx: p[0] - s.box.x, dy: p[1] - s.box.y });
+                        }}
+                        onFocus={() => setSelected(d.key)}
+                        onKeyDown={(e) => nudge(e, d, k)}
+                      >
+                        <rect x={s.box.x} y={s.box.y} width={s.box.w} height={s.box.h} rx={r(3)} fill="white" fillOpacity={s.drawn ? 1 : 0.55} stroke={d.color} strokeWidth={selected === d.key ? 2 : 1} vectorEffect="non-scaling-stroke" />
+                        <text x={s.box.x + s.textX} y={s.box.y + s.box.h / 2} dominantBaseline="central" fontSize={Math.min(s.box.h * 0.4, 11 * unit)} fill="#646465" pointerEvents="none">{READING_NAME[k]}</text>
+                        {selected === d.key && !drawing ? <rect data-testid={`design-zones-size-${d.key}-${k}`} x={s.box.x + s.box.w - r(5)} y={s.box.y + s.box.h - r(5)} width={r(10)} height={r(10)} fill="white" stroke={d.color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" className="cursor-nwse-resize" onPointerDown={(e) => grab(e, d, { kind: "size", key: d.key, reading: k })}><title>Drag to change the size of this box</title></rect> : null}
+                      </g>
+                    );
+                  })}
+                </g>
+              ))}
+              {/* The corners of the selected zone's boundary: drag one to move it, press a small ring on a side to add one, press twice to take one away. */}
+              {drafts.filter((d) => d.key === selected).map((d) => (
+                <g key={`corners-${d.key}`} data-testid="design-zones-corners">
+                  {drawing
+                    ? null
+                    : d.outline.map((p, i) => {
+                        const q = d.outline[(i + 1) % d.outline.length];
+                        const mid: Point = [tenth((p[0] + q[0]) / 2), tenth((p[1] + q[1]) / 2)];
+                        return <circle key={`mid-${i}`} data-testid={`design-zones-mid-${d.key}-${i}`} cx={mid[0]} cy={mid[1]} r={r(4.5)} fill="white" stroke={d.color} strokeWidth={1.5} strokeDasharray="2 2" vectorEffect="non-scaling-stroke" className="cursor-copy" onPointerDown={(e) => hold(e, d, i + 1, mid)}><title>Add a corner here</title></circle>;
+                      })}
+                  {d.outline.map((p, i) => (
+                    <circle key={`corner-${i}`} data-testid={`design-zones-corner-${d.key}-${i}`} cx={p[0]} cy={p[1]} r={r(6.5)} fill={d.color} stroke="white" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents={drawing ? "none" : undefined} className="cursor-grab" onPointerDown={(e) => hold(e, d, i)}>
+                      <title>Drag to move this corner. Press twice to take it away.</title>
+                    </circle>
+                  ))}
+                </g>
+              ))}
+            </svg>
+            <p data-testid="design-zones-hint" className="px-1 pt-2 text-[12.5px] text-[#646465]">
+              {drawing
+                ? "Drawing a boundary: press on the plan for each corner, one after the other, then press “Finish boundary”."
+                : "Drag a zone’s name or box to move it. Select a zone to see its boundary: drag a corner to move it, press a small ring on a side to add a corner, press a corner twice to take it away."}
+            </p>
           </div>
-          <aside className="flex min-h-0 flex-col border-t border-[#CBD5E2] lg:border-l lg:border-t-0">
-            <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
-              <h3 className="min-w-0 flex-1 text-[14px] font-semibold text-[#2F55D4]">Zones and names ({areas.length})</h3>
-              <button type="button" data-testid="design-zones-add" onClick={addZone} disabled={!!busy || !!drawing || areas.length >= DESIGN_AREA_MAX} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-2.5 py-1 text-[12.5px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">+ Add zone</button>
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold">
+              <span>Zones</span>
+              <small className="font-medium text-[#646465]">{drafts.length} of {DESIGN_AREA_MAX}</small>
+              <button type="button" data-testid="design-zones-add" disabled={drafts.length >= DESIGN_AREA_MAX || !!drawing || !!busy} onClick={add} className="ml-auto cursor-pointer rounded border border-[#2F55D4] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40">+ Add zone</button>
             </div>
-            {notes.length ? (
-              <ul data-testid="design-zones-notes" className="mx-4 mb-2 list-disc rounded border border-[#B7E4C7] bg-[#ECFDF3] py-1.5 pl-7 pr-3 text-[12px] text-[#067647]">
-                {notes.map((n) => <li key={n}>{n}</li>)}
-              </ul>
-            ) : null}
-            <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-4 pb-4 text-[12.5px]">
-              {areas.length === 0 ? <li className="text-[#646465]">{busy === "reading" ? "Reading the picture…" : "No zone yet. Read them from the picture, or add one."}</li> : null}
-              {areas.map((a) => {
-                const on = selected === a.id;
-                return (
-                  <li key={a.id} data-testid={`design-zones-row-${a.id}`} data-name={a.name} data-zone={!!a.zone} data-slots={DESIGN_READINGS.filter((k) => a.slots?.[k]).join(",")} onClick={() => setSelected(a.id)} className={`rounded border p-2.5 ${on ? "border-[#2F55D4] bg-[#F7F9FF]" : "border-[#CBD5E2]"}`}>
-                    <div className="flex items-center gap-2">
-                      <span aria-hidden className="h-4 w-4 shrink-0 rounded-sm" style={{ background: a.zone?.color ?? "transparent", border: `2px ${a.zone ? "solid" : "dashed"} ${a.zone ? strong(a.zone.color) : "#98A2B3"}` }} />
-                      <input aria-label="Name of the zone" data-testid={`design-zones-name-${a.id}`} value={a.name} maxLength={DESIGN_LABEL_MAX} onChange={(e) => { const next = e.target.value; update(a.id, (o) => ({ ...o, name: next, box: o.showName ? { ...o.box, w: tenth(Math.max(next.length, 2) * o.box.h * 0.6) } : o.box })); }} className={field} />
-                      <button type="button" aria-label={`Remove ${a.name}`} title="Remove this zone (its mapping goes with it when you save)" data-testid={`design-zones-remove-${a.id}`} onClick={(e) => { e.stopPropagation(); change((list) => list.filter((o) => o.id !== a.id)); if (drawing?.id === a.id) setDrawing(null); }} className="shrink-0 cursor-pointer rounded border border-[#CBD5E2] bg-white px-2 py-0.5 font-semibold text-[#B42318] hover:bg-[#FEF3F2]">✕</button>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[#40566D]">
-                      <span className="min-w-0">{a.zone ? `Zone · ${a.zone.outline.length} corners` : "Name only (no zone)"}</span>
-                      <button type="button" data-testid={`design-zones-draw-${a.id}`} disabled={!!busy || !!drawing} onClick={() => { setSelected(a.id); setDrawing({ id: a.id, points: [] }); }} className={chip}>{a.zone ? "Draw again" : "Draw zone"}</button>
-                      {a.zone ? <input type="color" aria-label={`Colour of ${a.name}`} title="The colour of the zone on the picture" value={a.zone.color.toLowerCase()} onChange={(e) => { const c = e.target.value.toUpperCase(); update(a.id, (o) => (o.zone ? { ...o, zone: { ...o.zone, color: c } } : o)); }} className="h-5 w-7 cursor-pointer rounded border border-[#CBD5E2] bg-white p-0" /> : null}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      {DESIGN_READINGS.map((k) =>
-                        a.slots?.[k] ? (
-                          <span key={k} className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5" style={{ borderColor: READING_COLOR[k], color: READING_COLOR[k] }}>
-                            {READING_NAME[k]} box
-                            <button type="button" aria-label={`Remove the ${READING_NAME[k].toLowerCase()} box of ${a.name}`} data-testid={`design-zones-slot-remove-${a.id}-${k}`} onClick={() => setSlot(a.id, k, null)} className="cursor-pointer px-0.5 font-semibold hover:text-[#B42318]">✕</button>
-                          </span>
-                        ) : (
-                          <button key={k} type="button" data-testid={`design-zones-add-slot-${a.id}-${k}`} disabled={!!drawing} onClick={() => addSlot(a, k)} className={chip}>+ {READING_NAME[k]} box</button>
-                        ),
-                      )}
-                    </div>
-                    <label className="mt-1.5 flex items-center gap-1.5 text-[#40566D]">
-                      <input type="checkbox" data-testid={`design-zones-show-name-${a.id}`} checked={!!a.showName} onChange={(e) => { const show = e.target.checked; update(a.id, (o) => ({ ...o, showName: show || undefined })); }} />
-                      The page writes the name (it is not on the picture)
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </aside>
+            {drafts.length === 0 ? <p className="rounded border border-dashed border-[#CBD5E2] px-2.5 py-2 text-[12.5px] text-[#98A2B3]">{busy === "reading" ? "Reading the picture…" : "No zone yet. Read them from the picture, or add one."}</p> : null}
+            {drafts.map((d, i) => (
+              <div key={d.key} data-testid={`design-zones-row-${d.key}`} data-name={d.name} data-zone={d.outline.length >= 3} data-color={d.color} data-slots={DESIGN_READINGS.filter((k) => d.slots[k]).join(",")} onFocus={() => setSelected(d.key)} onPointerDown={() => setSelected(d.key)} className={`rounded-lg border px-2.5 py-2 ${selected === d.key ? "border-[#2F55D4] bg-[#F7F9FF]" : "border-[#E5E5E5]"}`}>
+                <div className="flex items-center gap-2">
+                  <input type="text" value={d.name} maxLength={DESIGN_LABEL_MAX} autoFocus={!d.id && selected === d.key} placeholder="Type the name of the new zone…" aria-label={`Zone ${i + 1}: name`} data-testid={`design-zones-name-${d.key}`} onChange={(e) => { const next = e.target.value; change(d.key, (o) => ({ name: next, box: o.showName ? { ...o.box, w: tenth(Math.max(next.length, 2) * o.box.h * 0.6) } : o.box })); }} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13.5px] outline-none focus:border-[#2F55D4]" />
+                  {d.id ? null : <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[11.5px] font-bold text-[#15803D]">NEW</span>}
+                  <button type="button" data-testid={`design-zones-remove-${d.key}`} onClick={() => { setError(""); if (drawing === d.key) setDrawing(null); setDrafts((all) => all.filter((o) => o.key !== d.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]">Remove</button>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-[#646465]">
+                  <span data-testid={`design-zones-boundary-${d.key}`} className="mr-auto">{drawing === d.key ? `Boundary: ${d.outline.length} corners so far` : d.outline.length ? `Boundary: ${d.outline.length} corners` : "No boundary"}</span>
+                  {drawing === d.key ? (
+                    <button type="button" data-testid="design-zones-finish" onClick={finish} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-2 py-1 font-semibold text-white hover:bg-[#3E56F1]">Finish boundary</button>
+                  ) : (
+                    <>
+                      <button type="button" data-testid={`design-zones-draw-${d.key}`} disabled={!!drawing || !!busy} onClick={() => draw(d.key)} className="cursor-pointer rounded border border-[#2F55D4] bg-white px-2 py-1 font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40">{d.outline.length ? "Draw again" : "Draw boundary"}</button>
+                      {d.outline.length ? <button type="button" data-testid={`design-zones-clear-${d.key}`} disabled={!!drawing} onClick={() => change(d.key, { outline: [] })} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-2 py-1 font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-40">Remove boundary</button> : null}
+                    </>
+                  )}
+                </div>
+                <div className="mt-2 flex items-center gap-1.5" role="radiogroup" aria-label={`Zone ${i + 1}: colour`}>
+                  {FLOOR4_ZONE_COLORS.map((c) => (
+                    <button key={c} type="button" role="radio" aria-checked={d.color === c} aria-label={`Colour ${c}`} data-testid={`design-zones-color-${d.key}-${c.slice(1)}`} onClick={() => change(d.key, { color: c })} className={`h-[18px] w-[18px] cursor-pointer rounded-full border-2 ${d.color === c ? "border-[#192839]" : "border-white"}`} style={{ background: c, boxShadow: "0 0 0 1px #CFD3D8" }} />
+                  ))}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
+                  {DESIGN_READINGS.map((k) =>
+                    d.slots[k] ? (
+                      <span key={k} className="inline-flex items-center gap-1 rounded border border-[#CFD3D8] bg-white px-2 py-0.5 font-semibold text-[#2B2B2B]">
+                        {READING_NAME[k]} box
+                        <button type="button" aria-label={`Remove the ${READING_NAME[k].toLowerCase()} box of ${d.name || "the new zone"}`} data-testid={`design-zones-slot-remove-${d.key}-${k}`} onClick={() => setSlot(d.key, k, null)} className="cursor-pointer px-0.5 text-[#B42318] hover:text-[#7A271A]">✕</button>
+                      </span>
+                    ) : (
+                      <button key={k} type="button" data-testid={`design-zones-add-slot-${d.key}-${k}`} disabled={!!drawing} onClick={() => { setSlot(d.key, k, newSlot(d, k)); setSelected(d.key); }} className="cursor-pointer rounded border border-[#2F55D4] bg-white px-2 py-0.5 font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40">+ {READING_NAME[k]} box</button>
+                    ),
+                  )}
+                </div>
+                <label className="mt-2 flex items-center gap-1.5 text-[12px] text-[#646465]">
+                  <input type="checkbox" data-testid={`design-zones-show-name-${d.key}`} checked={d.showName} onChange={(e) => { const show = e.target.checked; change(d.key, { showName: show }); }} />
+                  Write the name on the page (it is not on the picture)
+                </label>
+              </div>
+            ))}
+          </div>
         </div>
-        <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
-          {error ? <p role="alert" data-testid="design-zones-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Saved on the server for this floor only. Map each zone’s temperature and humidity sensors with EDIT.</p>}
-          <button type="button" data-testid="design-zones-cancel" onClick={onClose} disabled={!!busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">{changed ? "Cancel" : "Close"}</button>
-          <button type="button" data-testid="design-zones-save" disabled={!!busy || !changed} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
-            {busy === "saving" ? "Saving…" : "Save"}
+        <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
+          {error ? <p role="alert" data-testid="design-zones-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : notice ? <p role="status" data-testid="design-zones-notice" className="min-w-0 flex-1 font-semibold text-[#15803D]">{notice}</p> : <p className="min-w-0 flex-1">Each zone has two rows in the EDIT table: Temperature and Humidity. Removing a zone also removes its saved mapping.</p>}
+          <button type="button" data-testid="design-zones-cancel" disabled={!!busy} onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="design-zones-save" disabled={!!busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
+            {busy === "saving" ? "Saving…" : "Save floor layout"}
           </button>
         </footer>
       </section>
+      {picture ? (
+        <Floor4ImageEdit
+          image={image}
+          onSaved={(next) => {
+            // A new picture: its zones are read at once, to be checked and saved.
+            onImage(next);
+            setImage(next);
+            setPicture(false);
+            if (next) void read();
+          }}
+          onClose={() => setPicture(false)}
+        />
+      ) : null}
     </div>
   );
 }

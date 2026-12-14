@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
 import { formatNumber } from "@/components/dashboard/format";
+import { ICONS } from "@/components/dashboard/icons";
 import { StatusSummary } from "@/components/dashboard/StatusSummary";
 import { areaHumidityWidget, areaWidget, designUnitKind, isStatusUnit, type DesignArea, type DesignItem, type DesignReading, type DesignSection, type DesignStatus, type DesignUnitKind, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Mapping, Floor4Values } from "@/services/dashboard/floor4";
 import { runState, upsState, type RunState } from "@/services/dashboard/runStatus";
 import type { YogaLocation } from "@/services/dashboard/types";
 import { temperatureStatus } from "@/services/dashboard/zone";
+import { zoneAccent } from "@/services/dashboard/zoneColors";
 
 /** A trend pop-up: its title and the elements it draws (id, name, unit). */
 export type OpenTrend = (title: string, parts: [id: string, label: string, unit: string][]) => void;
@@ -24,6 +26,8 @@ export interface DesignPopups {
 const STATUS_COLOR: Record<DesignStatus, string> = { cold: "#2950DA", normal: "#00A251", hot: "#D92D20" };
 const STATUS_NAME: Record<DesignStatus, string> = { cold: "Cool", normal: "Normal", hot: "Hot" };
 const NOT_MAPPED = "#B8C0CC";
+/** The icons of a reading box the page draws, as on the 5th floor's zone boxes. */
+const READING_ICON = { temperature: { icon: ICONS.thermo, fill: "#D92D20" }, humidity: { icon: ICONS.droplet, fill: "#305EFF" } } as const;
 /** Where a line of text starts: the design gives the top of its letters, the page the top of the line. */
 const textTop = (y: number, size: number) => y - size * 0.17;
 
@@ -129,31 +133,35 @@ export function DesignedFloor({
             </div>
           ) : null}
           {zones.length ? (
-            // The zones the plan draws in colour: a press anywhere in one opens its pop-up, as its name does.
-            <svg data-testid="design-zones" width={frame.w} height={frame.h} viewBox={`0 0 ${frame.w} ${frame.h}`} aria-hidden style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
-              {zones.map((a) => {
-                const info = areaOf(a);
-                const on = hover === a.id;
-                return (
-                  <polygon
-                    key={a.id}
-                    data-testid={`design-zone-${a.id}`}
-                    data-name={a.name}
-                    points={a.zone!.outline.map(([x, y]) => `${x},${y}`).join(" ")}
-                    fill={on ? "rgba(16,24,40,0.05)" : "transparent"}
-                    stroke={on ? (info.status ? info.color : "#2F55D4") : "transparent"}
-                    strokeWidth={2}
-                    strokeLinejoin="round"
-                    vectorEffect="non-scaling-stroke"
-                    style={{ pointerEvents: "fill", cursor: "pointer" }}
-                    onMouseEnter={() => setHover(a.id)}
-                    onMouseLeave={() => setHover((h) => (h === a.id ? null : h))}
-                    onClick={() => popups.onArea(a.id)}
-                  >
-                    <title>{info.title}</title>
-                  </polygon>
-                );
-              })}
+            // The zones of the plan, as on the 5th floor: a press anywhere in one opens its pop-up, and under the
+            // pointer (or on its name or boxes) it takes its colour.
+            <svg data-testid="design-zones" width={frame.w} height={frame.h} viewBox={`0 0 ${frame.w} ${frame.h}`} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+              {zones.map((a) => (
+                <polygon
+                  key={a.id}
+                  data-testid={`design-zone-${a.id}`}
+                  data-name={a.name}
+                  data-hover={hover === a.id}
+                  points={a.zone!.outline.map(([x, y]) => `${x},${y}`).join(" ")}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${a.name} details`}
+                  fill={zoneAccent(a.zone!.color)}
+                  className="cursor-pointer outline-none transition-[fill-opacity] [fill-opacity:0] hover:[fill-opacity:0.15] focus-visible:[fill-opacity:0.15]"
+                  style={{ pointerEvents: "fill", fillOpacity: hover === a.id ? 0.15 : undefined }}
+                  onMouseEnter={() => setHover(a.id)}
+                  onMouseLeave={() => setHover((h) => (h === a.id ? null : h))}
+                  onClick={() => popups.onArea(a.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      popups.onArea(a.id);
+                    }
+                  }}
+                >
+                  <title>{areaOf(a).title}</title>
+                </polygon>
+              ))}
             </svg>
           ) : null}
           {design.areas.map((a) => {
@@ -181,7 +189,7 @@ export function DesignedFloor({
                 <span aria-hidden style={{ position: "absolute", left: 2, top: 4 + line / 2 - 5, width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #fff" }} />
                 {a.showName ? (
                   // A zone whose name is not on the picture: the page writes it.
-                  <span data-testid={`design-area-name-${a.id}`} style={{ position: "absolute", left: 18, top: 4, height: a.box.h, display: "flex", alignItems: "center", fontSize: Math.max(10, Math.min(16, a.box.h * 0.85)), fontWeight: 600, whiteSpace: "nowrap", color: "#344054" }}>{a.name}</span>
+                  <span data-testid={`design-area-name-${a.id}`} style={{ position: "absolute", left: 18, top: 4, height: a.box.h, display: "flex", alignItems: "center", fontSize: Math.max(10, Math.min(16, a.box.h * 0.85)), fontWeight: 700, whiteSpace: "nowrap", color: a.zone ? zoneAccent(a.zone.color) : "#344054" }}>{a.name}</span>
                 ) : null}
                 {label ? (
                   <span data-testid={`design-area-value-${a.id}`} style={{ position: "absolute", left: 18, top: a.box.h + 8, fontSize: 11.5, lineHeight: "15px", fontWeight: 600, whiteSpace: "nowrap", color: status ? color : "#40566D", background: "rgba(255,255,255,0.9)", padding: "0 4px", borderRadius: 3 }}>{label}</span>
@@ -213,8 +221,15 @@ export function DesignedFloor({
                   onClick={() => popups.onArea(a.id)}
                   onMouseEnter={a.zone ? () => setHover(a.id) : undefined}
                   onMouseLeave={a.zone ? () => setHover((h) => (h === a.id ? null : h)) : undefined}
-                  style={{ position: "absolute", left: slot.box.x, top: slot.box.y, width: slot.box.w, height: slot.box.h, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
+                  data-drawn={!!slot.drawn}
+                  style={{ position: "absolute", left: slot.box.x, top: slot.box.y, width: slot.box.w, height: slot.box.h, padding: 0, cursor: "pointer", ...(slot.drawn ? { background: "#FFFFFF", border: `1px solid ${a.zone ? zoneAccent(a.zone.color) : "#D2D2D2"}`, borderRadius: 4, boxShadow: "0 1px 3px rgba(16,24,40,0.18)" } : { background: "transparent", border: 0 }) }}
                 >
+                  {slot.drawn ? (
+                    // A box placed by hand: its icon is drawn by the page, as in the 5th floor's zone boxes.
+                    <svg aria-hidden width={Math.min(18, slot.box.h * 0.62)} height={Math.min(18, slot.box.h * 0.62)} viewBox={`${READING_ICON[kind].icon.origin[0]} ${READING_ICON[kind].icon.origin[1]} ${READING_ICON[kind].icon.size} ${READING_ICON[kind].icon.size}`} style={{ position: "absolute", left: Math.min(8, slot.box.w * 0.08), top: "50%", transform: "translateY(-50%)" }}>
+                      <path d={READING_ICON[kind].icon.d} fill={READING_ICON[kind].fill} />
+                    </svg>
+                  ) : null}
                   <span style={{ position: "absolute", left: slot.textX, right: 4, top: 0, bottom: 0, display: "flex", alignItems: "center", fontSize: size, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", fontVariantNumeric: "tabular-nums", color: r.tone !== "value" ? NOT_MAPPED : temperature && info.status ? info.color : "#1D2939" }}>{text}</span>
                 </button>,
               ];

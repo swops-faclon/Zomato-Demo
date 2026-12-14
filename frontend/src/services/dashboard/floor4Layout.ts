@@ -244,7 +244,7 @@ function areaShape(a: DesignArea, frame: { w: number; h: number }, strict: boole
           continue;
         }
         const textX = fin(raw.textX) ? tenth(Math.min(Math.max(raw.textX, 0), slotBox.w - 4)) : 0;
-        (slots ??= {})[kind] = { box: slotBox, textX };
+        (slots ??= {})[kind] = { box: slotBox, textX, ...(raw.drawn === true ? { drawn: true } : {}) };
       }
   }
   return { id: a.id, name: a.name, box, ...(zone ? { zone } : {}), ...(slots ? { slots } : {}), ...(a.showName === true ? { showName: true } : {}) };

@@ -91,6 +91,23 @@ function Callout({ box, data, onClick }: { box: CalloutBox; data: CalloutData | 
   );
 }
 
+/** "Zones:" and each zone's name in its colour, above a floor plan. */
+export function ZoneLegend({ zones, testId }: { zones: { label: string; color: string }[]; testId?: string }) {
+  return (
+    <ul data-testid={testId} className="mb-3 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 self-start rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] text-[#323232]">
+      <li>Zones:</li>
+      {zones.map((zone) => (
+        <li key={zone.label} className="flex items-center gap-1.5">
+          <span className="flex h-[0.9375rem] w-[0.9375rem] items-center justify-center rounded-full border-2" style={{ borderColor: zone.color }}>
+            <span className="h-[0.375rem] w-[0.375rem] rounded-full" style={{ background: zone.color }} />
+          </span>
+          {zone.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What is drawn for one floor: its picture, its zone outlines and its boxes. */
 export interface FloorPlanDrawing {
   image: string;
@@ -125,20 +142,7 @@ export function FloorPlan({
   const legend = plan.legend && plan.legend.length === 0 && plan.title ? (
       <p data-testid="floor-plan-title" className="mb-3 min-w-0 self-start truncate rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] font-semibold text-[#323232]">{plan.title}</p>
   ) : (
-      <ul className="mb-3 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 self-start rounded-lg border border-[#E3E3E3] px-4 py-2 text-[14px] text-[#323232]">
-          <li>Zones:</li>
-          {(plan.legend ?? LEGEND).map((zone) => (
-            <li key={zone.label} className="flex items-center gap-1.5">
-              <span
-                className="flex h-[0.9375rem] w-[0.9375rem] items-center justify-center rounded-full border-2"
-                style={{ borderColor: zone.color }}
-              >
-                <span className="h-[0.375rem] w-[0.375rem] rounded-full" style={{ background: zone.color }} />
-              </span>
-              {zone.label}
-            </li>
-          ))}
-        </ul>
+      <ZoneLegend zones={plan.legend ?? LEGEND} />
   );
   return (
     <Panel testId="floor-plan" className="flex-1 !p-5">
