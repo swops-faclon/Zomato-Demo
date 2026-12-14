@@ -32,10 +32,103 @@ const READING_ICON = { temperature: { icon: ICONS.thermo, fill: "#D92D20" }, hum
 const textTop = (y: number, size: number) => y - size * 0.17;
 
 /**
+ * How the design is laid on the page along one direction (across or down): the floor plan's span keeps the drawing's
+ * own scale, the spans before and after it (the cards beside, above or under the plan) take the rest of the room.
+ */
+interface Axis {
+  /** Where the plan starts and ends along this direction, in the design's pixels. */
+  a: number;
+  b: number;
+  /** Page pixels per design pixel inside the plan's span, and outside it. */
+  inside: number;
+  outside: number;
+}
+/**
+ * The design on the page: `k` is the drawing's scale, the same across and down (the plan, its zones, every text,
+ * icon and badge are drawn at it, so nothing is stretched); the boxes (cards, tiles, the legend) are placed and sized
+ * by `x` and `y`, which also share out the room the drawing does not take, so the design fills its space.
+ */
+interface Fit {
+  k: number;
+  x: Axis;
+  y: Axis;
+  /** The size the design takes on the page, and where it starts across (in the middle when it cannot fill). */
+  w: number;
+  h: number;
+  left: number;
+}
+const along = (ax: Axis, v: number) => (v <= ax.a ? v * ax.outside : v <= ax.b ? ax.a * ax.outside + (v - ax.a) * ax.inside : ax.a * ax.outside + (ax.b - ax.a) * ax.inside + (v - ax.b) * ax.outside);
+const even = (k: number): Axis => ({ a: 0, b: 0, inside: k, outside: k });
+/** A part of the page that is not the plan is not stretched to fill when it is this small a share of the design: the design is centred instead. */
+const SPARE_MIN = 0.1;
+
+/**
+ * The design fitted to a space of `width` × `height`. Wide screen: it fills the space, width and height; the plan keeps
+ * its proportions at the largest scale that fits, and the cards beside it (across) or above and under it (down) are made
+ * wider or taller to take the rest. Narrow screen: one scale, the width of the space, and the page scrolls.
+ */
+function fitTo(width: number, height: number, frame: { w: number; h: number }, plan: { x: number; y: number; w: number; h: number } | null | undefined, wide: boolean): Fit | null {
+  const sx = width / frame.w;
+  const sy = height / frame.h;
+  if (!(sx > 0 && sy > 0 && Number.isFinite(sx) && Number.isFinite(sy))) return null;
+  const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+  const span = (lo: number, len: number, total: number) => ({ a: clamp(lo, total), b: clamp(lo + len, total) });
+  let k = sx;
+  let x = even(sx);
+  let y = even(sx);
+  if (wide && !plan) {
+    // No plan: only boxes, which can take any proportions; their texts are drawn at one scale.
+    k = Math.min(sx, sy);
+    x = even(sx);
+    y = even(sy);
+  } else if (wide && plan) {
+    const across = sx >= sy;
+    k = Math.min(sx, sy);
+    const s = across ? span(plan.x, plan.w, frame.w) : span(plan.y, plan.h, frame.h);
+    const total = across ? frame.w : frame.h;
+    const spare = total - (s.b - s.a);
+    const outside = spare >= total * SPARE_MIN ? ((across ? width : height) - (s.b - s.a) * k) / spare : k;
+    const fill = { ...s, inside: k, outside: Math.max(k, outside) };
+    x = across ? fill : even(k);
+    y = across ? even(k) : fill;
+  }
+  const w = along(x, frame.w);
+  const h = along(y, frame.h);
+  return { k, x, y, w, h, left: Math.max(0, (width - w) / 2) };
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+type Place = { left?: number; right?: number; top?: number; bottom?: number };
+/** A box of the design (from the top left of its parent, which starts at `ox`, `oy` in the design) on the page. */
+function boxAt(fit: Fit, ox: number, oy: number, b: Box): CSSProperties {
+  const X = (v: number) => along(fit.x, v);
+  const Y = (v: number) => along(fit.y, v);
+  return { position: "absolute", left: X(ox + b.x) - X(ox), top: Y(oy + b.y) - Y(oy), width: X(ox + b.x + b.w) - X(ox + b.x), height: Y(oy + b.y + b.h) - Y(oy + b.y) };
+}
+/**
+ * Something drawn at the drawing's own scale (a text, an icon, a badge) in a box of the design (`parent`, in the design):
+ * placed from the side of the box it is placed from in the design, and, with its height `h`, kept in the same place down.
+ * Its own sizes stay the design's; it is scaled as one, so it is never stretched.
+ */
+function pinned(fit: Fit, parent: Box, p: Place, h?: number): CSSProperties {
+  const X = (v: number) => along(fit.x, v);
+  const Y = (v: number) => along(fit.y, v);
+  const across: CSSProperties = p.right !== undefined ? { right: X(parent.x + parent.w) - X(parent.x + parent.w - p.right) } : { left: X(parent.x + (p.left ?? 0)) - X(parent.x) };
+  const down: CSSProperties =
+    p.bottom !== undefined
+      ? { bottom: Y(parent.y + parent.h) - Y(parent.y + parent.h - p.bottom) }
+      : h !== undefined
+        ? { top: Y(parent.y + (p.top ?? 0) + h / 2) - Y(parent.y) - (h * fit.k) / 2 }
+        : { top: Y(parent.y + (p.top ?? 0)) - Y(parent.y) };
+  return { position: "absolute", ...across, ...down, transform: `scale(${fit.k})`, transformOrigin: `${p.right !== undefined ? "right" : "left"} ${p.bottom !== undefined ? "bottom" : "top"}` };
+}
+
+/**
  * A floor's page drawn from its uploaded design (design.ts): every card, tile, the plan, its legend and
- * the names on it in the design's own places and colours, scaled as one to the space of the page and never
- * stretched (its proportions are the picture's): on a wide screen it is as large as fits that space, with no
- * scrolling, in the middle across; on a narrow one it fits the width and the page scrolls. A tile
+ * the names on it in the design's own places and colours. On a wide screen it fills the space of the page, width and
+ * height, with no scrolling, and nothing is stretched: the plan, its zones and every text and icon keep their
+ * proportions, and the cards beside, above or under the plan take the rest of the room (`fitTo`). On a narrow screen it
+ * fits the width and the page scrolls. A tile
  * or a name that is mapped (EDIT) shows the live value of its device and sensor; one that is not shows a
  * dash. As on the 5th floor: a name on the plan opens its zone pop-up (Temperature and Humidity), a meter of an
  * energy card its energy pop-up, an AHU, CSU, VRV unit or Yoga location with pop-up settings its pop-up; an AHU,
@@ -74,33 +167,34 @@ export function DesignedFloor({
   onPlanPlace?: (place: { left: number; width: number } | null) => void;
 }) {
   const space = useRef<HTMLDivElement>(null);
-  // The scale (the same across and down), the size the design takes on the page, and where it starts across.
-  const [scale, setScale] = useState<{ x: number; y: number; w: number; h: number; left: number } | null>(null);
+  // How the design is laid on the page (fitTo); null until the space is measured.
+  const [measured, setMeasured] = useState<Fit | null>(null);
   const { frame } = design;
+  const plan = design.plan;
+  const [planX, planY, planW, planH] = plan ? [plan.x, plan.y, plan.w, plan.h] : [0, 0, 0, 0];
+  const hasPlan = !!plan;
   useEffect(() => {
     const el = space.current;
     if (!el) return;
-    const fit = () => {
+    const measure = () => {
       const width = el.clientWidth;
       const height = el.clientHeight;
-      // Wide screen: as large as the space under the header holds, width and height, in its own proportions (a
-      // plan is never stretched), in the middle across. Narrow screen: it fits the width and the page scrolls.
       const wide = window.matchMedia("(min-width: 1024px)").matches && height > 120;
-      const k = wide ? Math.min(width / frame.w, height / frame.h) : width / frame.w;
-      if (!(k > 0 && Number.isFinite(k))) return setScale({ x: 1, y: 1, w: frame.w, h: frame.h, left: 0 });
-      const w = frame.w * k;
-      setScale({ x: k, y: k, w, h: frame.h * k, left: Math.max(0, (width - w) / 2) });
+      const next = fitTo(width, height, { w: frame.w, h: frame.h }, hasPlan ? { x: planX, y: planY, w: planW, h: planH } : null, wide) ?? { k: 1, x: even(1), y: even(1), w: frame.w, h: frame.h, left: 0 };
+      setMeasured((now) => (now && JSON.stringify(now) === JSON.stringify(next) ? now : next));
     };
-    fit();
-    const observer = new ResizeObserver(fit);
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [frame.w, frame.h]);
-  const plan = design.plan;
+  }, [frame.w, frame.h, hasPlan, planX, planY, planW, planH]);
+  const fit: Fit = measured ?? { k: 1, x: even(1), y: even(1), w: frame.w, h: frame.h, left: 0 };
   useEffect(() => {
     if (!onPlanPlace) return;
-    onPlanPlace(scale && plan ? { left: Math.round(scale.left + plan.x * scale.x), width: Math.round(plan.w * scale.x) } : null);
-  }, [scale, plan, onPlanPlace]);
+    onPlanPlace(measured && plan ? { left: Math.round(measured.left + along(measured.x, plan.x)), width: Math.round(plan.w * measured.k) } : null);
+  }, [measured, plan, onPlanPlace]);
+  // The plan, its zones, names and reading boxes are drawn as one at the drawing's scale, from the plan's place on the page.
+  const planBox: Box = plan ?? { x: 0, y: 0, w: frame.w, h: frame.h };
 
   const colorOf = (status: DesignStatus) => design.legend?.items.find((i) => i.status === status)?.color ?? STATUS_COLOR[status];
   const reading = (id: string) => (mapping[id] ? values[id] : undefined);
@@ -131,8 +225,17 @@ export function DesignedFloor({
 
   return (
     <div ref={space} data-testid="design-space" className="flex min-h-[240px] min-w-0 flex-1 justify-center overflow-auto lg:min-h-0">
-      <div style={{ width: scale?.w ?? frame.w, height: scale?.h ?? frame.h, visibility: scale === null ? "hidden" : "visible" }} className="shrink-0 overflow-hidden">
-        <div data-testid="designed-floor" data-cards={design.sections.length} data-areas={design.areas.length} data-scale={scale?.x ?? ""} data-scale-y={scale?.y ?? ""} style={{ position: "relative", width: frame.w, height: frame.h, background: frame.fill, transform: `scale(${scale?.x ?? 1}, ${scale?.y ?? 1})`, transformOrigin: "top left" }}>
+      <div
+        data-testid="designed-floor"
+        data-cards={design.sections.length}
+        data-areas={design.areas.length}
+        data-scale={measured?.k ?? ""}
+        style={{ position: "relative", width: fit.w, height: fit.h, background: frame.fill, visibility: measured === null ? "hidden" : "visible" }}
+        className="shrink-0 overflow-hidden"
+      >
+        <div data-testid="design-plan-layer" style={{ position: "absolute", left: along(fit.x, planBox.x), top: along(fit.y, planBox.y), width: planBox.w, height: planBox.h, transform: `scale(${fit.k})`, transformOrigin: "top left" }}>
+          {/* The design's own coordinates, from its top left; it takes no room, so it is never in the way of the cards. */}
+          <div style={{ position: "absolute", left: -planBox.x, top: -planBox.y, width: 0, height: 0 }}>
           {design.plan ? (
             <div data-testid="design-plan" style={{ position: "absolute", left: design.plan.x, top: design.plan.y, width: design.plan.w, height: design.plan.h }}>
               {image ? (
@@ -244,8 +347,11 @@ export function DesignedFloor({
               ];
             });
           })}
-          {design.legend ? (
-            <div data-testid="design-legend" style={{ position: "absolute", left: design.legend.box.x, top: design.legend.box.y, width: design.legend.box.w, height: design.legend.box.h, display: "flex", alignItems: "center", gap: 12, padding: "0 14px", background: design.legend.fill, border: design.legend.border ? `1px solid ${design.legend.border}` : undefined, borderRadius: design.legend.radius, fontSize: design.legend.text.size, color: design.legend.text.color, whiteSpace: "nowrap", overflow: "hidden" }}>
+          </div>
+        </div>
+        {design.legend ? (
+          <div data-testid="design-legend" style={{ ...boxAt(fit, 0, 0, design.legend.box), background: design.legend.fill, border: design.legend.border ? `1px solid ${design.legend.border}` : undefined, borderRadius: design.legend.radius * fit.k, overflow: "hidden" }}>
+            <div style={{ ...pinned(fit, design.legend.box, { left: 0, top: 0 }, design.legend.box.h), height: design.legend.box.h, display: "flex", alignItems: "center", gap: 12, padding: "0 14px", fontSize: design.legend.text.size, color: design.legend.text.color, whiteSpace: "nowrap" }}>
               <span>{design.legend.title}:</span>
               {design.legend.items.map((i) => (
                 <span key={i.label} data-testid="design-legend-item" data-status={i.status ?? ""} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -256,11 +362,11 @@ export function DesignedFloor({
                 </span>
               ))}
             </div>
-          ) : null}
-          {design.sections.map((s) => (
-            <Card key={s.id} section={s} shown={shown} values={values} mapping={mapping} live={live} yoga={yoga} earlierLabel={earlierLabel} onOpen={onOpen} popups={popups} />
-          ))}
-        </div>
+          </div>
+        ) : null}
+        {design.sections.map((s) => (
+          <Card key={s.id} fit={fit} section={s} shown={shown} values={values} mapping={mapping} live={live} yoga={yoga} earlierLabel={earlierLabel} onOpen={onOpen} popups={popups} />
+        ))}
       </div>
     </div>
   );
@@ -286,7 +392,7 @@ function stateOf(kind: DesignUnitKind | null, id: string, mapping: Floor4Mapping
   return kind === "ups" ? upsState(values[id].value) : runState(values[id].value);
 }
 
-function Card({ section: s, shown, values, mapping, live, yoga, earlierLabel, onOpen, popups }: { section: DesignSection; shown: Shown; values: Floor4Values; mapping: Floor4Mapping; live: boolean; yoga: Record<string, YogaLocation>; earlierLabel: string; onOpen: OpenTrend; popups: DesignPopups }) {
+function Card({ fit, section: s, shown, values, mapping, live, yoga, earlierLabel, onOpen, popups }: { fit: Fit; section: DesignSection; shown: Shown; values: Floor4Values; mapping: Floor4Mapping; live: boolean; yoga: Record<string, YogaLocation>; earlierLabel: string; onOpen: OpenTrend; popups: DesignPopups }) {
   const energy = s.kind === "energy";
   const unit = energy ? "kWh" : "";
   // An energy card's header shows its meters added up, and the earlier period's when every one of them has it.
@@ -300,13 +406,15 @@ function Card({ section: s, shown, values, mapping, live, yoga, earlierLabel, on
   const icon = s.head.icon;
   const tall = s.head.h >= s.head.titleY + s.head.text.size * 2.8;
   const totalSize = tall ? Math.min(26, Math.max(18, s.head.h * 0.28)) : Math.max(14, s.head.text.size);
-  const totalStyle: CSSProperties = tall
+  const totalPlace: Place = tall
     ? { left: s.head.titleX, top: s.head.titleY + s.head.text.size * 1.55 }
     : { right: icon ? s.box.w - icon.box.x + 10 : 14, top: s.head.h / 2 - totalSize * 0.6 };
+  // The card's icon stays at the side of the header it is drawn at.
+  const iconPlace: Place | null = icon ? { ...(icon.box.x + icon.box.w / 2 > s.box.w / 2 ? { right: s.box.w - icon.box.x - icon.box.w } : { left: icon.box.x }), top: icon.box.y } : null;
   return (
-    <section data-testid={`design-card-${s.id}`} data-title={s.title} data-kind={s.kind} data-items={s.items.length} aria-label={s.title} style={{ position: "absolute", left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, background: s.fill, border: s.border ? `1px solid ${s.border}` : undefined, borderRadius: s.radius, overflow: "hidden" }}>
-      <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: s.head.h, background: s.head.fill ?? undefined }}>
-        <h3 style={{ position: "absolute", left: s.head.titleX, top: textTop(s.head.titleY, s.head.text.size), margin: 0, fontSize: s.head.text.size, lineHeight: 1.2, fontWeight: 500, color: s.head.text.color, whiteSpace: "nowrap" }}>{s.title}</h3>
+    <section data-testid={`design-card-${s.id}`} data-title={s.title} data-kind={s.kind} data-items={s.items.length} aria-label={s.title} style={{ ...boxAt(fit, 0, 0, s.box), background: s.fill, border: s.border ? `1px solid ${s.border}` : undefined, borderRadius: s.radius * fit.k, overflow: "hidden" }}>
+      <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: along(fit.y, s.box.y + s.head.h) - along(fit.y, s.box.y), background: s.head.fill ?? undefined }}>
+        <h3 style={{ ...pinned(fit, s.box, { left: s.head.titleX, top: textTop(s.head.titleY, s.head.text.size) }, s.head.text.size * 1.2), margin: 0, fontSize: s.head.text.size, lineHeight: 1.2, fontWeight: 500, color: s.head.text.color, whiteSpace: "nowrap" }}>{s.title}</h3>
         {energy ? (
           <button
             type="button"
@@ -314,19 +422,19 @@ function Card({ section: s, shown, values, mapping, live, yoga, earlierLabel, on
             title={`${s.title}: the meters of the card added up, over the time range${compared(total, earlierTotal, earlierLabel)}`}
             data-previous={earlierTotal ?? ""}
             onClick={() => onOpen(`${s.title} · Total`, s.items.map((i): [string, string, string] => [i.id, i.label, "kWh"]))}
-            style={{ position: "absolute", ...totalStyle, background: "transparent", border: 0, padding: 0, cursor: "pointer", fontSize: totalSize, lineHeight: 1.2, fontWeight: 600, color: total === null ? "#A0A7B4" : "#2B2B2B", whiteSpace: "nowrap" }}
+            style={{ ...pinned(fit, s.box, totalPlace, totalSize * 1.2), background: "transparent", border: 0, padding: 0, cursor: "pointer", fontSize: totalSize, lineHeight: 1.2, fontWeight: 600, color: total === null ? "#A0A7B4" : "#2B2B2B", whiteSpace: "nowrap" }}
           >
             {total === null ? "—" : `${formatNumber(total, total >= 1000 ? 0 : 2)} kWh`}
           </button>
         ) : null}
         {live && counts.length ? (
-          <span style={{ position: "absolute", right: icon ? s.box.w - icon.box.x + 10 : 14, top: textTop(s.head.titleY, s.head.text.size) + s.head.text.size * 0.6 - 10, display: "flex" }}>
+          <span style={{ ...pinned(fit, s.box, { right: icon ? s.box.w - icon.box.x + 10 : 14, top: textTop(s.head.titleY, s.head.text.size) + s.head.text.size * 0.6 - 10 }, 20), display: "flex" }}>
             <StatusSummary testId={`design-summary-${s.id}`} states={counts} />
           </span>
         ) : null}
-        {icon ? (
+        {icon && iconPlace ? (
           // eslint-disable-next-line @next/next/no-img-element -- the card's icon as the design draws it (a small data: picture)
-          <img src={icon.src} alt="" aria-hidden draggable={false} style={{ position: "absolute", left: icon.box.x, top: icon.box.y, width: icon.box.w, height: icon.box.h }} />
+          <img src={icon.src} alt="" aria-hidden draggable={false} style={{ ...pinned(fit, s.box, iconPlace, icon.box.h), width: icon.box.w, height: icon.box.h }} />
         ) : null}
       </div>
       {s.items.map((item, n) => {
@@ -344,19 +452,21 @@ function Card({ section: s, shown, values, mapping, live, yoga, earlierLabel, on
         }
         // A unit with its own pop-up opens it; one without opens its trend.
         const open = energy ? () => popups.onMeter(item.id) : kind ? () => { if (!popups.onUnit(item.id, kind)) trend(); } : trend;
-        return <Tile key={item.id} section={s} item={item} value={value} state={states[n]} live={live} previous={energy ? v?.previous : undefined} onOpen={open} />;
+        return <Tile key={item.id} fit={fit} section={s} item={item} value={value} state={states[n]} live={live} previous={energy ? v?.previous : undefined} onOpen={open} />;
       })}
     </section>
   );
 }
 
-function Tile({ section: s, item, value, state, live, previous, onOpen }: { section: DesignSection; item: DesignItem; value: ReturnType<Shown>; /** An AHU's, CSU's or UPS's ON / OFF (null: N/A); undefined: the tile shows its reading. */ state: RunState | null | undefined; live: boolean; /** An energy meter's figure for the earlier period. */ previous: number | null | undefined; onOpen: () => void }) {
+function Tile({ fit, section: s, item, value, state, live, previous, onOpen }: { fit: Fit; section: DesignSection; item: DesignItem; value: ReturnType<Shown>; /** An AHU's, CSU's or UPS's ON / OFF (null: N/A); undefined: the tile shows its reading. */ state: RunState | null | undefined; live: boolean; /** An energy meter's figure for the earlier period. */ previous: number | null | undefined; onOpen: () => void }) {
   const { box, text } = item;
   // A name written in the middle of its tile has its value at the right; a name at the top has its value under it.
   const centred = Math.abs(item.labelY + text.size * 0.36 - box.h / 2) < box.h * 0.22;
   const size = centred ? Math.max(14, text.size) : Math.min(Math.max(text.size * 1.6, 18), box.h * 0.32);
-  const at: CSSProperties = centred ? { right: Math.max(10, item.labelX), top: box.h / 2 - size * 0.6 } : { left: item.labelX, bottom: Math.max(8, Math.min(item.labelY, box.h * 0.2)) };
+  const at: Place = centred ? { right: Math.max(10, item.labelX), top: box.h / 2 - size * 0.6 } : { left: item.labelX, bottom: Math.max(8, Math.min(item.labelY, box.h * 0.2)) };
   const whole = s.box.w === box.w && s.box.h === box.h && box.x === 0 && box.y === 0;
+  // The tile in the design, from its top left.
+  const tile: Box = { x: s.box.x + box.x, y: s.box.y + box.y, w: box.w, h: box.h };
   // A unit that is OFF is lit amber with an outline, as on the 5th floor.
   const off = live && state === "off";
   return (
@@ -369,10 +479,10 @@ function Tile({ section: s, item, value, state, live, previous, onOpen }: { sect
       data-previous={previous ?? ""}
       onClick={onOpen}
       title={state !== undefined ? `${item.label}: ${state ? state.toUpperCase() : "N/A"}` : value.title || `${item.label}: ${value.text}`}
-      style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, background: off ? "#FFFBEB" : whole ? "transparent" : s.tile.fill, boxShadow: off ? "inset 0 0 0 1px #FCD34D" : undefined, border: !whole && s.tile.border ? `1px solid ${s.tile.border}` : 0, borderRadius: s.tile.radius, padding: 0, cursor: "pointer", textAlign: "left" }}
+      style={{ ...boxAt(fit, s.box.x, s.box.y, box), background: off ? "#FFFBEB" : whole ? "transparent" : s.tile.fill, boxShadow: off ? "inset 0 0 0 1px #FCD34D" : undefined, border: !whole && s.tile.border ? `1px solid ${s.tile.border}` : 0, borderRadius: s.tile.radius * fit.k, padding: 0, cursor: "pointer", textAlign: "left" }}
     >
-      {whole ? null : <span style={{ position: "absolute", left: item.labelX, top: textTop(item.labelY, text.size), fontSize: text.size, lineHeight: 1.2, color: text.color, whiteSpace: "nowrap" }}>{item.label}</span>}
-      <span data-testid={`design-value-${item.id}`} style={{ position: "absolute", ...(whole ? { left: s.head.titleX, top: s.head.h + 4 } : at), fontSize: whole ? 24 : size, lineHeight: 1.2, fontWeight: 600, color: value.tone === "value" ? "#2B2B2B" : "#A0A7B4", whiteSpace: "nowrap", ...(state !== undefined ? { display: "flex", alignItems: "center" } : {}) }}>{state !== undefined ? <RunStatusBadge status={state} /> : value.text}</span>
+      {whole ? null : <span style={{ ...pinned(fit, tile, { left: item.labelX, top: textTop(item.labelY, text.size) }, text.size * 1.2), fontSize: text.size, lineHeight: 1.2, color: text.color, whiteSpace: "nowrap" }}>{item.label}</span>}
+      <span data-testid={`design-value-${item.id}`} style={{ ...pinned(fit, tile, whole ? { left: s.head.titleX, top: s.head.h + 4 } : at, (whole ? 24 : size) * 1.2), fontSize: whole ? 24 : size, lineHeight: 1.2, fontWeight: 600, color: value.tone === "value" ? "#2B2B2B" : "#A0A7B4", whiteSpace: "nowrap", ...(state !== undefined ? { display: "flex", alignItems: "center" } : {}) }}>{state !== undefined ? <RunStatusBadge status={state} /> : value.text}</span>
     </button>
   );
 }

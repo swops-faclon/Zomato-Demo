@@ -164,27 +164,38 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   expect(water.y).toBeGreaterThan(planBox.y + planBox.height - 2);
   expect(ups.x).toBeGreaterThan(water.x + water.width - 2);
   expect(ahu.y).toBeGreaterThan(energy.y + energy.height - 2);
-  expect(Math.abs(energy.width / water.width - 580 / 300)).toBeLessThan(0.03);
   // The design is large on a wide screen.
   expect(Number(await drawn.getAttribute("data-scale"))).toBeGreaterThan(0.75);
-  // On a wide screen it is never stretched (one scale across and down, the picture's proportions) and is as large as
-  // the space under the header holds: as wide or as high as it, in the middle across, and the page does not scroll.
-  // On this 1920 × 1080 window and on a laptop's 1366 × 768 one.
+  // On a wide screen it fills the space under the header, width and height, with no scrolling, and nothing is
+  // stretched: the plan picture and every text keep their proportions (the cards take the rest of the room), and no
+  // card is over another or over the plan. On this 1920 × 1080 window and on a laptop's 1366 × 768 one.
   const fits = async () => {
     const space = (await page.getByTestId("design-space").boundingBox())!;
     const shown = (await drawn.boundingBox())!;
-    const scroll = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth);
+    const picture = (await plan.boundingBox())!;
+    const page_ = await page.evaluate(() => {
+      const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(a, b) * 0.012;
+      // A text's drawn box against its own size: the same proportions when it is scaled as one.
+      const texts = [...document.querySelectorAll<HTMLElement>('[data-testid="designed-floor"] h3, [data-testid^="design-value-"], [data-testid^="design-item-"] > span, [data-testid="design-legend"] > div')];
+      const stretched = texts.filter((el) => {
+        const r = el.getBoundingClientRect();
+        // Its own size, before it is scaled (exact, not rounded to whole pixels as offsetWidth is).
+        const [w, h] = [parseFloat(getComputedStyle(el).width), parseFloat(getComputedStyle(el).height)];
+        return w > 0 && h > 0 && !near(r.width / w, r.height / h);
+      }).map((el) => el.textContent);
+      const boxes = [...document.querySelectorAll<HTMLElement>('[data-testid^="design-card-"]'), document.querySelector<HTMLElement>('[data-testid="design-plan"]')!].map((el) => el.getBoundingClientRect());
+      const over = boxes.some((a, i) => boxes.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { stretched, over, scroll: document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth };
+    });
     return {
-      same: (await drawn.getAttribute("data-scale")) === (await drawn.getAttribute("data-scale-y")),
-      proportions: Math.abs(shown.width / shown.height - design.frame.w / design.frame.h) < 0.01,
-      inside: shown.x >= space.x - 1 && shown.y >= space.y - 1 && shown.x + shown.width <= space.x + space.width + 1 && shown.y + shown.height <= space.y + space.height + 1,
-      touches: Math.abs(shown.width - space.width) < 1.5 || Math.abs(shown.height - space.height) < 1.5,
-      middle: Math.abs(shown.x - space.x - (space.x + space.width - shown.x - shown.width)) < 1.5,
-      top: Math.abs(shown.y - space.y) < 1.5,
-      scroll,
+      fills: Math.abs(shown.width - space.width) < 1.5 && Math.abs(shown.height - space.height) < 1.5 && Math.abs(shown.x - space.x) < 1.5 && Math.abs(shown.y - space.y) < 1.5,
+      plan: Math.abs(picture.width / picture.height - design.plan!.w / design.plan!.h) < 0.005 * (design.plan!.w / design.plan!.h),
+      stretched: page_.stretched,
+      over: page_.over,
+      scroll: page_.scroll,
     };
   };
-  const fitted = { same: true, proportions: true, inside: true, touches: true, middle: true, top: true, scroll: true };
+  const fitted = { fills: true, plan: true, stretched: [], over: false, scroll: true };
   await expect.poll(fits).toEqual(fitted);
   await page.setViewportSize({ width: 1366, height: 768 });
   await expect.poll(fits).toEqual(fitted);
@@ -193,7 +204,6 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   const spaceWidth = () => page.getByTestId("design-space").evaluate((el) => el.clientWidth);
   await expect.poll(async () => Number(await drawn.getAttribute("data-scale")).toFixed(4)).toBe(((await spaceWidth()) / design.frame.w).toFixed(4));
   expect(await spaceWidth()).toBeGreaterThan(330);
-  expect(await drawn.getAttribute("data-scale-y")).toBe(await drawn.getAttribute("data-scale"));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({ width: 1920, height: 1080 });
 
@@ -408,6 +418,13 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
     .toEqual([true, true, true, true, true]);
   const energyCard = (await page.locator('[data-testid^="design-card-"][data-title="Total Consumption"]').boundingBox())!;
   expect((await zoneEdit.boundingBox())!.x + (await zoneEdit.boundingBox())!.width).toBeLessThan(energyCard.x);
+  // In its panel the design fills the space under the zones' row, and the plan keeps the picture's proportions.
+  await expect
+    .poll(async () => {
+      const [space, shown, p] = [(await page.getByTestId("design-space").boundingBox())!, (await page.getByTestId("designed-floor").boundingBox())!, (await planShown.boundingBox())!];
+      return [Math.abs(shown.width - space.width) < 1.5, Math.abs(shown.height - space.height) < 1.5, Math.abs(p.width / p.height - design.plan!.w / design.plan!.h) < 0.005 * (design.plan!.w / design.plan!.h)];
+    })
+    .toEqual([true, true, true]);
 
   // Zone A's temperature and humidity are mapped to a real sensor: their values are written in Zone A's boxes.
   const options = await json<{ devices: { devID: string; sensors: { sensorId: string }[] }[] }>(`${api}/options`);
