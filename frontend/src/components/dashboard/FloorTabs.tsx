@@ -21,7 +21,7 @@ export const FLOOR_PAGES = [
   { floor: 5, label: "5th Floor", href: "/gurgaon" },
 ];
 
-const tab = "-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] outline-none focus-visible:bg-[#F3F4F6]";
+const tab = "flex items-center gap-2 whitespace-nowrap border-b-2 px-[18px] py-[14px] text-[15px] outline-none focus-visible:bg-[#F3F4F6]";
 
 /**
  * The tab strip over the main dashboard: a white bar with one tab for each floor's page, from the
@@ -68,7 +68,7 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
   return (
     <>
       <LocationBar />
-      <nav aria-label="Floor" data-testid="floor-tabs" data-loading={going ?? ""} className="relative flex shrink-0 items-center gap-[4px] overflow-x-auto rounded-[8px] bg-white px-[12px]">
+      <nav aria-label="Floor" data-testid="floor-tabs" data-loading={going ?? ""} className="relative flex shrink-0 items-center gap-[4px] overflow-x-auto overflow-y-hidden rounded-[8px] bg-white px-[12px]">
         {pages.map((page) => {
           const on = page.floor === floor;
           const next = page.floor === going;

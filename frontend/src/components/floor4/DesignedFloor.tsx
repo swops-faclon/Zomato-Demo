@@ -17,23 +17,29 @@ const textTop = (y: number, size: number) => y - size * 0.17;
 
 /**
  * A floor's page drawn from its uploaded design (design.ts): every card, tile, the plan, its legend and
- * the names on it in the design's own places and colours, scaled as one to the space of the page. A tile
+ * the names on it in the design's own places and colours, scaled as one to the space of the page: on a wide
+ * screen it fills that space, width and height, with no empty sides and no scrolling; on a narrow one it fits the
+ * width in proportion and the page scrolls. A tile
  * or a name that is mapped (EDIT) shows the live value of its device and sensor; one that is not shows a
  * dash. A press on a tile, an energy card's total or a name opens its trend chart.
  */
 export function DesignedFloor({ design, image, name, mapping, values, loading, onOpen }: { design: FloorDesign; image: string | null; name: string; mapping: Floor4Mapping; values: Floor4Values; loading: boolean; onOpen: OpenTrend }) {
   const space = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState<number | null>(null);
+  // The scale across and down, and the size the design takes on the page.
+  const [scale, setScale] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const { frame } = design;
   useEffect(() => {
     const el = space.current;
     if (!el) return;
     const fit = () => {
       const width = el.clientWidth;
-      // On a wide screen the page fills the window without scrolling: the design fits both ways. On a narrow one it fits the width.
-      const wide = window.matchMedia("(min-width: 1024px)").matches;
-      const next = Math.min(width / frame.w, wide && el.clientHeight > 120 ? el.clientHeight / frame.h : Infinity);
-      setScale(Number.isFinite(next) && next > 0 ? next : 1);
+      const height = el.clientHeight;
+      // Wide screen: the design is stretched to the space under the header, across and down each to its own scale,
+      // so it fills the screen (its proportions change a little). Narrow screen: it fits the width in proportion.
+      const fill = window.matchMedia("(min-width: 1024px)").matches && height > 120;
+      const x = width / frame.w;
+      const y = fill ? height / frame.h : x;
+      setScale(x > 0 && y > 0 && Number.isFinite(x) && Number.isFinite(y) ? { x, y, w: width, h: fill ? height : frame.h * x } : { x: 1, y: 1, w: frame.w, h: frame.h });
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -56,8 +62,8 @@ export function DesignedFloor({ design, image, name, mapping, values, loading, o
 
   return (
     <div ref={space} data-testid="design-space" className="flex min-h-[240px] min-w-0 flex-1 justify-center overflow-auto lg:min-h-0">
-      <div style={{ width: frame.w * (scale ?? 1), height: frame.h * (scale ?? 1), visibility: scale === null ? "hidden" : "visible" }} className="shrink-0">
-        <div data-testid="designed-floor" data-cards={design.sections.length} data-areas={design.areas.length} data-scale={scale ?? ""} style={{ position: "relative", width: frame.w, height: frame.h, background: frame.fill, transform: `scale(${scale ?? 1})`, transformOrigin: "top left" }}>
+      <div style={{ width: scale?.w ?? frame.w, height: scale?.h ?? frame.h, visibility: scale === null ? "hidden" : "visible" }} className="shrink-0 overflow-hidden">
+        <div data-testid="designed-floor" data-cards={design.sections.length} data-areas={design.areas.length} data-scale={scale?.x ?? ""} data-scale-y={scale?.y ?? ""} style={{ position: "relative", width: frame.w, height: frame.h, background: frame.fill, transform: `scale(${scale?.x ?? 1}, ${scale?.y ?? 1})`, transformOrigin: "top left" }}>
           {design.plan ? (
             <div data-testid="design-plan" style={{ position: "absolute", left: design.plan.x, top: design.plan.y, width: design.plan.w, height: design.plan.h }}>
               {image ? (

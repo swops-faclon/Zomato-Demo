@@ -133,6 +133,26 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   expect(Math.abs(energy.width / water.width - 580 / 300)).toBeLessThan(0.03);
   // The design fills the width of a wide screen.
   expect(Number(await drawn.getAttribute("data-scale"))).toBeGreaterThan(0.75);
+  // On a wide screen it fills the whole space under the header, across and down, and the page does not scroll:
+  // on this 1920 × 1080 window and on a laptop's 1366 × 768 one.
+  const fills = async () => {
+    const space = (await page.getByTestId("design-space").boundingBox())!;
+    const shown = (await drawn.boundingBox())!;
+    expect(Math.abs(shown.width - space.width)).toBeLessThan(1.5);
+    expect(Math.abs(shown.height - space.height)).toBeLessThan(1.5);
+    expect(Math.abs(shown.x - space.x) + Math.abs(shown.y - space.y)).toBeLessThan(1.5);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  };
+  await fills();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect.poll(async () => Math.round((await drawn.boundingBox())!.width)).toBe(Math.round((await page.getByTestId("design-space").boundingBox())!.width));
+  await fills();
+  // On a phone it keeps its proportions, as wide as the screen, and the page scrolls down to the rest.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => Number(await drawn.getAttribute("data-scale")).toFixed(4)).toBe((390 / design.frame.w).toFixed(4));
+  expect(await drawn.getAttribute("data-scale-y")).toBe(await drawn.getAttribute("data-scale"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1920, height: 1080 });
 
   // EDIT lists the design's elements, and no element of the standard layout.
   await page.getByTestId("f4-edit").click();
