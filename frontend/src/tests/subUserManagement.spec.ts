@@ -15,8 +15,9 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 const sessionCookie = process.env.E2E_SESSION_COOKIE;
 const ssoToken = process.env.IOSENSE_SSO_TOKEN;
 const NOBODY = { cookies: [], origins: [{ origin: `http://localhost:${process.env.E2E_PORT || 3100}`, localStorage: [{ name: "bms-loader", value: "off" }] }] };
-const SHOTS = "test-results/screenshots";
-mkdirSync(SHOTS, { recursive: true });
+// Screenshots only when E2E_SHOTS names a folder, as in the other specs.
+const SHOTS = process.env.E2E_SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 /** A value signed as the server signs one (security/access.ts), with the tests' own key. */
 function signed(kind: string, data: object, key = process.env.ACCESS_SECRET!): string {
@@ -89,7 +90,7 @@ test.describe("who an SSO sign-in makes", () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/signin");
     await expect(page.getByTestId("sso-signin-page")).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/signin-sso-1280.png` });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/signin-sso-1280.png` });
     expect(errors).toEqual([]);
     await context.close();
   });
@@ -136,7 +137,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("location-card-gurgaon")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("account-panel")).toHaveCount(0);
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
-    await page.screenshot({ path: `${SHOTS}/navigation-locations-1440.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/navigation-locations-1440.png`, fullPage: true });
 
     // Administration, Overview tab (the first): the account panel, with the numbers IOsense gave, and the locations.
     await page.getByTestId("admin-link").click();
@@ -149,7 +150,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("account-email")).toHaveText(account.email);
     await expect(page.getByTestId("admin-locations")).toBeVisible();
     await expect(page.getByTestId("subuser-management")).toBeHidden();
-    await page.screenshot({ path: `${SHOTS}/admin-overview-1440.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-overview-1440.png`, fullPage: true });
 
     // User management tab: access by IOsense role. Every sub-user of the master account is listed, with a search,
     // and every IOsense role of the account (the IOsense sub-user table and the master user card were taken away on 2026-12-10).
@@ -171,7 +172,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     const options = await page.getByTestId("role-select").locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value));
     expect(options.filter((v) => v && v !== "-")).toEqual(list.roles.map((r) => r.id));
     console.log(`[roles] ${list.roles.length} IOsense roles: ${list.roles.map((r) => `${r.name} (${r.people})`).join(", ")}`);
-    await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
     // A reload keeps the tab.
     await page.reload();
     await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
@@ -205,7 +206,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       await rolePanel.getByTestId("role-save").click();
       await expect(rolePanel.getByTestId("role-saved")).toBeVisible();
       await expect(page.getByTestId(`subuser-io-${person.userId}`)).toContainText("Gurgaon");
-      await page.screenshot({ path: `${SHOTS}/admin-role-access-1440.png`, fullPage: true });
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-role-access-1440.png`, fullPage: true });
 
       // The person signs in (the signed cookie SSO sign-in leaves: IOsense named them and their master): Gurgaon, by their role.
       const organisation = (JSON.parse(sessionCookie!) as { organisation: string }).organisation;
@@ -233,7 +234,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
       const picked = page.getByTestId("subuser-list").locator('button[aria-current="true"]');
       await expect(picked).toHaveAttribute("data-from", "custom");
       await expect(picked).toContainText("Mumbai");
-      await page.screenshot({ path: `${SHOTS}/admin-subuser-custom-1440.png`, fullPage: true });
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-subuser-custom-1440.png`, fullPage: true });
       await view.goto("/");
       await expect(view.getByTestId("location-card-mumbai")).toBeVisible();
       await expect(view.getByTestId("location-card-gurgaon")).toHaveCount(0);
@@ -271,7 +272,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(anon.getByTestId("viewer-email")).toHaveText(` · ${account.email}`);
     await expect(anon.getByTestId("viewer-chip")).toContainText("Master account");
     await anon.setViewportSize({ width: 1280, height: 400 });
-    await anon.screenshot({ path: `${SHOTS}/header-signed-in-account.png` });
+    if (SHOTS) await anon.screenshot({ path: `${SHOTS}/header-signed-in-account.png` });
     // Sign out: straight to a fresh SSO-token sign-in, and the IOsense session and identity are gone from the browser.
     await anon.getByTestId("access-signout").click();
     await expect(anon).toHaveURL(/\/signin$/);
@@ -285,7 +286,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(anon).toHaveURL(/\/signin$/);
     await anon.setViewportSize({ width: 1280, height: 720 });
     await expect(anon.getByTestId("sso-signin-page")).toBeVisible();
-    await anon.screenshot({ path: `${SHOTS}/signin-after-signout-1280.png` });
+    if (SHOTS) await anon.screenshot({ path: `${SHOTS}/signin-after-signout-1280.png` });
     await stranger2.close();
 
     // Phone width: nothing runs off the side, on either tab.
@@ -293,11 +294,11 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await page.goto("/admin");
     await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await page.screenshot({ path: `${SHOTS}/admin-overview-390.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-overview-390.png`, fullPage: true });
     await page.getByTestId("admin-tab-users").click();
     await expect(page.getByTestId("admin-config")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await page.screenshot({ path: `${SHOTS}/admin-user-management-390.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-user-management-390.png`, fullPage: true });
     expect(errors).toEqual([]);
   });
 });
@@ -317,7 +318,7 @@ test.describe("sign-in with a fresh SSO token", () => {
     await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
     await expect(page.getByTestId("viewer-chip")).toContainText("Master account");
     await expect(page.getByTestId("location-card-gurgaon")).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/sso-navigation-page-1440.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/sso-navigation-page-1440.png`, fullPage: true });
     // The token was in no address. Administration: the account (Overview) and the sub-users (User management).
     expect(page.url()).not.toContain(ssoToken!);
     await page.getByTestId("admin-link").click();

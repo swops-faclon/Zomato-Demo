@@ -5,7 +5,7 @@ import { NO_GRANT, unionAccess, type Access, type Grant, type Need } from "@/sec
 import type { SubUser } from "@/security/subUsers";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 import { sendAdmin, type IOsenseRole } from "./adminClient";
-import { bad, chip, good, plain, primary, quiet } from "./styles";
+import { accent, bad, chip, eyebrow, good, plain, primary, quiet } from "./styles";
 
 const NEEDS: { need: Need; label: string }[] = [
   { need: "view", label: "View" },
@@ -14,7 +14,7 @@ const NEEDS: { need: Need; label: string }[] = [
 ];
 
 export const kindChip = (kind: SubUser["kind"]) => (
-  <span className={`${chip} ${kind === "iosense" ? "border-[#2F55D4] bg-[#E6EBFA] text-[#2F55D4]" : quiet}`}>{kind === "iosense" ? "IOsense login" : "App account · cannot sign in"}</span>
+  <span className={`${chip} ${kind === "iosense" ? accent : quiet}`}>{kind === "iosense" ? "IOsense login" : "App account · cannot sign in"}</span>
 );
 
 /** Ticking Edit or Delete ticks View with it; unticking View clears the other two. */
@@ -40,19 +40,19 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
     delete floors[key];
     onChange({ ...draft, [id]: { ...p, floors } });
   };
-  const box = (on: boolean, id: string, text: string, press: () => void) => (
-    <td className="border-t border-[#CBD5E2] px-3 py-2 text-center">
-      <input type="checkbox" checked={on} disabled={readOnly} aria-label={text} data-testid={id} onChange={press} className="h-[20px] w-[20px] cursor-pointer accent-[#2F55D4] disabled:cursor-default" />
+  const box = (on: boolean, id: string, text: string, press: () => void, top: string) => (
+    <td className={`w-[86px] ${top} px-3 py-2 text-center align-middle`}>
+      <input type="checkbox" checked={on} disabled={readOnly} aria-label={text} data-testid={id} onChange={press} className="h-[19px] w-[19px] cursor-pointer align-middle accent-[#6D8BFF] disabled:cursor-default" />
     </td>
   );
   return (
-    <div className="overflow-x-auto rounded-lg border border-[#CBD5E2] bg-white">
-      <table data-testid="access-table" data-read-only={readOnly} className="w-full min-w-[520px] border-collapse text-[14px] text-[#192839]">
+    <div className="loc-box relative overflow-x-auto !rounded-2xl">
+      <table data-testid="access-table" data-read-only={readOnly} className="w-full min-w-[520px] border-collapse text-[14px]">
         <thead>
-          <tr className="bg-[#40566D] text-left text-[12px] text-white">
-            <th className="px-4 py-2.5 font-bold">Access by Location and Floor</th>
+          <tr className="bg-[#0C1426] text-left text-[11.5px] uppercase tracking-[0.07em] text-[#66758F]">
+            <th className="py-3 pl-5 pr-4 font-bold">Access by Location and Floor</th>
             {NEEDS.map((n) => (
-              <th key={n.need} className="px-3 py-2.5 text-center font-bold">{n.label}</th>
+              <th key={n.need} className="px-3 py-3 text-center font-bold">{n.label}</th>
             ))}
           </tr>
         </thead>
@@ -60,43 +60,49 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
           {locations.map((location) => {
             const p = place(location.id);
             return [
-              <tr key={location.id} className="bg-[#E6EBFA]">
-                <td className="border-t border-[#CBD5E2] px-4 py-2.5">
-                  <span className="text-[16px] font-bold text-[#2F55D4]">{location.name}</span> <span className="text-[12px] text-[#40566D]">whole location</span>
-                  {/* The two ways into the location, given one by one. */}
-                  <span className="ml-4 inline-flex flex-wrap items-center gap-x-4 gap-y-1 align-middle text-[12.5px] font-semibold text-[#192839]">
-                    {([["dashboard", "Dashboard"], ["threeD", "3D View"]] as const).map(([surface, text]) => (
-                      <label key={surface} className="inline-flex cursor-pointer items-center gap-1.5">
-                        <input type="checkbox" checked={p[surface] !== false} disabled={readOnly} data-testid={`access-${location.id}-${surface}`} onChange={() => setSurface(location.id, surface)} className="h-[18px] w-[18px] cursor-pointer accent-[#2F55D4] disabled:cursor-default" />
-                        {text}
-                      </label>
-                    ))}
+              <tr key={location.id} className="bg-[rgba(109,139,255,0.06)]">
+                <td className="border-t border-[#1D2942] py-3 pl-5 pr-4">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                    <span className="text-[15.5px] font-bold text-[#C7D3FF]">{location.name}</span>
+                    <span className="text-[12px] text-[#66758F]">whole location</span>
+                    {/* The two ways into the location, given one by one. */}
+                    <span className="ml-2 inline-flex flex-wrap items-center gap-2 text-[12.5px] font-semibold">
+                      {([["dashboard", "Dashboard"], ["threeD", "3D View"]] as const).map(([surface, text]) => {
+                        const on = p[surface] !== false;
+                        return (
+                          <label key={surface} className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 pl-2 ${on ? "border-[rgba(109,139,255,0.45)] text-[#DCE3FF]" : "border-[#1D2942] text-[#95A3BB]"} bg-[#0B1221] ${readOnly ? "cursor-default" : "cursor-pointer"}`}>
+                            <input type="checkbox" checked={on} disabled={readOnly} data-testid={`access-${location.id}-${surface}`} onChange={() => setSurface(location.id, surface)} className="h-4 w-4 cursor-pointer accent-[#6D8BFF] disabled:cursor-default" />
+                            {text}
+                          </label>
+                        );
+                      })}
+                    </span>
                   </span>
                 </td>
-                {NEEDS.map((n) => box(p.all[n.need], `access-${location.id}-all-${n.need}`, `${location.name}: ${n.label}`, () => setAll(location.id, n.need)))}
+                {NEEDS.map((n) => box(p.all[n.need], `access-${location.id}-all-${n.need}`, `${location.name}: ${n.label}`, () => setAll(location.id, n.need), "border-t border-[#1D2942]"))}
               </tr>,
               ...location.floors.map((floor) => {
                 const own = p.floors[floor.key];
                 const grant = own ?? p.all;
                 return (
                   <tr key={`${location.id}-${floor.key}`} data-own={!!own}>
-                    <td className="border-t border-[#CBD5E2] py-2 pl-9 pr-4">
-                      <span className="font-semibold">{floor.name}</span>{" "}
+                    <td className="border-t border-[#18223A] py-2.5 pl-10 pr-4">
+                      <span className="font-semibold text-[#D5DDEC]">{floor.name}</span>{" "}
                       {own && !readOnly ? (
-                        <button type="button" data-testid={`access-${location.id}-${floor.key}-follow`} onClick={() => follow(location.id, floor.key)} className="cursor-pointer text-[12px] font-semibold text-[#2F55D4] underline">
+                        <button type="button" data-testid={`access-${location.id}-${floor.key}-follow`} onClick={() => follow(location.id, floor.key)} className="ml-1.5 cursor-pointer text-[12px] font-semibold text-[#A9BAFF] underline underline-offset-2 hover:text-white">
                           set for this floor · use the location’s
                         </button>
                       ) : (
-                        <span className="text-[12px] text-[#40566D]">{own ? "set for this floor" : "same as location"}</span>
+                        <span className={`ml-1.5 text-[12px] font-semibold ${own ? "text-[#A9BAFF]" : "text-[#66758F]"}`}>{own ? "set for this floor" : "same as location"}</span>
                       )}
                     </td>
-                    {NEEDS.map((n) => box(grant[n.need], `access-${location.id}-${floor.key}-${n.need}`, `${location.name}, ${floor.name}: ${n.label}`, () => setFloor(location.id, floor.key, n.need)))}
+                    {NEEDS.map((n) => box(grant[n.need], `access-${location.id}-${floor.key}-${n.need}`, `${location.name}, ${floor.name}: ${n.label}`, () => setFloor(location.id, floor.key, n.need), "border-t border-[#18223A]"))}
                   </tr>
                 );
               }),
               location.floors.length === 0 ? (
                 <tr key={`${location.id}-none`}>
-                  <td colSpan={4} className="border-t border-[#CBD5E2] py-2 pl-9 pr-4 text-[12.5px] text-[#40566D]">No floor yet. What is set on the location holds for the floors that are added later.</td>
+                  <td colSpan={4} className="border-t border-[#18223A] py-2.5 pl-10 pr-4 text-[12.5px] text-[#95A3BB]">No floor yet. What is set on the location holds for the floors that are added later.</td>
                 </tr>
               ) : null,
             ];
@@ -108,8 +114,8 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
 }
 
 const EXPLAIN = (
-  <p className="rounded border border-[#CBD5E2] bg-[#F1F5FA] px-4 py-3 text-[13px] leading-relaxed text-[#40566D]">
-    <b className="text-[#192839]">Dashboard</b> and <b className="text-[#192839]">3D View</b> open that view of the location, each on its own. <b className="text-[#192839]">View</b> shows the floor in the views that are open. <b className="text-[#192839]">Edit</b> changes layout, equipment, device mapping and time settings. <b className="text-[#192839]">Delete</b> removes a dashboard. No box ticked means the location or floor is not shown at all.
+  <p className="rounded-xl border border-[#18223A] bg-[#0D1527] px-4 py-3 text-[12.5px] leading-relaxed text-[#95A3BB]">
+    <b className="text-[#E8EDF7]">Dashboard</b> and <b className="text-[#E8EDF7]">3D View</b> open that view of the location, each on its own. <b className="text-[#E8EDF7]">View</b> shows the floor in the views that are open. <b className="text-[#E8EDF7]">Edit</b> changes layout, equipment, device mapping and time settings. <b className="text-[#E8EDF7]">Delete</b> removes a dashboard. No box ticked means the location or floor is not shown at all.
   </p>
 );
 
@@ -173,61 +179,66 @@ export function PersonPanel({ person, roles, locations, ensureRecord, onChanged 
   };
   const roleNames = person.roles.length ? person.roles.join(", ") : "none";
   return (
-    <div data-testid="subuser-panel" data-user={record?.id ?? person.key} data-from={person.from} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#CBD5E2] bg-white px-5 py-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span data-testid="subuser-panel-name" className="text-[20px] font-bold text-[#192839]">{person.name}</span>
-            {kindChip(record?.kind ?? "iosense")}
-            <span data-testid="subuser-state" className={`${chip} ${record?.suspended ? bad : good}`}>{record?.suspended ? "Suspended" : "Active"}</span>
+    <div data-testid="subuser-panel" data-user={record?.id ?? person.key} data-from={person.from} className="flex min-w-0 flex-col gap-3.5">
+      <div className="loc-box overflow-hidden !rounded-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-4 pt-[18px]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span data-testid="subuser-panel-name" className="text-[21px] font-bold tracking-[-0.01em]">{person.name}</span>
+              {kindChip(record?.kind ?? "iosense")}
+              <span data-testid="subuser-state" className={`${chip} ${record?.suspended ? bad : good}`}>{record?.suspended ? "Suspended" : "Active"}</span>
+            </div>
+            <p className="mt-1 break-words text-[13px] text-[#95A3BB]">
+              {record?.kind === "app" ? `${record.loginId ?? ""} · made before sign-in became IOsense SSO only: it cannot sign in. Remove it.` : `${person.email} · signs in with an IOsense SSO token`}
+            </p>
+            <p data-testid="subuser-roles" className="mt-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-[#95A3BB]">
+              IOsense {person.roles.length === 1 ? "role" : "roles"}:
+              {person.roles.length ? person.roles.map((r) => <span key={r} className={`${chip} ${quiet}`}>{r}</span>) : <span>none</span>}
+              {!person.inIOsense ? <span className={`${chip} ${bad}`}>Not in your IOsense list</span> : null}
+            </p>
           </div>
-          <p className="mt-0.5 break-words text-[13px] text-[#40566D]">
-            {record?.kind === "app" ? `${record.loginId ?? ""} · made before sign-in became IOsense SSO only: it cannot sign in. Remove it.` : `${person.email} · signs in with an IOsense SSO token`}
-          </p>
-          <p data-testid="subuser-roles" className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-[#40566D]">
-            IOsense {person.roles.length === 1 ? "role" : "roles"}:
-            {person.roles.length ? person.roles.map((r) => <span key={r} className={`${chip} ${quiet}`}>{r}</span>) : <span>none</span>}
-            {!person.inIOsense ? <span className={`${chip} ${bad}`}>Not in your IOsense list</span> : null}
-          </p>
+          <div className="flex flex-wrap gap-2">
+            {record?.kind !== "app" ? (
+              <button type="button" disabled={busy} data-testid="subuser-suspend" onClick={() => void run(() => put({ suspended: !record?.suspended }))} className={plain}>{record?.suspended ? "Resume" : "Suspend"}</button>
+            ) : null}
+            {record && !person.inIOsense ? (
+              <button type="button" disabled={busy} data-testid="subuser-remove" onClick={() => setRemoving(true)} className={`${plain} !text-[#F97066]`}>Remove sub-user</button>
+            ) : null}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {record?.kind !== "app" ? (
-            <button type="button" disabled={busy} data-testid="subuser-suspend" onClick={() => void run(() => put({ suspended: !record?.suspended }))} className={plain}>{record?.suspended ? "Resume" : "Suspend"}</button>
-          ) : null}
-          {record && !person.inIOsense ? (
-            <button type="button" disabled={busy} data-testid="subuser-remove" onClick={() => setRemoving(true)} className={`${plain} text-[#B42318]`}>Remove sub-user</button>
-          ) : null}
-        </div>
+        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-[#18223A] px-5 pb-4 pt-3.5 text-[13.5px]">
+          <legend className="sr-only">Access</legend>
+          <span aria-hidden className={`${eyebrow} w-[70px] shrink-0`}>Access</span>
+          <span className="grid min-w-0 flex-1 basis-[420px] grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <label className={`flex items-center gap-2.5 rounded-[11px] border px-[13px] py-[11px] ${mode === "role" ? "border-[rgba(109,139,255,0.6)] bg-[rgba(109,139,255,0.11)] text-[#DCE3FF]" : "border-[#1D2942] bg-[#0B1221] text-[#95A3BB]"} ${hasRoles ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
+              <input type="radio" name={`from-${person.key}`} checked={mode === "role"} disabled={!hasRoles || busy} data-testid="access-from-role" onChange={() => choose("role")} className="h-[17px] w-[17px] shrink-0 accent-[#6D8BFF]" />
+              <span>
+                From IOsense {person.roles.length === 1 ? "role" : "roles"} <b className="font-semibold text-[#E8EDF7]">{roleNames}</b>
+              </span>
+            </label>
+            <label className={`flex cursor-pointer items-center gap-2.5 rounded-[11px] border px-[13px] py-[11px] ${mode === "custom" ? "border-[rgba(109,139,255,0.6)] bg-[rgba(109,139,255,0.11)] text-[#DCE3FF]" : "border-[#1D2942] bg-[#0B1221] text-[#95A3BB]"}`}>
+              <input type="radio" name={`from-${person.key}`} checked={mode === "custom"} disabled={busy} data-testid="access-from-custom" onChange={() => choose("custom")} className="h-[17px] w-[17px] shrink-0 accent-[#6D8BFF]" />
+              <b className="font-semibold text-[#E8EDF7]">Custom for this person</b>
+            </label>
+          </span>
+        </fieldset>
       </div>
       {removing && record ? (
-        <div role="alertdialog" aria-label="Remove sub-user" data-testid="subuser-remove-confirm" className="flex flex-wrap items-center gap-3 rounded-lg border border-[#B42318] bg-[#FDF5F4] px-5 py-4 text-[14px] text-[#192839]">
+        <div role="alertdialog" aria-label="Remove sub-user" data-testid="subuser-remove-confirm" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[rgba(249,112,102,0.5)] bg-[rgba(249,112,102,0.08)] px-5 py-4 text-[14px]">
           <p className="min-w-0 flex-1">Remove <b>{person.name}</b>? The person can no longer open any location. No floor and no other user is changed.</p>
           <button type="button" disabled={busy} onClick={() => setRemoving(false)} className={plain}>Cancel</button>
-          <button type="button" disabled={busy} data-testid="subuser-remove-yes" onClick={() => void run(() => sendAdmin(`/api/admin/sub-users/${record.id}`, "DELETE"))} className="min-h-[40px] cursor-pointer rounded border border-[#B42318] bg-[#B42318] px-3.5 text-[14px] font-semibold text-white disabled:opacity-50">Remove</button>
+          <button type="button" disabled={busy} data-testid="subuser-remove-yes" onClick={() => void run(() => sendAdmin(`/api/admin/sub-users/${record.id}`, "DELETE"))} className="min-h-[38px] cursor-pointer rounded-[10px] bg-[#D92D20] px-4 text-[13.5px] font-semibold text-white disabled:opacity-50">Remove</button>
         </div>
       ) : null}
-      <fieldset className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-[#CBD5E2] bg-white px-5 py-3 text-[14px] text-[#192839]">
-        <legend className="px-1 text-[12px] font-bold uppercase tracking-[0.08em] text-[#2F55D4]">Access</legend>
-        <label className={`inline-flex items-center gap-2 ${hasRoles ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}>
-          <input type="radio" name={`from-${person.key}`} checked={mode === "role"} disabled={!hasRoles || busy} data-testid="access-from-role" onChange={() => choose("role")} className="h-[18px] w-[18px] accent-[#2F55D4]" />
-          <span>
-            From IOsense {person.roles.length === 1 ? "role" : "roles"} <b>{roleNames}</b>
-          </span>
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-2">
-          <input type="radio" name={`from-${person.key}`} checked={mode === "custom"} disabled={busy} data-testid="access-from-custom" onChange={() => choose("custom")} className="h-[18px] w-[18px] accent-[#2F55D4]" />
-          <span>Custom for this person</span>
-        </label>
-      </fieldset>
       {mode === "role" ? (
-        <p data-testid="access-role-note" className="text-[13px] text-[#40566D]">
+        <p data-testid="access-role-note" className="text-[13px] text-[#95A3BB]">
           {person.roles.length > 1 ? "Everything these roles are given. " : ""}Change it on the role in <b>IOsense roles</b>: it then changes for everyone in the role.
         </p>
       ) : null}
       <AccessTable locations={locations} draft={mode === "role" ? roleAccess : draft} readOnly={mode === "role"} onChange={(next) => { setDraft(next); setSaved(false); }} />
       {EXPLAIN}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {error ? <p role="alert" data-testid="subuser-error" className="min-w-0 flex-1 text-[13px] text-[#B42318]">{error}</p> : saved ? <p role="status" data-testid="access-saved" className="min-w-0 flex-1 text-[13px] text-[#008542]">Access saved.</p> : <span className="flex-1" />}
+      <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-[14px] border border-[#1D2942] bg-[rgba(12,19,35,0.92)] px-4 py-3">
+        {error ? <p role="alert" data-testid="subuser-error" className="min-w-0 flex-1 text-[13px] text-[#F97066]">{error}</p> : saved ? <p role="status" data-testid="access-saved" className="min-w-0 flex-1 text-[13px] font-semibold text-[#53C556]">Access saved.</p> : <span className="flex-1" />}
         <button type="button" disabled={busy || !changed} data-testid="access-cancel" onClick={() => { setMode(shownFrom); setDraft(person.from === "custom" && record ? record.access : roleAccess); }} className={plain}>Cancel</button>
         <button type="button" disabled={busy || !changed} data-testid="access-save" onClick={() => void run(() => put(mode === "custom" ? { access: draft } : { accessFrom: "role" }), () => setSaved(true))} className={primary}>{busy ? "Saving…" : "Save access"}</button>
       </div>
@@ -259,20 +270,20 @@ export function RolePanel({ role, members, locations, onChanged }: { role: IOsen
     }
   };
   return (
-    <div data-testid="role-panel" data-role={role.id} className="flex min-w-0 flex-col gap-4">
-      <div className="rounded-lg border border-[#CBD5E2] bg-white px-5 py-4">
+    <div data-testid="role-panel" data-role={role.id} className="flex min-w-0 flex-col gap-3.5">
+      <div className="loc-box !rounded-2xl px-5 py-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span data-testid="role-panel-name" className="text-[20px] font-bold text-[#192839]">{role.name}</span>
-          <span className={`${chip} border-[#2F55D4] bg-[#E6EBFA] text-[#2F55D4]`}>IOsense role</span>
+          <span data-testid="role-panel-name" className="text-[21px] font-bold tracking-[-0.01em]">{role.name}</span>
+          <span className={`${chip} ${accent}`}>IOsense role</span>
         </div>
-        <p className="mt-1 text-[13px] leading-relaxed text-[#40566D]">
+        <p className="mt-1.5 text-[13px] leading-relaxed text-[#95A3BB]">
           Everyone in this role gets the access below{custom.length ? `, except ${custom.map((m) => m.name).join(", ")} (Custom access)` : ""}. {members.length ? `${members.length} ${members.length === 1 ? "person" : "people"}: ${members.map((m) => m.name).join(", ")}.` : "Nobody is in this role yet."}
         </p>
       </div>
       <AccessTable locations={locations} draft={draft} onChange={(next) => { setDraft(next); setSaved(false); }} />
       {EXPLAIN}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {error ? <p role="alert" data-testid="role-error" className="min-w-0 flex-1 text-[13px] text-[#B42318]">{error}</p> : saved ? <p role="status" data-testid="role-saved" className="min-w-0 flex-1 text-[13px] text-[#008542]">Access of the role saved.</p> : <span className="flex-1" />}
+      <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-[14px] border border-[#1D2942] bg-[rgba(12,19,35,0.92)] px-4 py-3">
+        {error ? <p role="alert" data-testid="role-error" className="min-w-0 flex-1 text-[13px] text-[#F97066]">{error}</p> : saved ? <p role="status" data-testid="role-saved" className="min-w-0 flex-1 text-[13px] font-semibold text-[#53C556]">Access of the role saved.</p> : <span className="flex-1" />}
         <button type="button" disabled={busy || !changed} data-testid="role-cancel" onClick={() => setDraft(role.access)} className={plain}>Cancel</button>
         <button type="button" disabled={busy || !changed} data-testid="role-save" onClick={() => void save()} className={primary}>{busy ? "Saving…" : "Save role access"}</button>
       </div>

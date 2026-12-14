@@ -298,6 +298,12 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await page.getByTestId("admin-tab-overview").click();
   await expect(page.getByTestId("admin-locations")).toBeVisible();
   for (const id of ["gurgaon", "mumbai", "bangalore"]) await expect(page.getByTestId(`admin-location-${id}`)).toBeVisible();
+  // One table: each location is a group of rows, and its floors sit inside its own group.
+  await expect(page.getByTestId("admin-locations").locator("table")).toHaveCount(1);
+  for (const id of ["gurgaon", "mumbai", "bangalore"]) {
+    const floors = Number(await page.getByTestId(`admin-floors-${id}`).textContent());
+    await expect(page.getByTestId(`admin-location-${id}`).locator('tr[data-testid^="admin-floor-"]')).toHaveCount(floors);
+  }
   await expect(page.getByTestId("admin-locations").getByRole("button", { name: /add/i })).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-locations.png`, fullPage: true });
 

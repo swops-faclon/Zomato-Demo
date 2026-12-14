@@ -6,6 +6,7 @@ import type { ViewerInfo } from "@/security/grants";
 import { AccessButtons } from "@/components/locations/AccessButtons";
 import type { AdminData } from "./adminClient";
 import { LocationsInfo } from "./LocationsInfo";
+import { eyebrow } from "./styles";
 import { UserManagement } from "./UserManagement";
 
 export type AdminTab = "overview" | "users";
@@ -32,25 +33,25 @@ export function AdminPage({ initial, viewer, overview }: { initial: AdminData; v
     window.history.replaceState(null, "", value === "overview" ? "/admin" : `/admin?tab=${value}`);
   };
   return (
-    <div data-testid="admin-page" data-users={data.users.length} data-tab={tab} className="flex min-h-dvh flex-col gap-3">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 rounded bg-white px-5 py-3">
-        <h1 className="text-[18px] font-bold text-[#192839]">Building Management System</h1>
-        <AccessButtons viewer={viewer} admin />
+    <div data-testid="admin-page" data-users={data.users.length} data-tab={tab} className="loc-page flex min-h-dvh flex-col">
+      <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-white/[.08] bg-[rgba(7,11,21,.55)] px-4 py-3 sm:px-8">
+        <h1 className="text-[17px] font-bold">Building Management System</h1>
+        <AccessButtons viewer={viewer} admin tone="dark" />
       </header>
-      <main className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-5 px-1 py-4 sm:px-4">
+      <main className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-[18px] px-3 pb-10 pt-7 sm:px-4">
         <div>
-          <p className="text-[12px] font-bold uppercase tracking-[0.08em] text-[#2F55D4]">Admin only</p>
-          <h2 className="mt-1 text-[32px] font-bold leading-tight text-[#192839]">Administration</h2>
+          <p className={eyebrow}>Admin only</p>
+          <h2 className="mt-1.5 text-[32px] font-bold leading-tight tracking-[-0.015em]">Administration</h2>
         </div>
-        <div role="tablist" aria-label="Administration" className="flex flex-wrap gap-1 border-b border-[#CBD5E2]">
+        <div role="tablist" aria-label="Administration" className="flex flex-wrap gap-1 border-b border-[#1D2942]">
           {TABS.map((t) => (
-            <button key={t.value} type="button" role="tab" id={`admin-tab-${t.value}`} aria-controls={`admin-panel-${t.value}`} aria-selected={tab === t.value} data-testid={`admin-tab-${t.value}`} onClick={() => choose(t.value)} className={`min-h-[44px] cursor-pointer border-b-[3px] px-4 text-[14px] font-semibold ${tab === t.value ? "border-[#2F55D4] text-[#2F55D4]" : "border-transparent text-[#40566D] hover:text-[#192839]"}`}>
+            <button key={t.value} type="button" role="tab" id={`admin-tab-${t.value}`} aria-controls={`admin-panel-${t.value}`} aria-selected={tab === t.value} data-testid={`admin-tab-${t.value}`} onClick={() => choose(t.value)} className={`-mb-px min-h-[44px] cursor-pointer border-b-[3px] px-4 text-[14px] font-semibold ${tab === t.value ? "border-[#6D8BFF] text-[#C7D3FF]" : "border-transparent text-[#95A3BB] hover:text-[#E8EDF7]"}`}>
               {t.text}
             </button>
           ))}
         </div>
         {/* Both tabs stay mounted, so a switch keeps what was read from IOsense and what is being edited. */}
-        <div role="tabpanel" id="admin-panel-overview" aria-labelledby="admin-tab-overview" data-testid="admin-overview" hidden={tab !== "overview"} className="flex flex-col gap-5">
+        <div role="tabpanel" id="admin-panel-overview" aria-labelledby="admin-tab-overview" data-testid="admin-overview" hidden={tab !== "overview"} className="flex flex-col gap-[18px]">
           {overview}
           <LocationsInfo locations={data.locations} />
         </div>

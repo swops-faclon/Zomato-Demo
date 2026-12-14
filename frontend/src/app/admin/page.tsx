@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { getSession } from "@/auth/session";
+import { AccountPanelLoading } from "@/components/admin/AccountPanel";
 import { AccountSection } from "@/components/admin/AccountSection";
 import { AdminPage } from "@/components/admin/AdminPage";
 import { SsoSignIn } from "@/components/admin/SsoSignIn";
@@ -38,7 +39,7 @@ async function Admin({ searchParams }: { searchParams: Search }) {
           viewer={viewerInfo(viewer)}
           overview={
             own ? (
-              <Suspense fallback={<p role="status" data-testid="account-panel-loading" className="rounded-lg border border-[#CBD5E2] bg-white px-5 py-4 text-[14px] text-[#40566D]">Reading the IOsense account…</p>}>
+              <Suspense fallback={<AccountPanelLoading />}>
                 <AccountSection token={session.token} organisation={session.organisation} signIn={viewer.signIn} />
               </Suspense>
             ) : null
