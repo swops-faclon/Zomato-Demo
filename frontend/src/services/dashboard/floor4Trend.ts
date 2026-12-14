@@ -2,6 +2,9 @@ import "server-only";
 import { getLastDataPoints, getWidgetData } from "@/services/iosense";
 import { SITE_TIMEZONE } from "./config";
 import { PeriodError } from "./data";
+import { isLevelUnit, unitKey, type ElementOperator } from "./elementConfig";
+import { readElementSettings } from "./elementStore";
+import { meterKind, rawTotals } from "./operations";
 import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { MappingError, readFloor4Mapping } from "./floor4Mapping";
@@ -57,14 +60,19 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
   if (ids.length < 1 || ids.length > FLOOR4_TREND_MAX || new Set(ids).size !== ids.length) throw new MappingError(`Send one to ${FLOOR4_TREND_MAX} element ids.`);
   const widgets = floor4Widgets(readFloor4Layout(session.organisation));
   const mapping = readFloor4Mapping(session.organisation);
+  const settings = readElementSettings(session.organisation);
   const lines: { widget: Floor4Widget; source: Floor4Source }[] = [];
+  // An element with a Cluster Operator of device inputs: one line of its inputs worked out together in each stretch.
+  const operated: { widget: Floor4Widget; operator: ElementOperator }[] = [];
   for (const id of ids) {
     const widget = widgets.find((w) => w.id === id);
     if (!widget) throw new MappingError("Unknown element.");
+    const operator = settings[id]?.operator;
+    if (operator?.inputs.length) operated.push({ widget, operator });
     // An element of the pop-up that is not mapped has no line.
-    if (mapping[id]) lines.push({ widget, source: mapping[id] });
+    else if (mapping[id]) lines.push({ widget, source: mapping[id] });
   }
-  if (lines.length === 0) throw new MappingError("Nothing of this element is mapped yet.");
+  if (lines.length === 0 && operated.length === 0) throw new MappingError("Nothing of this element is mapped yet.");
 
   const base = { startTime: period.startTime, endTime: period.endTime, timezone: SITE_TIMEZONE, timeBucket: TIME_BUCKET[periodicity], timeFrame: periodicity, type: "combinedBarLineChartV2", cycleTime: "00:00" };
   const sensors = lines.flatMap((l) => (l.source.mode === "sensor" ? [{ id: l.widget.id, devID: l.source.devID, sensor: l.source.sensor, used: floor4Daily(l.widget) }] : []));
@@ -73,8 +81,10 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
     const time = Number(key.split("-")[0]);
     if (Number.isFinite(time)) byTime.set(time, { ...byTime.get(time), [id]: value });
   };
-  const [latest] = await Promise.all([
+  const operatorInputs = operated.flatMap((o) => o.operator.inputs);
+  const [latest, inputsLatest] = await Promise.all([
     sensors.length ? getLastDataPoints(session.token, sensors.map(({ devID, sensor }) => ({ devID, sensor }))) : Promise.resolve([]),
+    operatorInputs.length ? getLastDataPoints(session.token, operatorInputs) : Promise.resolve([]),
     // The sensors: one request; each line is found by its device and sensor, never by position.
     sensors.length
       ? getWidgetData(session.token, { ...base, config: sensors.map((s) => ({ type: "device" as const, devID: s.devID, sensor: s.sensor, operator: s.used ? "consumption" : "mean", key: s.id })) }).then((widget) => {
@@ -89,14 +99,50 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
       for (const [key, series] of Object.entries(data.data[periodicity] ?? {})) put(key, widget.id, numberOf(series[0]?.data));
     }),
   ]);
+  // A Cluster Operator: its inputs read per stretch by its operation, then added up (energy, power), averaged (levels, Average),
+  // or the lowest / highest of them (MIN, MAX). Inputs of different units have no line.
+  const unitOfInputs = (o: { operator: ElementOperator }) => {
+    const units = [...new Set(o.operator.inputs.map((x) => unitKey(inputsLatest.find((p) => p.devID === x.devID && p.sensor === x.sensor)?.unit)).filter(Boolean))];
+    return { units, unit: inputsLatest.find((p) => o.operator.inputs.some((x) => x.devID === p.devID && x.sensor === p.sensor) && unitKey(p.unit))?.unit ?? "" };
+  };
+  await Promise.all(
+    operated.map(async (o) => {
+      const { units, unit } = unitOfInputs(o);
+      if (units.length > 1) return;
+      const op = o.operator.operation;
+      const operator = op === "consumption" ? "consumption" : op === "min" ? "min" : op === "max" ? "max" : "mean";
+      // Consumption of an interval meter is its readings added up in each stretch (IOsense's own "sum" is not that sum).
+      const now = Date.now();
+      const interval = op === "consumption" ? await Promise.all(o.operator.inputs.map(async (x) => (await meterKind(session.token, x, now)) === "interval")) : o.operator.inputs.map(() => false);
+      const data = await getWidgetData(session.token, { ...base, config: o.operator.inputs.map((x, i) => ({ type: "device" as const, devID: x.devID, sensor: x.sensor, operator: interval[i] ? "mean" : operator, key: `i${i}` })) });
+      const stretches = Object.entries(data.data[periodicity] ?? {});
+      const ranges = stretches.map(([key]) => {
+        const [startTime, endTime] = key.split("-").map(Number);
+        return { startTime, endTime };
+      });
+      const sums = await Promise.all(o.operator.inputs.map((x, i) => (interval[i] ? rawTotals(session.token, x, ranges, now) : null)));
+      for (const [n, [key, series]] of stretches.entries()) {
+        const values = o.operator.inputs.map((x, i) => (interval[i] ? (sums[i]?.[n] ?? null) : numberOf(series.find((p) => p.devID === x.devID && p.sensor === x.sensor)?.data))).filter((v): v is number => v !== null);
+        if (!values.length) {
+          put(key, o.widget.id, null);
+          continue;
+        }
+        const total = values.reduce((a, b) => a + b, 0);
+        put(key, o.widget.id, op === "min" ? Math.min(...values) : op === "max" ? Math.max(...values) : op === "average" || (op === "instant" && isLevelUnit(unit)) ? total / values.length : total);
+      }
+    }),
+  );
 
   return {
     period,
     periodicity,
-    series: lines.map(({ widget, source }): Floor4TrendSeries => {
-      const point = source.mode === "sensor" ? latest.find((p) => p.devID === source.devID && p.sensor === source.sensor) : undefined;
-      return { id: widget.id, name: widget.name, kind: source.mode === "sensor" ? (floor4Daily(widget) ? "consumption" : "mean") : widget.cluster?.read === "average" ? "average" : "consumption", unit: point?.unit ?? "" };
-    }),
+    series: [
+      ...lines.map(({ widget, source }): Floor4TrendSeries => {
+        const point = source.mode === "sensor" ? latest.find((p) => p.devID === source.devID && p.sensor === source.sensor) : undefined;
+        return { id: widget.id, name: widget.name, kind: source.mode === "sensor" ? (floor4Daily(widget) ? "consumption" : "mean") : widget.cluster?.read === "average" ? "average" : "consumption", unit: point?.unit ?? "" };
+      }),
+      ...operated.map((o): Floor4TrendSeries => ({ id: o.widget.id, name: o.widget.name, kind: o.operator.operation === "consumption" ? "consumption" : o.operator.operation === "average" ? "average" : "mean", unit: unitOfInputs(o).unit })),
+    ],
     latest: Object.fromEntries(
       lines.flatMap(({ widget, source }): [string, ZoneReading][] => {
         if (source.mode !== "sensor") return [];
@@ -104,7 +150,7 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
         return [[widget.id, { value: numberOf(point?.value), time: point?.time && point.time !== "N/A" ? point.time : null }]];
       }),
     ),
-    points: [...byTime].sort((a, b) => a[0] - b[0]).map(([time, values]) => ({ time, values: Object.fromEntries(lines.map((l) => [l.widget.id, values[l.widget.id] ?? null])) })),
+    points: [...byTime].sort((a, b) => a[0] - b[0]).map(([time, values]) => ({ time, values: Object.fromEntries([...lines.map((l) => l.widget.id), ...operated.map((o) => o.widget.id)].map((id) => [id, values[id] ?? null])) })),
     generatedAt: new Date(now).toISOString(),
   };
 }

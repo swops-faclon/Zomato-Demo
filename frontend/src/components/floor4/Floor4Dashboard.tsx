@@ -21,17 +21,20 @@ import { useFloorSelection } from "@/components/dashboard/useFloorSelection";
 import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/floors/FloorTools";
 import { useMay } from "@/components/locations/LocationContext";
 import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
-import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, floor4Widgets, rowWidget, vrvWidget, yogaWidget, zoneWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { elementEffective, popupReady, type ElementSettingsView } from "@/services/dashboard/elementConfig";
 import { designVrvUnit, floor4VrvUnits, popupUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
 import { designAreaZoneConfig, floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
-import type { DesignUnitKind } from "@/services/dashboard/design";
+import { areaHumidityWidget, areaWidget, type DesignUnitKind } from "@/services/dashboard/design";
 import { yogaSlug } from "@/services/dashboard/yoga";
-import { comparisonPeriod, presetPeriod } from "@/services/dashboard/period";
+import { comparisonPeriod, presetPeriod, type Period } from "@/services/dashboard/period";
+import type { TimeSelection } from "@/components/dashboard/TimePicker";
 import type { CalloutId, DashboardData, RunStatusItem, VrvUnit, YogaLocation } from "@/services/dashboard/types";
 import { DesignEdit } from "./DesignEdit";
 import { DesignZonesEdit } from "./DesignZonesEdit";
 import { zoneAccent } from "@/services/dashboard/zoneColors";
 import { DesignedFloor } from "./DesignedFloor";
+import { ElementPopupView } from "./ElementPopupView";
 import { Floor4AhuCard, Floor4VrvCard, Floor4YogaCard } from "./Floor4Cards";
 import { Floor4Edit } from "./Floor4Edit";
 import { Floor4LayoutEdit } from "./Floor4LayoutEdit";
@@ -71,6 +74,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [selection, setSelection, resetSelection] = useFloorSelection(level, { preset: timeSettings.defaultPreset, period: base.period }, picker);
   const [mapping, setMapping] = useState(initialMapping);
   const [values, setValues] = useState(initialValues);
+  // The time an element's own period is worked out at: the server's at first, then the browser's, every minute.
+  const [now, setNow] = useState(base.period.endTime);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
@@ -176,6 +181,54 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     };
   }, [live, mapped, mapping, preset, startTime, endTime, api]);
 
+  // The elements' own settings (EDIT): Connect to Global Time Picker, Cluster Operator and Configure Pop-up.
+  const [elementView, setElementView] = useState<ElementSettingsView | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch(`${api}/elements`, { cache: "no-store", signal: controller.signal });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success) setElementView(json.data as ElementSettingsView);
+      } catch {
+        // Without them every element works as before.
+      }
+    })();
+    return () => controller.abort();
+  }, [live, api]);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, REFRESH_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, []);
+  const widgets = useMemo(() => floor4Widgets(layout), [layout]);
+  // An element connected to the Global Time Picker reads the page's period; one that is not reads its own.
+  const ownTime = useCallback(
+    (id: string): { global: boolean; selection: TimeSelection } | null => {
+      const setting = elementView?.settings[id];
+      const w = widgets.find((x) => x.id === id);
+      if (!w || !elementView || !setting || (setting.global === undefined && setting.period === undefined && !setting.operator)) return null;
+      const e = elementEffective(w, setting, elementView.floorPreset);
+      return e.global ? { global: true, selection } : { global: false, selection: { preset: e.period, period: presetPeriod(e.period, now) } };
+    },
+    [elementView, widgets, selection, now],
+  );
+  // The configured pop-up (Configure Pop-up) of the first of these elements that has one.
+  const [popupOpen, setPopupOpen] = useState<string | null>(null);
+  const closePopup = useCallback(() => setPopupOpen(null), []);
+  const customPopup = (ids: string[]): boolean => {
+    const id = ids.find((x) => popupReady(elementView?.settings[x]));
+    if (!id) return false;
+    setPopupOpen(id);
+    return true;
+  };
+  const popupShown = popupOpen ? elementView?.settings[popupOpen]?.popup : undefined;
+
   // Every saved change is announced, so the 3D page of this browser reads the floor again at once.
   const onImage = useCallback((next: string | null) => {
     setImage(next);
@@ -219,6 +272,13 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const data = useMemo(() => floor4Data(base, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id])), layout), [base, values, mapping, layout]);
   // The earlier period the cards are compared with: the equivalent of the range picked on this page, as on the 5th floor.
   const earlier = useMemo(() => comparisonPeriod(selection.period), [selection.period]);
+  // The period a card's figure is for, and the earlier one it is compared with: its own when it is not connected.
+  const cardTime = (id: string): { period: Period; earlier: { label: string; period: Period } } => {
+    const own = ownTime(id);
+    if (!own || own.global) return { period: selection.period, earlier };
+    const { preset, period } = own.selection;
+    return { period, earlier: preset === "today" ? { label: "Yesterday", period: presetPeriod("yesterday", now) } : comparisonPeriod(period) };
+  };
 
   // The pop-up of a data card or element: its mapped readings and their trend chart, as the 5th floor's pop-ups.
   // The AHUs' pop-up settings and their latest readings; read again every minute and after the settings are saved.
@@ -311,12 +371,14 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     }
   };
   const openBox = (box: "total" | "eb" | "dg") => {
+    if (box !== "total" && customPopup([box === "eb" ? energy.ebToday.id : energy.dgToday.id])) return;
     // The Total is Today's EB plus Today's DG: its pop-up draws the two.
     if (box === "total") return setTrendOpen({ title: `${energy.title} · ${energy.total.label}`, parts: [[energy.ebToday.id, "EB", "kWh"], [energy.dgToday.id, "DG", "kWh"]] });
     const part = box === "eb" ? energy.ebToday : energy.dgToday;
     setTrendOpen({ title: part.label, parts: [[part.id, part.label, "kWh"]] });
   };
   const openRow = (rowId: string) => {
+    if (customPopup([rowId, rowWidget(rowId, "eb"), rowWidget(rowId, "dg")])) return;
     // The same pop-up as the 5th floor's source table; each row remembers its own chart settings.
     setEnergyPrefs((all) => (all[rowId] ? all : { ...all, [rowId]: defaultEnergyPrefs(Date.now()) }));
     setOpenSource(rowId);
@@ -325,17 +387,22 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     // The Total is the BTU meters added up: its pop-up draws each meter.
     if (label === null) return setTrendOpen({ title: `${hvac.title} · ${hvac.total.label}`, parts: hvac.meters.map((m): [string, string, string] => [m.id, m.label, "kWh"]) });
     const meter = hvac.meters.find((m) => m.label === label);
+    if (meter && customPopup([meter.id])) return;
     if (meter) setTrendOpen({ title: meter.label, parts: [[meter.id, meter.label, "kWh"]] });
   };
   const openAhu = (id: string) => {
     const unit = layout.ahuCsu.find((u) => u.id === id);
+    if (unit && customPopup([unit.id])) return;
     // An AHU with pop-up settings opens the same pop-up dashboard as the 5th floor's AHUs.
     if (unit && ahus.equipment[unit.id]) return setOpenAhuUnit(unit.id);
     if (unit) setTrendOpen({ title: unit.label, parts: [[unit.id, "Run status (1 ON, 0 OFF)", ""]] });
   };
-  const openVrv = (id: string) => setOpenVrvUnit(id);
+  const openVrv = (id: string) => {
+    if (!customPopup([vrvWidget(id, "temperature"), vrvWidget(id, "error")])) setOpenVrvUnit(id);
+  };
   const openYoga = (id: string) => {
     const location = layout.yoga.find((l) => l.id === id);
+    if (location && customPopup([yogaWidget(location.id)])) return;
     if (location) setTrendOpen({ title: `YOGA · ${location.label}`, parts: [[yogaWidget(location.id), "Total", ""]] });
   };
 
@@ -354,9 +421,12 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const yogaHistoryShown = openYogaHistory ? ahus.yoga[openYogaHistory] : undefined;
   // The pop-ups of a design's names, meters and units.
   const designPopups = {
-    onArea: (id: string) => setOpenZone(id as CalloutId),
+    onArea: (id: string) => {
+      if (!customPopup([areaWidget(id), areaHumidityWidget(id)])) setOpenZone(id as CalloutId);
+    },
     onMeter: openRow,
     onUnit: (id: string, kind: DesignUnitKind) => {
+      if (customPopup([id])) return true;
       if ((kind === "ahu" || kind === "csu") && ahus.equipment[id]) {
         setOpenAhuUnit(id);
         return true;
@@ -445,14 +515,16 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                 {zoneEdit}
               </div>
             ) : null}
-            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => setTrendOpen({ title, parts })} popups={designPopups} onPlanPlace={keepPlanPlace} />
+            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => { if (parts.length !== 1 || !customPopup([parts[0][0]])) setTrendOpen({ title, parts }); }} popups={designPopups} onPlanPlace={keepPlanPlace} />
           </Panel>
         </>
       ) : (
       <div className={`flex min-h-0 flex-1 flex-col gap-3 ${showSide ? "lg:grid lg:grid-cols-[1247fr_521fr]" : ""}`}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           {!showKpis ? null : <div className={`grid shrink-0 grid-cols-1 gap-3 ${KPI_COLUMNS[layout.kpis.length] ?? "sm:grid-cols-3"} lg:h-[9.375rem]`}>
-            {layout.kpis.map((kpi) => (
+            {layout.kpis.map((kpi) => {
+              const time = cardTime(kpi.id);
+              return (
               <ComparisonCard
                 key={kpi.id}
                 testId={kpi.id}
@@ -461,23 +533,24 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                 unit={values[kpi.id]?.unit || kpi.unit}
                 current={mapping[kpi.id] ? (values[kpi.id]?.value ?? null) : null}
                 previous={mapping[kpi.id] ? (values[kpi.id]?.previous ?? null) : null}
-                previousLabel={earlier.label}
-                previousPeriod={earlier.period}
-                period={selection.period}
+                previousLabel={time.earlier.label}
+                previousPeriod={time.earlier.period}
+                period={time.period}
                 state={!mapping[kpi.id] ? "signedOut" : loading || !(kpi.id in values) ? "loading" : "ready"}
                 icon={kpi.icon}
                 iconColor={kpi.iconColor}
                 glow={kpi.glow}
                 // A card read over the range (a cluster, or one sensor) has the earlier period's figure, as the 5th floor's cards.
                 hidePrevious={!mapping[kpi.id] || values[kpi.id]?.previous === undefined}
-                onOpen={() => setTrendOpen({ title: kpi.title, parts: [[kpi.id, kpi.title, kpi.unit]] })}
+                onOpen={() => { if (!customPopup([kpi.id])) setTrendOpen({ title: kpi.title, parts: [[kpi.id, kpi.title, kpi.unit]] }); }}
               />
-            ))}
+              );
+            })}
           </div>}
           <FloorPlan
             callouts={data.callouts}
             plan={plan}
-            onZoneClick={setOpenZone}
+            onZoneClick={(zone) => { if (!customPopup([zoneWidget(zone, "temperature"), zoneWidget(zone, "humidity")])) setOpenZone(zone); }}
             action={
               !mayEdit ? undefined : <button type="button" data-testid="f4-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className={button}>
                 EDIT FLOOR LAYOUT
@@ -504,7 +577,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       )}
       {zoning && designPlan ? <DesignZonesEdit api={api} name={info.name} design={designPlan} image={image} onImage={onImage} onSaved={onDesignSaved} onClose={() => setZoning(false)} /> : null}
       {designing ? <DesignEdit api={api} name={info.name} design={design} onSaved={onDesignSaved} onClose={() => setDesigning(false)} /> : null}
-      {editing ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onClose={() => setEditing(false)} /> : null}
+      {editing ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onElements={setElementView} onClose={() => setEditing(false)} /> : null}
       {zoneOpenId && zoneConfig ? <ZoneDetail key={zoneOpenId} zone={zoneOpenId as CalloutId} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
       {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
       {ahuShown ? (
@@ -540,7 +613,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           api={`${api}/yoga-off-history`}
         />
       ) : null}
-      {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} onClose={closeTrend} /> : null}
+      {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} start={trendOpen.parts.length === 1 ? ownTime(trendOpen.parts[0][0])?.selection : undefined} onClose={closeTrend} /> : null}
+      {popupOpen && popupShown?.image ? <ElementPopupView key={popupOpen} element={{ id: popupOpen, name: widgets.find((w) => w.id === popupOpen)?.name ?? popupOpen }} popup={popupShown} selection={selection} live={live} onClose={closePopup} /> : null}
       {planning ? <Floor4PlanEdit layout={layout} equipment={layout} autoRead={autoRead} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => { setPlanning(false); setAutoRead(false); }} /> : null}
       {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>

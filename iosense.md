@@ -26,7 +26,7 @@ Common headers: `organisation: https://iosense.io` (another site: its portal's a
 | `getUserDetails` | GET | `/api/account/getUserDetails` | `services/iosense/user.ts` | Ready, no screen yet |
 | `findUserDevices` | PUT | `/api/account/devices/{page}/{limit}` (page starts at 1) | `services/iosense/devices.ts` | Ready, no screen yet |
 | `getLastDPsofDevicesAndSensorCalibrated` | PUT | `/api/account/deviceData/getLastDPsofDevicesAndSensorProcessed` | `services/iosense/deviceData.ts` `getLastDataPoints` | Used by the dashboard (latest values) |
-| `getDataByTimeRangeWithCalibration` | GET | `/api/account/deviceData/getDataCalibration/{devID}/{sensor}/{sTime}/{eTime}/{calibration}` | `deviceData.ts` `getDataByTimeRange` | Ready, no screen yet |
+| `getDataByTimeRangeWithCalibration` | GET | `/api/account/deviceData/getDataCalibration/{devID}/{sensor}/{sTime}/{eTime}/{calibration}` | `deviceData.ts` `getDataByTimeRange` | Used by Operations: the time of a MIN / MAX, and the readings of an interval meter added up (`operations.ts`) |
 | `getDeviceAutoDownSampledData` | PUT | `/api/account/widget/getAutoDownSampledData` | `deviceData.ts` `getAutoDownSampledData` | Ready, no screen yet |
 | `getWidgetData` | PUT | `/api/account/ioLensWidget/getWidgetData` | `services/iosense/widget.ts` | Used by the dashboard (today's consumption) |
 | `fetchUserInsights` | PUT | `/api/account/bruce/userInsight/fetch/paginated` | `services/iosense/insights.ts` | Ready, no screen yet |
@@ -1317,3 +1317,38 @@ No new IOsense call. The user: "the layout is clearly stretched", then "now it l
 - First a wide screen stretched the design picture to the space under the header (one scale across, another down: the plan and the texts looked stretched); then one scale for all left empty room (compact). Now (`fitTo` in `DesignedFloor.tsx`) the design fills the space, width and height, with no scrolling, and nothing is stretched: the plan, its zones, names and reading boxes, and every text, icon and badge are drawn at one scale (the same across and down); the cards, tiles and legend are boxes and take the rest of the room: when the screen is wider than the picture, the cards beside the plan are made wider; when it is taller, the cards above and under the plan are made taller. Boxes keep their order, so none comes over another or over the plan. A plan with almost nothing beside it (under 10 % of the picture) is centred instead. A phone is as before (the width, and the page scrolls). The Zones row with EDIT FLOOR LAYOUT still starts at the plan's left edge and ends at its right edge.
 - The user's floor pukj (picture 1780 × 764, plan 1240 × 514): on 1920 × 1080, 1536 × 864, 1366 × 768, 2560 × 1440 and 1280 × 1024 screens it fills its space and the plan keeps the picture's proportions (2.413), worked out with the page's own `fitTo`.
 - Test: `frontend/src/tests/floorDesign.spec.ts`: at 1920 × 1080 and 1366 × 768 the design fills its space, the plan picture has its proportions, no text is stretched (each drawn at one scale across and down), no card is over another or over the plan, no scrolling; the zones floor fills its panel with its plan in proportion; on a phone one scale, the width.
+
+## Element settings in EDIT: Global Time Picker, Cluster Operator, Operations, Configure Pop-up (2026-12-14)
+
+The user asked for two toggles on every element of the Edit data mapping table, then for a Cluster Operator with an Operations block, on every location and floor (the common floor system: Gurgaon 4th floor and every added floor of every location). The Gurgaon 5th floor has its own fixed pipeline and is not changed.
+
+- **Connect to Global Time Picker** (beside each element's name): ON, the element reads over the period picked on the page and follows it (its value, its comparison and its trend). OFF, it reads over its own Time period (a list under the name; Today for the daily elements, the floor's default period otherwise). An element's defaults are what it did before: the headline cards over a period and the period energy follow the picker; the rest do not. A card that is not connected shows its own period and compares with the earlier one (Yesterday for Today). Its trend opens on its own period.
+- **Cluster Operator** (in the Cluster column) with **Operations**: the element's figure is worked out from its inputs (its own device and sensor, plus up to 19 more; or its cluster) by Instantaneous, Average, Consumption, MIN or MAX. Inputs of different units are refused when saved (400: temperature, power and energy are never combined).
+  - Instantaneous: the latest readings, added up (power, energy) or averaged (temperature, humidity, voltage and other levels). `getLastDPsofDevicesAndSensorCalibrated`.
+  - Average: each input's mean of each month of the period (`getWidgetData` operator `mean`, timeFrame `month`), weighted by how much of the period each month covers.
+  - Consumption, per meter, then added up. A register that counts up (found from its last 14 days: `getWidgetData` `min` and `max` per day): `consumption` (last − first) per month, and a month with no figure or a negative one (reset, rollover) read again per day without the negative days. An interval meter: its readings added up (`getDataByTimeRangeWithCalibration`, one site day at a time, a finished day kept 6 hours).
+  - MIN / MAX: the lowest / highest reading and **when** it was: month → day → hour (`getWidgetData` `min` / `max`) and then the raw readings of that hour (`getDataByTimeRangeWithCalibration`).
+  - Checked on 2026-12-14 against raw readings: IOsense's widget `sum` and `count` are **not** the sum and count of the readings (a day of 2,880 temperature readings: sum 80, count 80; a meter: sum 100000). `mean` is exact. So nothing uses `sum` or `count` of a device.
+  - A cluster with the Cluster Operator: Average and Consumption as the dashboard reads clusters (`getWidgetData` `type: "cluster"`), Instantaneous by `lastDP`, MIN / MAX as above.
+- **Configure Pop-up** (under the element's settings): ON asks for a dashboard layout image (PNG, JPG or SVG, at most 5 MB). Its cards, tiles and names are read on this server (the floor design reader, Tesseract OCR) as the pop-up's areas, and more are drawn, moved and sized by hand. Each area is named and mapped to inputs with an operation. A press on the element opens that pop-up: the image at one scale, never stretched, each area with its figure, read again every minute, for the page's period or the element's own. OFF: the press works as before.
+- **Kept** in `data/floor-elements.json` (`FLOOR_ELEMENTS_FILE`) by floor key (the organisation for the 4th floor, `org::floor:<id>` for an added floor), and pop-up images in `data/floor-element-images/`. EDIT keeps only what differs from an element's defaults. The mapping, device IDs and sensor IDs are not changed; an element whose settings are not changed is read as before.
+- **API** (writes need "edit", reads "view", as the rest of the floor's API; `/api/floor4/...` and `/api/floors/<id>/...`):
+  - `GET` / `PUT /elements` (`{ elements: { <id>: { global?, period?, operator?: { operation, inputs }, popup?: boolean } } }`)
+  - `GET /element-popup?element=<id>&start=<ms>&end=<ms>` (the areas' figures)
+  - `GET /element-popup?element=<id>&image=1` (the image, sandboxed)
+  - `POST /element-popup?element=<id>` (multipart `file`: saves the image and the areas read on it; on / off stays as it was)
+  - `PUT /element-popup` (`{ element, areas }`: turns it on)
+  - `DELETE /element-popup?element=<id>`
+  - `GET /values` reads elements with settings through `elementValues.ts`; the trend (`/trend`) draws a Cluster Operator's inputs worked out per stretch.
+- Test: `frontend/src/tests/elementSettings.spec.ts`, no screenshots, real sensors of the 4th floor (BMSINT_H6, ZMGBMS_H1 temperatures; ZMGBMS_C1, ZMGBMS_C2 energy meters) on an added floor that starts from the standard layout:
+  - signed out: 401 everywhere
+  - wrong settings and mixed units: 400, nothing kept
+  - Instantaneous of two temperatures = their average
+  - today's Consumption of two meters = the two meters' own figures added up
+  - MIN ≤ Average ≤ MAX of yesterday, with times inside yesterday
+  - an element not connected gives the same figure whatever the page picks
+  - pop-up: upload, areas, values, image in proportion, kept after a reload, Escape closes it alone, an area drawn by hand
+  - EDIT's toggles as saved; a Cluster Operator and an own period set in the table and saved
+  - Remove pop-up: the card opens its trend again
+  - the 4th floor's own settings are apart
+

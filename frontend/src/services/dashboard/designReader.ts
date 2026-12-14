@@ -442,6 +442,9 @@ export interface DesignRead {
   design: FloorDesign;
   /** The floor plan of the design as a PNG (the floor's picture); null when the design has none, or when the whole picture is the plan. */
   plan: Buffer | null;
+  /** Where the design's frame starts on the picture, and the picture's size, in the design's units: a box of the design is at origin + box on the picture. */
+  origin?: { x: number; y: number };
+  size?: { w: number; h: number };
 }
 
 /**
@@ -705,7 +708,7 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     notes,
   };
   if (!design.sections.length && !design.areas.length) design.notes.push("No card and no name could be read in the picture: it is shown as the floor plan.");
-  return { design, plan: planPng };
+  return { design, plan: planPng, origin: { x: round(frame.x0 / S), y: round(frame.y0 / S) }, size: { w: round(r.dw), h: round(r.dh) } };
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

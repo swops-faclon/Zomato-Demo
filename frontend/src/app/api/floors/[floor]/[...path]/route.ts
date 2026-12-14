@@ -7,6 +7,8 @@ import * as energyTrend from "../../../floor4/energy-trend/route";
 import * as design from "../../../floor4/design/route";
 import * as designZones from "../../../floor4/design-zones/route";
 import * as detect from "../../../floor4/detect/route";
+import * as elementPopup from "../../../floor4/element-popup/route";
+import * as elements from "../../../floor4/elements/route";
 import * as equipment from "../../../floor4/equipment/route";
 import * as image from "../../../floor4/image/route";
 import * as layout from "../../../floor4/layout/route";
@@ -33,6 +35,8 @@ const ROUTES: Record<string, Partial<Record<"GET" | "PUT" | "POST" | "DELETE", H
   design,
   "design-zones": designZones,
   detect,
+  "element-popup": elementPopup,
+  elements,
   equipment,
   image,
   layout,

@@ -323,6 +323,10 @@ export interface Floor4Value {
    * (the picked range: the equivalent earlier range; today: the whole of yesterday). Absent when there is none.
    */
   previous?: number | null;
+  /** Read by the element's settings (elementConfig.ts): how the figure was made, or why there is none. */
+  note?: string;
+  /** Read by the element's settings: the operation that made the figure. */
+  operation?: "instant" | "average" | "consumption" | "min" | "max";
 }
 export type Floor4Values = Record<string, Floor4Value>;
 

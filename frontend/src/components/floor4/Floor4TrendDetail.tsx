@@ -48,11 +48,11 @@ const two = (n: number) => String(n).padStart(2, "0");
  * time it opens), apart from the page's. `lines` are the mapped readings only; with none, it says so
  * and reads nothing.
  */
-export function Floor4TrendDetail({ title, lines, live, onClose }: { title: string; lines: TrendLine[]; live: boolean; onClose: () => void }) {
+export function Floor4TrendDetail({ title, lines, live, start, onClose }: { title: string; lines: TrendLine[]; live: boolean; /** The period it opens with, for an element with its own time settings (the page's, or its own); left out, Today. */ start?: TimeSelection; onClose: () => void }) {
   const { api, name: floorName } = useFloor();
   // The start of an exported file's name: "4th-floor" for the 4th Floor.
   const fileStem = floorName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "floor";
-  const [selection, setSelection] = useState<TimeSelection>(() => ({ preset: "today", period: presetPeriod("today", Date.now()) }));
+  const [selection, setSelection] = useState<TimeSelection>(() => start ?? { preset: "today", period: presetPeriod("today", Date.now()) });
   const reads = live && lines.length > 0;
   const [data, setData] = useState<Floor4Trend | null>(null);
   const [loading, setLoading] = useState(reads);

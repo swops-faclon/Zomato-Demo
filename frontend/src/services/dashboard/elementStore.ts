@@ -1,0 +1,278 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { floor4Widgets } from "./floor4";
+import { FLOOR4_IMAGE_MAX, planImageKind, PLAN_IMAGE_KINDS, readFloor4Layout } from "./floor4Layout";
+import { floorOfKey } from "./floors";
+import { readFloorSettings } from "./floorSettingsStore";
+import {
+  isOperation,
+  isOwnPreset,
+  OPERATOR_INPUTS_MAX,
+  ownPresetOf,
+  POPUP_AREAS_MAX,
+  POPUP_LABEL_MAX,
+  type ElementInput,
+  type ElementOperator,
+  type ElementPopup,
+  type ElementSetting,
+  type ElementSettings,
+  type ElementSettingsView,
+  type PopupArea,
+} from "./elementConfig";
+
+/**
+ * The settings of a floor's elements (elementConfig.ts) and the layout images of their pop-ups. Kept in a file on the
+ * server (data/, out of git) under the floor's own key: the 4th floor's is the organisation, an added floor's is the
+ * organisation and the floor (floorKey), so every floor of every location, and every floor added later, has its own,
+ * and no floor reads or changes another's.
+ */
+const file = () => process.env.FLOOR_ELEMENTS_FILE || path.join(process.cwd(), "data", "floor-elements.json");
+const imageDir = () => path.join(path.dirname(file()), "floor-element-images");
+
+export class ElementError extends Error {}
+
+type Saved = Record<string, Record<string, unknown>>;
+function readAll(): Record<string, Saved> {
+  const target = file();
+  try {
+    if (!existsSync(/* turbopackIgnore: true */ target)) return {};
+    const parsed = JSON.parse(readFileSync(/* turbopackIgnore: true */ target, "utf8")) as { organisations?: Record<string, Saved> } | null;
+    return parsed?.organisations && typeof parsed.organisations === "object" ? parsed.organisations : {};
+  } catch (e) {
+    console.error("[elements] could not read the saved element settings:", (e as Error)?.message);
+    return {};
+  }
+}
+function writeKey(key: string, change: (old: Saved) => Saved) {
+  const all = readAll();
+  const next = change(all[key] ?? {});
+  if (Object.keys(next).length) all[key] = next;
+  else delete all[key];
+  const target = file();
+  mkdirSync(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(/* turbopackIgnore: true */ draft, JSON.stringify({ organisations: all }, null, 1), { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, target);
+}
+
+const ID = /^[\w .:()\/-]{1,120}$/;
+const isId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
+const AREA_ID = /^pa[a-z0-9]{6,16}$/;
+const COLOR = /^#[0-9A-F]{6}$/i;
+const plainText = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** The inputs as they may be kept; null when one cannot be used. */
+function cleanInputs(raw: unknown): ElementInput[] | null {
+  if (!Array.isArray(raw) || raw.length > OPERATOR_INPUTS_MAX) return null;
+  const kept: ElementInput[] = [];
+  for (const x of raw as { devID?: unknown; sensor?: unknown }[]) {
+    if (!isId(x?.devID) || !isId(x?.sensor)) return null;
+    if (!kept.some((k) => k.devID === x.devID && k.sensor === x.sensor)) kept.push({ devID: x.devID, sensor: x.sensor });
+  }
+  return kept;
+}
+function cleanOperator(raw: unknown): ElementOperator | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const sent = raw as { inputs?: unknown; operation?: unknown };
+  const inputs = cleanInputs(sent.inputs ?? []);
+  if (!inputs || !isOperation(sent.operation)) return null;
+  return { inputs, operation: sent.operation };
+}
+function cleanArea(raw: unknown, size: { w: number; h: number }): PopupArea | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const a = raw as { id?: unknown; label?: unknown; box?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown }; fill?: unknown; operator?: unknown };
+  if (typeof a.id !== "string" || !AREA_ID.test(a.id)) return null;
+  const [x, y, w, h] = [a.box?.x, a.box?.y, a.box?.w, a.box?.h].map(Number);
+  if (![x, y, w, h].every(Number.isFinite) || w < 4 || h < 4 || x < -1 || y < -1 || x + w > size.w + 1 || y + h > size.h + 1) return null;
+  const operator = a.operator === null || a.operator === undefined ? null : cleanOperator(a.operator);
+  if (a.operator && !operator) return null;
+  const r = (n: number) => Math.round(n * 10) / 10;
+  return { id: a.id, label: plainText(a.label, POPUP_LABEL_MAX) || "Area", box: { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(Math.min(w, size.w)), h: r(Math.min(h, size.h)) }, ...(typeof a.fill === "string" && COLOR.test(a.fill) ? { fill: a.fill.toUpperCase() } : {}), operator };
+}
+
+/** Where a floor's element pop-up image is served. */
+const popupBase = (key: string) => {
+  const floorId = floorOfKey(key);
+  return floorId ? `/api/floors/${floorId}` : "/api/floor4";
+};
+const imageName = (key: string, element: string, ext: string) => `${createHash("sha256").update(key).digest("hex").slice(0, 24)}-${createHash("sha256").update(element).digest("hex").slice(0, 16)}.${ext}`;
+const IMAGE_FILE = /^[a-f0-9]{24}-[a-f0-9]{16}\.(png|jpg|svg)$/;
+
+/** A saved pop-up as the page gets it (the image as its address). */
+function popupOf(key: string, element: string, raw: unknown): ElementPopup | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const p = raw as { on?: unknown; image?: { file?: unknown; at?: unknown; w?: unknown; h?: unknown }; areas?: unknown };
+  const size = p.image && Number(p.image.w) > 0 && Number(p.image.h) > 0 ? { w: Number(p.image.w), h: Number(p.image.h) } : null;
+  const image = size && typeof p.image?.file === "string" && IMAGE_FILE.test(p.image.file) ? `${popupBase(key)}/element-popup?${new URLSearchParams({ element, image: "1", v: String(p.image.at ?? 0) })}` : null;
+  const areas = size && Array.isArray(p.areas) ? (p.areas as unknown[]).flatMap((a) => cleanArea(a, size) ?? []).slice(0, POPUP_AREAS_MAX) : [];
+  return { on: p.on === true, image, size: image ? size : null, areas };
+}
+
+/** The base organisation and the floor ("4" or an added floor's id) of a floor's key. */
+const floorOf = (key: string): [string, string] => {
+  const id = floorOfKey(key);
+  return id ? [key.slice(0, key.length - id.length - "::floor:".length), id] : [key, "4"];
+};
+
+/** The saved settings of a floor's elements, each with only what can be used. */
+export function readElementSettings(key: string | undefined): ElementSettings {
+  if (!key) return {};
+  const settings: ElementSettings = {};
+  for (const [element, raw] of Object.entries(readAll()[key] ?? {})) {
+    if (!isId(element) || typeof raw !== "object" || raw === null) continue;
+    const r = raw as Record<string, unknown>;
+    const s: ElementSetting = {};
+    if (typeof r.global === "boolean") s.global = r.global;
+    if (isOwnPreset(r.period)) s.period = r.period;
+    const operator = r.operator ? cleanOperator(r.operator) : null;
+    if (operator) s.operator = operator;
+    const popup = popupOf(key, element, r.popup);
+    if (popup) s.popup = popup;
+    if (Object.keys(s).length) settings[element] = s;
+  }
+  return settings;
+}
+
+/** The settings of a floor's elements and the duration its time picker opens with. */
+export function elementSettingsView(key: string | undefined): ElementSettingsView {
+  if (!key) return { settings: {}, floorPreset: ownPresetOf("currentMonth") };
+  const [organisation, floor] = floorOf(key);
+  return { settings: readElementSettings(key), floorPreset: ownPresetOf(readFloorSettings(organisation, floor).timePicker.defaultPreset) };
+}
+
+const elementsOf = (key: string) => new Set(floor4Widgets(readFloor4Layout(key)).map((w) => w.id));
+const known = (session: { organisation?: string }) => {
+  if (!session.organisation) throw new ElementError("Your organisation is not known, so the settings cannot be saved. Sign in again with a new SSO token.");
+  return session.organisation;
+};
+
+/**
+ * Saves the time and Cluster Operator settings of a floor's elements (and whether Configure Pop-up is on), as the EDIT
+ * table sends them: `{ [element id]: { global, period, operator, popup } }`. An element of the floor that is not sent
+ * keeps what it has; a setting left out (or null) is taken away, so the element works as before. The layout images and
+ * areas of the pop-ups are saved apart (savePopupImage, savePopupAreas). Returns every element's settings.
+ */
+export function saveElementSettings(session: { organisation?: string }, sent: unknown): ElementSettings {
+  const key = known(session);
+  if (typeof sent !== "object" || sent === null || Array.isArray(sent)) throw new ElementError("Send the settings of the elements.");
+  const ids = elementsOf(key);
+  const next: Record<string, Record<string, unknown>> = {};
+  for (const [element, raw] of Object.entries(sent as Record<string, unknown>)) {
+    if (!ids.has(element)) throw new ElementError("An element of the settings is not on this floor's page. Open EDIT again and save.");
+    if (typeof raw !== "object" || raw === null) throw new ElementError("The settings of an element could not be read.");
+    const r = raw as Record<string, unknown>;
+    const kept: Record<string, unknown> = {};
+    if (r.global !== undefined && r.global !== null) {
+      if (typeof r.global !== "boolean") throw new ElementError("Connect to Global Time Picker is on or off.");
+      kept.global = r.global;
+    }
+    if (r.period !== undefined && r.period !== null) {
+      if (!isOwnPreset(r.period)) throw new ElementError("Pick the time period of the element from the list.");
+      kept.period = r.period;
+    }
+    if (r.operator !== undefined && r.operator !== null) {
+      const operator = cleanOperator(r.operator);
+      if (!operator) throw new ElementError("A Cluster Operator needs an operation and inputs of a device and a sensor each (at most 20).");
+      kept.operator = operator;
+    }
+    if (r.popup !== undefined && r.popup !== null && typeof r.popup !== "boolean") throw new ElementError("Configure Pop-up is on or off.");
+    next[element] = { ...kept, ...(typeof r.popup === "boolean" ? { popupOn: r.popup } : {}) };
+  }
+  writeKey(key, (old) => {
+    const all: Saved = { ...old };
+    for (const [element, kept] of Object.entries(next)) {
+      const { popupOn, ...rest } = kept as { popupOn?: boolean };
+      const popup = (old[element] as { popup?: Record<string, unknown> } | undefined)?.popup;
+      const merged: Record<string, unknown> = { ...rest };
+      if (popup) merged.popup = { ...popup, on: popupOn ?? popup.on === true };
+      else if (popupOn) merged.popup = { on: true, areas: [] };
+      if (Object.keys(merged).length) all[element] = merged;
+      else delete all[element];
+    }
+    // Elements no longer on the page take their settings away with them.
+    for (const element of Object.keys(all)) if (!ids.has(element)) delete all[element];
+    return all;
+  });
+  return readElementSettings(key);
+}
+
+/** The pop-up of one element as it is saved (with its image file), or undefined. */
+const savedPopup = (key: string, element: string) => (readAll()[key]?.[element] as { popup?: { image?: { file?: string } } } | undefined)?.popup;
+
+/**
+ * Saves an element's pop-up layout image and the areas read on it (they take the place of the earlier ones, which
+ * belonged to the earlier image). Configure Pop-up is on. Returns the element's pop-up.
+ */
+export function savePopupImage(session: { organisation?: string }, element: string, bytes: Buffer, size: { w: number; h: number }, areas: PopupArea[]): ElementPopup {
+  const key = known(session);
+  if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
+  if (!bytes.length) throw new ElementError("The file is empty.");
+  if (bytes.length > FLOOR4_IMAGE_MAX) throw new ElementError("The image is larger than 5 MB.");
+  const kind = planImageKind(bytes);
+  if (!kind) throw new ElementError("Use a PNG, JPG or SVG image.");
+  if (!(size.w > 0 && size.h > 0)) throw new ElementError("The picture has no size that could be read.");
+  const dir = imageDir();
+  mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+  const name = imageName(key, element, kind.ext);
+  const draft = path.join(dir, `${name}.${process.pid}.tmp`);
+  writeFileSync(/* turbopackIgnore: true */ draft, bytes, { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, path.join(dir, name));
+  for (const other of PLAN_IMAGE_KINDS) if (other.ext !== kind.ext) rmSync(/* turbopackIgnore: true */ path.join(dir, imageName(key, element, other.ext)), { force: true });
+  const kept = areas.flatMap((a) => cleanArea(a, size) ?? []).slice(0, POPUP_AREAS_MAX);
+  // The pop-up stays on or off as it was: Save pop-up (or Configure Pop-up and Save mapping) turns it on.
+  writeKey(key, (old) => ({ ...old, [element]: { ...(old[element] ?? {}), popup: { on: !!(old[element] as { popup?: { on?: unknown } } | undefined)?.popup?.on, image: { file: name, type: kind.type, at: Date.now(), w: size.w, h: size.h }, areas: kept } } }));
+  return readElementSettings(key)[element].popup as ElementPopup;
+}
+
+/** Saves the areas of an element's pop-up (and that Configure Pop-up is on). Returns the element's pop-up. */
+export function savePopupAreas(session: { organisation?: string }, element: string, sent: unknown): ElementPopup {
+  const key = known(session);
+  if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
+  const popup = savedPopup(key, element) as { image?: { w?: number; h?: number; file?: string } } | undefined;
+  const size = popup?.image && Number(popup.image.w) > 0 ? { w: Number(popup.image.w), h: Number(popup.image.h) } : null;
+  if (!size) throw new ElementError("Upload the dashboard layout image of the pop-up first.");
+  if (!Array.isArray(sent) || sent.length > POPUP_AREAS_MAX) throw new ElementError(`Send the areas of the pop-up (at most ${POPUP_AREAS_MAX}).`);
+  const areas: PopupArea[] = [];
+  for (const raw of sent) {
+    const area = cleanArea(raw, size);
+    if (!area) throw new ElementError("An area of the pop-up could not be used: each needs a box inside the image, and inputs of a device and a sensor with an operation.");
+    if (areas.some((a) => a.id === area.id)) throw new ElementError("Two areas of the pop-up have the same id.");
+    areas.push(area);
+  }
+  writeKey(key, (old) => ({ ...old, [element]: { ...(old[element] ?? {}), popup: { ...(old[element] as { popup?: object }).popup, on: true, areas } } }));
+  return readElementSettings(key)[element].popup as ElementPopup;
+}
+
+/** Takes an element's pop-up away (its image too): a press on the element works as before. */
+export function deletePopup(session: { organisation?: string }, element: string) {
+  const key = known(session);
+  const file = savedPopup(key, element)?.image?.file;
+  writeKey(key, (old) => {
+    if (!old[element]) return old;
+    const rest = { ...old[element] };
+    delete rest.popup;
+    const all = { ...old };
+    if (Object.keys(rest).length) all[element] = rest;
+    else delete all[element];
+    return all;
+  });
+  if (typeof file === "string" && IMAGE_FILE.test(file)) rmSync(/* turbopackIgnore: true */ path.join(imageDir(), file), { force: true });
+}
+
+/** The bytes of an element's pop-up image, or null. */
+export function readPopupImage(key: string | undefined, element: string): { bytes: Buffer; type: string } | null {
+  if (!key) return null;
+  const image = (savedPopup(key, element) as { image?: { file?: string; type?: string } } | undefined)?.image;
+  if (!image?.file || !IMAGE_FILE.test(image.file)) return null;
+  try {
+    return { bytes: readFileSync(/* turbopackIgnore: true */ path.join(imageDir(), image.file)), type: image.type ?? "image/png" };
+  } catch (e) {
+    console.error("[elements] could not read a pop-up image:", (e as Error)?.message);
+    return null;
+  }
+}
+
+/** A new area id. */
+export const newAreaId = () => `pa${randomBytes(5).toString("hex")}`;
