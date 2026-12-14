@@ -2,10 +2,11 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { checkEquipmentTotals } from "./locationTotals";
+import { planPng } from "./planPng";
 
 /**
- * The three locations (Gurgaon, Mumbai, Bangalore), the locations page, the one-click setup of a
- * new location, the 3D page of each location, and the Administration page: the master user gives
+ * The three locations (Gurgaon, Mumbai, Bangalore), the locations page, Add Dashboard on a new
+ * location (one floor at a time, with its layout picture), the 3D page of each location, and the Administration page: the master user gives
  * a sub-user View / Edit / Delete for each location and floor, and the server holds the sub-user
  * to it. Everything is saved in files of the tests' own; no reading is compared here.
  */
@@ -134,23 +135,41 @@ test("the locations page lists Gurgaon, Mumbai and Bangalore, and the old floor 
   await expect(page.getByTestId("dashboard")).toHaveCount(0);
 });
 
-test("one click sets up Mumbai with one floor and Bangalore with three, each with its own tabs and 3D building", async ({ page, context, baseURL }) => {
+test("Add Dashboard asks for the floor and its layout and adds that one dashboard only; each location has its own tabs and 3D building", async ({ page, context, baseURL }) => {
   test.setTimeout(240_000);
   const errors = consoleErrors(page);
   await signIn(context, baseURL!);
+  const addDashboard = async (location: string, name: string) => {
+    await page.goto(`/${location}`);
+    await expect(page.getByTestId("no-dashboards")).toBeVisible();
+    await page.getByTestId("location-add-dashboard").click();
+    // Add New Floor opens: nothing is added before Save.
+    await expect(page.getByTestId("floor-add-panel")).toBeVisible();
+    expect(await floorsOf(context.request, location)).toEqual([]);
+    await page.getByTestId("floor-add-name").fill(name);
+    await page.getByTestId("floor-add-save").click();
+    await expect(page.getByTestId("floor-add-error")).toHaveText("Upload the picture of the floor’s layout.");
+    await page.getByTestId("floor-add-file").setInputFiles({ name: `${location}-layout.png`, mimeType: "image/png", buffer: planPng() });
+    await page.getByTestId("floor-add-save").click();
+    await expect(page.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
+    await expect(page).toHaveURL(new RegExp(`/${location}\\?floor=fl[0-9a-f]+$`));
+  };
 
-  await page.goto("/mumbai");
-  await expect(page.getByTestId("no-dashboards")).toBeVisible();
-  await page.getByTestId("location-setup").click();
-  await expect(page.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
-  await expect(page).toHaveURL(/\/mumbai\?floor=fl[0-9a-f]+$/);
+  await addDashboard("mumbai", "Floor 1");
   await expect(tabs(page)).toHaveText(["Floor 1"]);
   const mumbai = await floorsOf(context.request, "mumbai");
   expect(mumbai.map((f) => f.number)).toEqual([1]);
 
-  await page.goto("/bangalore");
-  await page.getByTestId("location-setup").click();
-  await expect(page.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
+  // Bangalore's building has three levels: Add Dashboard still adds the one floor that was asked for, not one on every level.
+  await addDashboard("bangalore", "Floor 1");
+  await expect(tabs(page)).toHaveText(["Floor 1"]);
+  expect((await floorsOf(context.request, "bangalore")).map((f) => f.number)).toEqual([1]);
+  // The next floors are added one at a time (the + button's window is tested in floors.spec.ts).
+  for (const number of [2, 3]) {
+    const res = await context.request.post("/api/floors", { multipart: { name: `Floor ${number}`, number: String(number), location: "bangalore", image: { name: "plan.png", mimeType: "image/png", buffer: planPng() } } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  }
+  await page.reload();
   await expect(tabs(page)).toHaveText(["Floor 1", "Floor 2", "Floor 3"]);
   const bangalore = await floorsOf(context.request, "bangalore");
   expect(bangalore.map((f) => f.number)).toEqual([1, 2, 3]);
@@ -232,7 +251,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await expect(page.getByTestId("t3-page")).toHaveAttribute("data-location", "bangalore", { timeout: 90_000 });
   await page.goto("/mumbai");
   await expect(page.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "EDIT FLOOR LAYOUT" }).first()).toBeVisible();
+  // A floor added with its layout picture is changed with EDIT DESIGN.
+  await expect(page.getByTestId("f4-design")).toHaveText("EDIT DESIGN");
   await expect(page.getByRole("button", { name: "Delete Dashboard" }).first()).toBeVisible();
   // The header's Administration button is a drop-down (its chevron turns when open) with Overview and User management.
   await page.goto("/");
@@ -365,7 +385,7 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   expect(await get(`/api/floors/${mumbai[0].id}/layout`)).toBe(200);
   expect((await sub.request.delete(`/api/floors/${bangalore[0].id}`)).status()).toBe(403);
   expect((await sub.request.delete(`/api/floors/${mumbai[0].id}`)).status()).toBe(403);
-  expect((await sub.request.post("/api/locations/mumbai/setup")).status()).toBe(403);
+  expect((await sub.request.post("/api/floors", { multipart: { name: "Floor 2", number: "2", location: "bangalore", image: { name: "plan.png", mimeType: "image/png", buffer: planPng() } } })).status()).toBe(403);
   expect((await sub.request.post("/api/admin/iosense-sub-users", { data: { userId: SUB_ID } })).status()).toBe(403);
   const seen = await floorsOf(sub.request, "bangalore");
   expect(seen.map((f) => f.id)).toEqual([bangalore[0].id]);
@@ -373,11 +393,11 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   // View only: the floor opens with no button that changes it.
   await view.goto("/mumbai");
   await expect(view.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
-  await expect(view.getByRole("button", { name: /^(EDIT|Edit|EDIT LAYOUT|EDIT FLOOR LAYOUT|Delete Dashboard|Floor settings)$/ })).toHaveCount(0);
+  await expect(view.getByRole("button", { name: /^(EDIT|Edit|EDIT LAYOUT|EDIT FLOOR LAYOUT|EDIT DESIGN|UPLOAD DESIGN|Delete Dashboard|Floor settings)$/ })).toHaveCount(0);
   // Edit: the edit buttons are there, Delete Dashboard is not.
   await view.goto(`/bangalore?floor=${bangalore[0].id}`);
   await expect(view.getByTestId("dashboard-floor4")).toBeVisible({ timeout: 60_000 });
-  await expect(view.getByRole("button", { name: "EDIT FLOOR LAYOUT" })).toBeVisible();
+  await expect(view.getByTestId("f4-design")).toHaveText("EDIT DESIGN");
   await expect(view.getByRole("button", { name: "Delete Dashboard" })).toHaveCount(0);
   await expect(tabs(view)).toHaveText([bangalore[0].name]);
   if (SHOTS) await view.screenshot({ path: `${SHOTS}/subuser-bangalore.png`, fullPage: true });

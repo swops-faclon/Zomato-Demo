@@ -8,9 +8,11 @@ import { forgetSelection } from "@/components/dashboard/useFloorSelection";
 import type { TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { MAX_PERIOD_DAYS, PERIOD_PRESETS, type PeriodPreset } from "@/services/dashboard/period";
 import { useLocation, useMay } from "@/components/locations/LocationContext";
-import { locationHref } from "@/services/dashboard/locations";
+import { floorHref } from "@/services/dashboard/floors";
+import { floorsOf, locationHref } from "@/services/dashboard/locations";
+import { AddFloorDialog } from "./AddFloorDialog";
 import { goneSeen, keepGone } from "./GoneDashboards";
-import { FLOOR_LIST } from "./useFloors";
+import { FLOOR_LIST, useFloors } from "./useFloors";
 import { FLOOR_SETTINGS } from "./useFloorSettings";
 
 /** The floor a tool works on: the name its settings are kept under ("4", "5" or an added floor's id), its level and its name. */
@@ -234,34 +236,17 @@ export function DeleteDashboard({ floor }: { floor: ToolFloor }) {
 
 /**
  * A location's page when it has no dashboard: the tab strip (with the + button that adds a floor) and one line that
- * says so. Gurgaon: every dashboard was deleted. Another location: no floor was added yet, and the master user can
- * set the location up in one step (a floor on each level, with the standard dashboard layout and nothing mapped).
- * Nothing is read.
+ * says so. Gurgaon: every dashboard was deleted. Another location: no dashboard yet, and the master user adds one
+ * with Add Dashboard. It asks for one floor's name, level and layout picture (Add New Floor) and adds that one
+ * dashboard only: never a floor for every level of the building. Nothing is read.
  */
 export function NoDashboards() {
   const router = useRouter();
   const location = useLocation();
   const { manage } = useMay(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { floors: every, set } = useFloors();
+  const [adding, setAdding] = useState(false);
   const count = location.levels.length;
-  const setUp = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/locations/${location.id}/setup`, { method: "POST", cache: "no-store" });
-      const json = await res.json().catch(() => null);
-      if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then set the location up.");
-      if (!res.ok || !json?.success) throw new Error(json?.error || "The location could not be set up.");
-      announceFloorChange(FLOOR_LIST);
-      router.replace(locationHref(location.id));
-      router.refresh();
-    } catch (e) {
-      setError((e as Error)?.message || "The location could not be set up.");
-      setBusy(false);
-    }
-  };
   return (
     <div data-testid="no-dashboards" data-location={location.id} className="flex min-h-dvh flex-col gap-3">
       <FloorTabs floor={0} />
@@ -273,24 +258,36 @@ export function NoDashboards() {
           </div>
         ) : (
           <div className="max-w-[560px] text-center text-[#192839]">
-            <h1 className="text-[20px] font-semibold">{location.name}: no floor yet</h1>
+            <h1 className="text-[20px] font-semibold">{location.name}: no dashboard yet</h1>
             <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">
-              This location has {count === 1 ? "one level" : `${count} levels`} in its building and no dashboard yet. Nothing of another location is used here: each floor starts with no device mapped.
+              This location has {count === 1 ? "one level" : `${count} levels`} in its building and no dashboard yet. Nothing of another location is used here: a new floor starts with no device mapped.
             </p>
             {manage ? (
               <>
-                <button type="button" data-testid="location-setup" disabled={busy} onClick={() => void setUp()} className="mt-4 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
-                  {busy ? "Setting up…" : count === 1 ? "Create the floor with the standard dashboard layout" : `Create the ${count} floors with the standard dashboard layout`}
+                <button type="button" data-testid="location-add-dashboard" aria-haspopup="dialog" onClick={() => setAdding(true)} className="mt-4 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#3E56F1]">
+                  Add Dashboard
                 </button>
-                <p className="mt-3 text-[12.5px] leading-relaxed text-[#40566D]">Or add a floor with your own layout image with the + button above.</p>
+                <p className="mt-3 text-[12.5px] leading-relaxed text-[#40566D]">You give the floor’s name and level and upload the picture of its layout. One dashboard is added; add another floor later with the + button above.</p>
               </>
             ) : (
               <p className="mt-3 text-[13px] text-[#40566D]">The master user (Admin) sets this location up.</p>
             )}
-            {error ? <p role="alert" data-testid="location-setup-error" className="mt-3 text-[13px] text-[#B42318]">{error}</p> : null}
           </div>
         )}
       </div>
+      {adding ? (
+        <AddFloorDialog
+          floors={floorsOf(every, location.id)}
+          location={location}
+          onClose={() => setAdding(false)}
+          onAdded={(added, all) => {
+            set(all);
+            announceFloorChange(FLOOR_LIST);
+            setAdding(false);
+            router.push(floorHref(added));
+          }}
+        />
+      ) : null}
     </div>
   );
 }

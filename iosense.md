@@ -1070,7 +1070,7 @@ No new IOsense API call. These parts keep layout information only (names, kinds,
 | `/test`, `/test?location=mumbai`, `/test?location=bangalore` | 3D building of the location: as many storeys as the location has levels, its own floors only |
 | `/admin` | Administration (master user only; signed out it is the sign-in form) |
 
-**No device or sensor is assigned to a new location.** `POST /api/locations/<id>/setup` (button "Create the floor(s) with the standard dashboard layout") makes one floor for each level of Mumbai or Bangalore with the standard layout and an empty mapping. Device IDs and sensor IDs are entered by hand in EDIT, as on every added floor; nothing of Gurgaon is reused. No IOsense call is made by the setup.
+**No device or sensor is assigned to a new location.** A location with no dashboard (Mumbai, Bangalore, or one whose dashboards were all deleted) has the button **Add Dashboard** (2026-12-14). It opens Add New Floor: the floor's name, its level and the picture of its layout; Save adds that one floor through `POST /api/floors`, with an empty mapping. No floor is made for the other levels (the one-step setup, `POST /api/locations/<id>/setup`, which made a floor on every level with the standard layout, is removed). Device IDs and sensor IDs are entered by hand in EDIT, as on every added floor; nothing of Gurgaon is reused. No IOsense call is made.
 
 **New IOsense call.** At SSO sign-in (`/api/auth/sso`), after the token exchange, the user's details are read once to know who signed in (name and e-mail address). The server keeps the name and e-mail address in the list of people seen (`data/sub-users.json`, out of git) so the master user can pick them as a sub-user, and sets a signed httpOnly cookie (`iosense_user`) that names the user. No token is stored there.
 
@@ -1082,14 +1082,13 @@ No new IOsense API call. These parts keep layout information only (names, kinds,
 - Master user: the Admin account of the account registry (`config/users.json`, scrypt hash, checked on the server by `/api/access/login`). Full access, and the only one who opens `/admin` and `/api/admin/*`.
 - Sub-user, two kinds: an IOsense login (matched by e-mail address at SSO; the password stays in IOsense) or an app account (the person's e-mail address as the login + password; `/api/access/sub-login`, scrypt hash, five wrong tries a minute at most). A new password needs at least 8 characters with an upper-case letter, a number and a special character (checked on the server); the password boxes have an eye button that shows what is being typed, never a saved password. Store: `data/sub-users.json` (env `SUBUSERS_FILE`), kept for each organisation. An existing sub-user is never written over; a password is never shown, logged or sent to the browser.
 - Access: for each location, and for each floor when it differs, **View** (dashboards and 3D view), **Edit** (layout, equipment, device mapping, time settings) and **Delete** (Delete Dashboard). Edit and Delete include View. No box = the location or floor is not shown.
-- Enforcement is on the server (`frontend/src/proxy.ts` with `security/viewer.ts`): every `/api/floor5/*`, `/api/floors/*`, `/api/locations/*` call of a sub-user is checked against the access given (403 otherwise); floor lists are filtered; pages not given lead to the locations page; a suspended sub-user gets nothing. Adding a floor, location setup and Administration are for the master user.
+- Enforcement is on the server (`frontend/src/proxy.ts` with `security/viewer.ts`): every `/api/floor5/*`, `/api/floors/*`, `/api/locations/*` call of a sub-user is checked against the access given (403 otherwise); floor lists are filtered; pages not given lead to the locations page; a suspended sub-user gets nothing. Adding a floor (Add Dashboard, the + button) and Administration are for the master user.
 - An app-account sub-user has no IOsense login: their pages read with the IOsense session the server keeps for their own organisation (`data/iosense-session.json`), never another organisation's. When that session has expired, the master user signs in through IOsense again.
 - Security Mode is unchanged. With Security Mode OFF a browser nobody signed in on sees the application as before; sub-user limits apply to a signed-in sub-user in both settings.
 
 | API | Who | Use |
 |---|---|---|
 | `GET /api/locations` | signed in | locations with floors, devices mapped, equipment, zones (filtered for a sub-user) |
-| `POST /api/locations/<id>/setup` | master user (or nobody identified, Security Mode OFF) | standard floors of a new location |
 | `POST /api/access/sub-login` | anyone | app-account sign-in of a sub-user |
 | `GET /api/access/me` | anyone | who this browser is signed in as (kind and name) |
 | `GET, POST /api/admin/sub-users`, `PUT, DELETE /api/admin/sub-users/<id>` | master user | sub-users and their access |

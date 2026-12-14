@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path";
 import { forgetFloor4Equipment } from "./floor4EquipmentStore";
 import { DesignReadError, readDesign } from "./designReader";
-import { forgetFloor4Layout, FLOOR4_IMAGE_MAX, LayoutError, planImageKind, saveFloorDesign, startFloorFromStandard } from "./floor4Layout";
+import { forgetFloor4Layout, FLOOR4_IMAGE_MAX, LayoutError, planImageKind, saveFloorDesign } from "./floor4Layout";
 import { forgetFloor4Mapping } from "./floor4Mapping";
 import { forgetFloorSettings } from "./floorSettingsStore";
 import { FLOOR_ID, FLOOR_NAME_MAX, floorKey, type FloorRecord } from "./floors";
@@ -104,25 +104,21 @@ function newFloor(organisation: string, sent: { name?: unknown; number?: unknown
  * Adds a floor: its name, its level in the building and the picture of its layout. The picture is read
  * at once (designReader.ts): a picture of a dashboard design gives the floor its cards, tiles, plan and
  * names on the plan, in the design's places; a picture of a floor plan alone gives the plan and its names.
- * Nothing is mapped. "standard" starts the floor from the standard dashboard layout instead. If the
- * picture cannot be used, nothing is kept.
+ * Nothing is mapped. If the picture cannot be used, nothing is kept.
  */
-export async function createFloor(session: { organisation?: string }, sent: { name?: unknown; number?: unknown; location?: unknown }, image: Buffer | "standard" | null): Promise<FloorRecord> {
+export async function createFloor(session: { organisation?: string }, sent: { name?: unknown; number?: unknown; location?: unknown }, image: Buffer | null): Promise<FloorRecord> {
   const organisation = known(session, "a floor cannot be added");
-  const first = newFloor(organisation, sent);
+  // The name and the level are checked before the picture is read.
+  newFloor(organisation, sent);
   if (!image) throw new FloorError("Upload the picture of the floor’s layout.");
   const id = `fl${randomBytes(5).toString("hex")}`;
   const key = floorKey(organisation, id);
   try {
-    // "standard": the floor starts from the standard dashboard layout (its drawing, zones and lists), with nothing mapped.
-    if (image === "standard") startFloorFromStandard({ organisation: key });
-    else {
-      if (image.length > FLOOR4_IMAGE_MAX) throw new FloorError("The image is larger than 5 MB.");
-      const kind = planImageKind(image);
-      if (!kind) throw new FloorError("Use a PNG, JPG or SVG image.");
-      const { design, plan } = await readDesign(image, kind.ext === "svg");
-      saveFloorDesign({ organisation: key }, design, plan ?? image);
-    }
+    if (image.length > FLOOR4_IMAGE_MAX) throw new FloorError("The image is larger than 5 MB.");
+    const kind = planImageKind(image);
+    if (!kind) throw new FloorError("Use a PNG, JPG or SVG image.");
+    const { design, plan } = await readDesign(image, kind.ext === "svg");
+    saveFloorDesign({ organisation: key }, design, plan ?? image);
   } catch (e) {
     forgetFloor4Layout(key);
     if (e instanceof LayoutError || e instanceof DesignReadError) throw new FloorError(e.message);
@@ -130,7 +126,7 @@ export async function createFloor(session: { organisation?: string }, sent: { na
   }
   try {
     // The picture took a while to read: the name and the level are checked again against the floors there are now.
-    const { location, every, name, number } = image === "standard" ? first : newFloor(organisation, sent);
+    const { location, every, name, number } = newFloor(organisation, sent);
     const floor: FloorRecord = { id, number, name, ...(location.id !== HOME_LOCATION ? { location: location.id } : {}) };
     write(organisation, [...every, floor]);
     return floor;
@@ -138,21 +134,6 @@ export async function createFloor(session: { organisation?: string }, sent: { na
     forgetFloor4Layout(key);
     throw e;
   }
-}
-
-/**
- * Sets a location up in one step: a floor on every free level of its building, each with the
- * standard dashboard layout and nothing mapped. Only for a location other than Gurgaon that has no
- * floor yet. Returns the floors made.
- */
-export async function setUpLocation(session: { organisation?: string }, locationId: unknown): Promise<FloorRecord[]> {
-  const organisation = known(session, "the location cannot be set up");
-  const location = findLocationFor(organisation, locationId);
-  if (!location || location.builtIn) throw new FloorError("This location cannot be set up in one step.");
-  if (floorsOf(readFloors(organisation), location.id).length) throw new FloorError(`${location.name} has a floor already. Add another floor with the + button.`);
-  const made: FloorRecord[] = [];
-  for (const number of location.levels) made.push(await createFloor(session, { name: `Floor ${number}`, number, location: location.id }, "standard"));
-  return made;
 }
 
 /** Gives an added floor another name. Its id, level and configuration stay. */
