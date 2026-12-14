@@ -5,6 +5,7 @@ import { launchPortal, organisationKey, siteCandidates, type IOsenseSite } from 
 import { redirectTo } from "@/auth/redirect";
 import { safeNextPath } from "@/auth/safeNext";
 import { encodeSession, sessionCookieOptions } from "@/auth/session";
+import { fromOwnPage } from "@/security/embedding";
 import { makeOrgCookie, ORG_COOKIE, ORG_COOKIE_MAX_AGE_SECONDS, readOrgCookie, readSharedSession, saveSharedSession } from "@/auth/sharedSession";
 import { noteMasterAccount, noteSeenUser } from "@/security/subUsers";
 import { refreshRoster } from "@/security/iosenseSubUsers";
@@ -125,19 +126,7 @@ export async function GET(request: NextRequest) {
  * change it); a browser without it is judged by Origin. A call with neither is no browser's.
  */
 export async function POST(request: NextRequest) {
-  const site = request.headers.get("sec-fetch-site");
-  const origin = request.headers.get("origin");
-  let ours = true;
-  if (site) ours = site === "same-origin";
-  else if (origin) {
-    try {
-      const from = new URL(origin).host;
-      ours = from === request.headers.get("x-forwarded-host") || from === request.headers.get("host");
-    } catch {
-      ours = false;
-    }
-  }
-  if (!ours) return redirectTo(`/signin?${new URLSearchParams({ error: "Sign in from this application's sign-in page." })}`, 303);
+  if (!fromOwnPage(request.headers)) return redirectTo(`/signin?${new URLSearchParams({ error: "Sign in from this application's sign-in page." })}`, 303);
   const form = await request.formData().catch(() => null);
   const token = form?.get("token");
   const next = form?.get("next");

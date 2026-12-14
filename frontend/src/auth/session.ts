@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from "./config";
+import { cookiePolicy } from "@/security/embedding";
 import { bindToken, siteOfOrganisation } from "./iosenseSite";
 import { ORG_COOKIE, readOrgCookie, readSharedSession } from "./sharedSession";
 
@@ -12,18 +13,9 @@ export interface Session {
   organisation?: string;
 }
 
-/** Options shared by every write of the session cookie. */
+/** Options shared by every write of the session cookie: kept inside the IOsense portal's frame too (security/embedding.ts). */
 export function sessionCookieOptions() {
-  return {
-    httpOnly: true,
-    // "none" lets the session work when the app is embedded in the IOsense portal (iframe).
-    sameSite: (process.env.SESSION_SAME_SITE || "lax") as "lax" | "strict" | "none",
-    secure:
-      process.env.SESSION_SAME_SITE === "none" ||
-      process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: SESSION_MAX_AGE_SECONDS,
-  };
+  return { ...cookiePolicy(), maxAge: SESSION_MAX_AGE_SECONDS };
 }
 
 export function encodeSession(session: Session): string {

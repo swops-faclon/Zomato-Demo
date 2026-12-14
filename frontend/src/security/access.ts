@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { PublicUser, Role } from "./users";
+import { cookiePolicy } from "./embedding";
 
 /**
  * The access session: what a user holds after the password was verified at reception. It is a
@@ -81,12 +82,7 @@ export const readsData = (user: PublicUser | null): boolean => user?.role === "a
 /** May open the pages other than the 3D page. */
 export const opensPages = (user: PublicUser | null): boolean => user?.role === "admin";
 
+/** Kept inside the IOsense portal's frame too (security/embedding.ts). */
 export function accessCookieOptions() {
-  return {
-    httpOnly: true,
-    sameSite: (process.env.SESSION_SAME_SITE || "lax") as "lax" | "strict" | "none",
-    secure: process.env.SESSION_SAME_SITE === "none" || process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: ACCESS_MAX_AGE_SECONDS,
-  };
+  return { ...cookiePolicy(), maxAge: ACCESS_MAX_AGE_SECONDS };
 }

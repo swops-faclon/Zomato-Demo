@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
 import { ORG_COOKIE, readOrgCookie, readSharedSession } from "@/auth/sharedSession";
+import { fromOwnPage, READS_ONLY } from "@/security/embedding";
 import { isSecurityModeOn, RESTRICTED_MESSAGE } from "@/security/mode";
 import { DENIED_MESSAGE } from "@/security/grants";
 import { apiRule, can, passes, viewerOf } from "@/security/viewer";
@@ -67,6 +68,12 @@ export function proxy(request: NextRequest) {
   const refused = (status: number, error: string) => NextResponse.json({ success: false, error, restricted: true }, { status, headers: { "Cache-Control": "no-store" } });
 
   if (pathname.startsWith("/api/")) {
+    // A request that changes anything comes from this application's own pages only: its cookies go along with
+    // other sites' requests too, so that the app works inside the IOsense portal (security/embedding.ts).
+    // The SSO token box answers such a request itself, with the reason on the sign-in page.
+    if (!READS_ONLY.has(request.method) && pathname !== "/api/auth/sso" && !fromOwnPage(request.headers)) {
+      return refused(403, "Only this application's own pages can change anything here.");
+    }
     const rule = apiRule(pathname, request.method);
     if (rule.rule === "master" && viewer?.kind !== "master" && (viewer !== null || pathname.startsWith("/api/admin/"))) {
       return refused(viewer === null ? 401 : 403, "Only the master user (Admin) can do this.");
