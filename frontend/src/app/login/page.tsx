@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { safeNextPath } from "@/auth/safeNext";
 import { SsoSignIn } from "@/components/admin/SsoSignIn";
 
-export const metadata: Metadata = { title: "Sign in · Zomato Demo" };
+export const metadata: Metadata = { title: "Sign in ·" };
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
