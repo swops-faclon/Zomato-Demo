@@ -3,10 +3,12 @@ import { getSession } from "@/auth/session";
 import { findFloor } from "@/services/dashboard/floorStore";
 import { inFloor } from "@/services/dashboard/floorScope";
 import * as ahuTrend from "../../../floor4/ahu-trend/route";
+import * as cluster from "../../../floor4/cluster/route";
 import * as energyTrend from "../../../floor4/energy-trend/route";
 import * as design from "../../../floor4/design/route";
 import * as designZones from "../../../floor4/design-zones/route";
 import * as detect from "../../../floor4/detect/route";
+import * as elementImage from "../../../floor4/element-image/route";
 import * as elementPopup from "../../../floor4/element-popup/route";
 import * as elements from "../../../floor4/elements/route";
 import * as equipment from "../../../floor4/equipment/route";
@@ -32,10 +34,12 @@ import * as zoneTrend from "../../../floor4/zone-trend/route";
 type Handler = (request: Request) => Promise<Response>;
 const ROUTES: Record<string, Partial<Record<"GET" | "PUT" | "POST" | "DELETE", Handler>>> = {
   "ahu-trend": ahuTrend,
+  cluster,
   "energy-trend": energyTrend,
   design,
   "design-zones": designZones,
   detect,
+  "element-image": elementImage,
   "element-popup": elementPopup,
   elements,
   equipment,

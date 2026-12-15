@@ -173,8 +173,8 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   for (const w of widgets) {
     await expect(page.getByTestId(`f4-row-${w.id}`).locator("b")).toHaveText(w.name);
     await expect(page.getByTestId(`f4-row-${w.id}`)).toHaveAttribute("data-type", w.type);
-    // Only data cards have the Cluster toggle.
-    await expect(page.getByTestId(`f4-cluster-${w.id}`)).toHaveCount(w.cluster ? 1 : 0);
+    // Every row has Enable Cluster / Image Mapping, off until it is turned on.
+    await expect(page.getByTestId(`f4-cluster-${w.id}`)).toHaveAttribute("aria-checked", "false");
   }
   await expect(page.getByTestId("f4-edit-count")).toHaveText(`${widgets.length} elements · 0 mapped`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-edit-empty.png` });
@@ -195,7 +195,7 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   await page.getByTestId("f4-sen-zone-zoneA-temperature-list").locator(`[data-value="${device.sensors[0].sensorId}"]`).click();
   await expect(page.getByTestId("f4-row-zone-zoneA-temperature")).toHaveAttribute("data-mapped", "true");
 
-  // A data card with the Cluster toggle ON: one list with the entire name of every cluster.
+  // Enable Cluster / Image Mapping ON: one list with the entire name of every cluster, then its operator and parameter.
   const cluster = options.clusters[0];
   await page.getByTestId("f4-cluster-kpi-consumption").click();
   await expect(page.getByTestId("f4-dev-kpi-consumption")).toHaveCount(0);
@@ -203,6 +203,12 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   await expect(page.getByTestId("f4-clu-kpi-consumption-list").locator(`[data-value="${cluster.id}"]`)).toHaveText(cluster.name);
   await page.getByTestId("f4-clu-kpi-consumption-list").locator(`[data-value="${cluster.id}"]`).click();
   await expect(page.getByTestId("f4-clu-kpi-consumption")).toHaveText(new RegExp(cluster.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await page.getByTestId("f4-cluop-kpi-consumption").click();
+  await page.getByTestId("f4-cluop-kpi-consumption-list").locator('[data-value="average"]').click();
+  await expect(page.getByTestId("f4-clupar-kpi-consumption")).toBeEnabled({ timeout: 60_000 });
+  await page.getByTestId("f4-clupar-kpi-consumption").click();
+  await page.getByTestId("f4-clupar-kpi-consumption-list").locator("[data-value]").first().click();
+  await expect(page.getByTestId("f4-row-kpi-consumption")).toHaveAttribute("data-mapped", "true");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-edit-picked.png` });
   await page.getByTestId("f4-save").click();
   await expect(panel).toHaveCount(0, { timeout: 60_000 });

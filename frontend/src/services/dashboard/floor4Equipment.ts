@@ -258,6 +258,7 @@ export function floor4VrvUnits(layout: Floor4Layout, values: Floor4Values, vrv: 
     label: u.label,
     title: u.label,
     roomTemperature: values[vrvWidget(u.id, "temperature")]?.value ?? null,
+    image: values[vrvWidget(u.id, "temperature")]?.image,
     setPoint: null,
     errorCode: values[vrvWidget(u.id, "error")]?.value ?? null,
     power: vrv[u.id]?.power ?? null,

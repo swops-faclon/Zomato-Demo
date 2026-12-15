@@ -10,6 +10,8 @@ export interface Reading {
   unit: string;
   /** ISO time of the reading, or null when the sensor never reported. */
   time: string | null;
+  /** The element is in Image mode (an added floor's EDIT): the address of the image it shows in place of the value; null: none now. */
+  image?: string | null;
 }
 
 export type CalloutId =
@@ -32,12 +34,17 @@ export interface EnergyRow {
   ebKwh: number | null;
   /** Generator energy (sensor D66). */
   dgKwh: number | null;
+  /** Image mode, as Reading.image. */
+  ebImage?: string | null;
+  dgImage?: string | null;
 }
 
 export interface NamedValue {
   label: string;
   value: number | null;
   unit: string;
+  /** Image mode, as Reading.image. */
+  image?: string | null;
 }
 
 export interface VrvUnit {
@@ -45,6 +52,8 @@ export interface VrvUnit {
   /** The built-in name of a unit that EDIT LAYOUT renamed; absent otherwise. */
   origin?: string;
   roomTemperature: number | null;
+  /** Image mode of the room temperature, as Reading.image. */
+  image?: string | null;
   setPoint: number | null;
   /** Unit error code; 0 means no error. */
   errorCode: number | null;
@@ -153,8 +162,8 @@ export interface DashboardData {
      * (midnight to now) and over the whole previous day. They do not follow the time picker.
      */
     today: {
-      ebKwh: { current: number | null; previous: number | null };
-      dgKwh: { current: number | null; previous: number | null };
+      ebKwh: { current: number | null; previous: number | null; image?: string | null };
+      dgKwh: { current: number | null; previous: number | null; image?: string | null };
     };
     ebKwh: number | null;
     dgKwh: number | null;

@@ -2,7 +2,8 @@ import "server-only";
 import { getDataByTimeRange, getLastDataPoints, getWidgetData, IOsenseError } from "@/services/iosense";
 import { SITE_TIMEZONE, SITE_UTC_OFFSET_MS } from "./config";
 import { clusterValue } from "./data";
-import { isLevelUnit, unitKey, type ElementInput, type Operation } from "./elementConfig";
+import { clusterInputs } from "./clusterMembers";
+import { isEnergyUnit, isLevelUnit, sumProblem, unitKey, type ElementInput, type Operation } from "./elementConfig";
 import { DAY_MS, type Period } from "./period";
 
 /**
@@ -20,8 +21,12 @@ export interface Operated {
   note?: string;
 }
 
-/** What is worked out: device and sensor inputs, or an IOsense cluster (its members added up, or averaged for levels). */
-export type OperatorSource = { inputs: ElementInput[] } | { clusterID: string; level: boolean };
+/**
+ * What is worked out: device and sensor inputs, or an IOsense cluster. A cluster with a `parameter` (its Operator
+ * Parameter) is worked out from its members that carry it, which gives IOsense's own figure of the cluster; one
+ * without is read as a whole (its members added up, or averaged for levels). `energy`: the element shows energy used.
+ */
+export type OperatorSource = { inputs: ElementInput[]; energy?: boolean } | { clusterID: string; name?: string; parameter?: string; level: boolean; energy?: boolean };
 
 type Frame = "month" | "day" | "hour";
 const TIME_BUCKET: Record<Frame, string[]> = { month: ["year", "month"], day: ["year", "month", "day"], hour: ["year", "month", "day", "hour"] };
@@ -99,32 +104,49 @@ function weighted(months: Bucket[], i: number): number | null {
 
 /* Consumption of one meter. */
 
-const kinds = new Map<string, { kind: "cumulative" | "interval"; at: number }>();
+type MeterKind = "cumulative" | "interval";
+const kinds = new Map<string, { kind: MeterKind; at: number }>();
 const KIND_TTL_MS = 6 * 3_600_000;
+/** The most series of one request: a cluster can have dozens of meters. */
+const SERIES_MAX = 25;
+const groups = <T,>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 /**
  * Whether a meter counts up (a cumulative register: energy used = last − first) or gives the energy of each interval
  * (energy used = the sum of its readings): over its last 14 days, a register's lowest reading of a day is not below the
  * highest of the day before. Too few days to tell: a register, as energy meters are.
  */
-export async function meterKind(token: string, input: ElementInput, now: number): Promise<"cumulative" | "interval"> {
-  const key = `${input.devID}/${input.sensor}`;
-  const known = kinds.get(key);
-  if (known && now - known.at < KIND_TTL_MS) return known.kind;
-  let kind: "cumulative" | "interval" = "cumulative";
-  try {
-    const span = { startTime: now - 14 * 86_400_000, endTime: now };
-    const [lows, highs] = await Promise.all([buckets(token, span, "day", [input], "min"), buckets(token, span, "day", [input], "max")]);
-    const days = lows.flatMap((d, i) => (d.values[0] !== null && highs[i]?.values[0] !== null && highs[i]?.values[0] !== undefined ? [{ low: d.values[0], high: highs[i].values[0] as number }] : []));
-    if (days.length >= 3) {
-      let steady = 0;
-      for (let i = 1; i < days.length; i++) if (days[i].low >= days[i - 1].high - Math.max(1e-6, Math.abs(days[i - 1].high) * 0.001)) steady++;
-      kind = steady / (days.length - 1) >= 0.8 ? "cumulative" : "interval";
-    }
-  } catch (e) {
-    quietAuth(e);
-  }
-  kinds.set(key, { kind, at: now });
-  return kind;
+export async function meterKinds(token: string, inputs: ElementInput[], now: number): Promise<MeterKind[]> {
+  const keyOf = (x: ElementInput) => `${x.devID}/${x.sensor}`;
+  const unknown = distinct(inputs).filter((x) => {
+    const known = kinds.get(keyOf(x));
+    return !known || now - known.at >= KIND_TTL_MS;
+  });
+  await Promise.all(
+    groups(unknown, SERIES_MAX).map(async (group) => {
+      let lows: Bucket[] = [];
+      let highs: Bucket[] = [];
+      try {
+        const span = { startTime: now - 14 * 86_400_000, endTime: now };
+        [lows, highs] = await Promise.all([buckets(token, span, "day", group, "min"), buckets(token, span, "day", group, "max")]);
+      } catch (e) {
+        quietAuth(e);
+      }
+      group.forEach((x, k) => {
+        let kind: MeterKind = "cumulative";
+        const days = lows.flatMap((d, i) => {
+          const [low, high] = [d.values[k], highs[i]?.values[k]];
+          return low !== null && low !== undefined && high !== null && high !== undefined ? [{ low, high }] : [];
+        });
+        if (days.length >= 3) {
+          let steady = 0;
+          for (let i = 1; i < days.length; i++) if (days[i].low >= days[i - 1].high - Math.max(1e-6, Math.abs(days[i - 1].high) * 0.001)) steady++;
+          kind = steady / (days.length - 1) >= 0.8 ? "cumulative" : "interval";
+        }
+        kinds.set(keyOf(x), { kind, at: now });
+      });
+    }),
+  );
+  return inputs.map((x) => kinds.get(keyOf(x))?.kind ?? "cumulative");
 }
 
 /*
@@ -194,32 +216,38 @@ export async function rawTotals(token: string, input: ElementInput, ranges: Peri
 }
 
 /**
- * The energy one meter used over the period. A register: last − first reading of each month; a month with no figure
+ * The energy each meter used over the period. A register: last − first reading of each month; a month with no figure
  * (the meter started part-way) or a negative one (the meter was reset or rolled over) is read again per day, and a
  * negative day (the reset) is left out. An interval meter: its readings added up.
  */
-async function meterConsumption(token: string, input: ElementInput, period: Period, now: number): Promise<{ value: number | null; resets: number }> {
-  const kind = await meterKind(token, input, now);
-  if (kind === "interval") return { value: (await rawTotals(token, input, [period], now))[0], resets: 0 };
-  const months = await buckets(token, period, "month", [input], "consumption");
-  let total: number | null = null;
-  let resets = 0;
-  const add = (v: number) => (total = (total ?? 0) + v);
-  for (const m of months) {
-    const v = m.values[0];
-    if (v !== null && v >= 0) {
-      add(v);
-      continue;
-    }
-    const days = await buckets(token, { startTime: m.startTime, endTime: m.endTime }, "day", [input], "consumption");
-    for (const d of days) {
-      const dv = d.values[0];
-      if (dv === null) continue;
-      if (dv < 0) resets++;
-      else add(dv);
-    }
-  }
-  return { value: total, resets };
+async function meterConsumption(token: string, inputs: ElementInput[], period: Period, now: number): Promise<{ value: number | null; resets: number }[]> {
+  const kindOf = await meterKinds(token, inputs, now);
+  const registers = inputs.filter((_, i) => kindOf[i] === "cumulative");
+  const used = new Map<ElementInput, { value: number | null; resets: number }>();
+  await Promise.all([
+    ...inputs.filter((_, i) => kindOf[i] === "interval").map(async (x) => used.set(x, { value: (await rawTotals(token, x, [period], now))[0], resets: 0 })),
+    ...groups(registers, SERIES_MAX).map(async (group) => {
+      const months = await buckets(token, period, "month", group, "consumption");
+      const sums = group.map(() => ({ value: null as number | null, resets: 0 }));
+      const add = (i: number, v: number) => (sums[i].value = (sums[i].value ?? 0) + v);
+      await Promise.all(
+        months.map(async (m) => {
+          const again: number[] = [];
+          m.values.forEach((v, i) => (v !== null && v >= 0 ? add(i, v) : again.push(i)));
+          if (!again.length) return;
+          const days = await buckets(token, { startTime: m.startTime, endTime: m.endTime }, "day", again.map((i) => group[i]), "consumption");
+          for (const d of days)
+            d.values.forEach((v, k) => {
+              if (v === null) return;
+              if (v < 0) sums[again[k]].resets++;
+              else add(again[k], v);
+            });
+        }),
+      );
+      group.forEach((x, i) => used.set(x, sums[i]));
+    }),
+  ]);
+  return inputs.map((x) => used.get(x) ?? { value: null, resets: 0 });
 }
 
 /* MIN and MAX, with when. */
@@ -279,12 +307,19 @@ async function extreme(token: string, series: Series[], period: Period, which: "
  * - Average: the mean of the readings over the period (each input's month means weighted by the time they cover); several
  *   inputs: the mean of their averages.
  * - Consumption: the energy used over the period by each meter (meterConsumption), added up.
+ * - Sum (a cluster's parameter): energy is Consumption; any other amount (power, current, flow) is the mean of each input
+ *   over the period, added up. Levels (temperature, humidity…) are never added up: no figure, and the note says why.
  * - MIN / MAX: the lowest / highest reading of any input over the period, and when.
  * Inputs with different units are not combined: the figure is empty and the note says why.
  */
 export async function operate(token: string, source: OperatorSource, operation: Operation, period: Period, now = Date.now()): Promise<Operated> {
   const span: Period = { startTime: period.startTime, endTime: Math.min(period.endTime, now) };
-  if ("clusterID" in source) return operateCluster(token, source, operation, span, now);
+  if ("clusterID" in source) {
+    if (source.parameter === undefined) return operateCluster(token, source, operation === "sum" ? "consumption" : operation, span, now);
+    const members = await clusterInputs(token, source, source.parameter);
+    if ("problem" in members) return { value: null, unit: "", time: null, note: members.problem };
+    return operate(token, { inputs: members.inputs, energy: source.energy }, operation, period, now);
+  }
   const inputs = distinct(source.inputs);
   if (!inputs.length) return { value: null, unit: "", time: null, note: "No input is mapped." };
   const latest = await getLastDataPoints(token, inputs);
@@ -312,15 +347,21 @@ export async function operate(token: string, source: OperatorSource, operation: 
     };
   }
 
-  if (operation === "average") {
+  const problem = operation === "sum" ? sumProblem(unit) : "";
+  if (problem) return { value: null, unit, time: null, note: problem };
+  // A meter with no unit in IOsense is an energy meter when the element shows energy.
+  const consumption = operation === "consumption" || (operation === "sum" && (isEnergyUnit(unit) || (!unit && !!source.energy)));
+
+  if (operation === "average" || (operation === "sum" && !consumption)) {
     const months = await buckets(token, span, "month", inputs, "mean");
     const each = inputs.map((_, i) => weighted(months, i)).filter((v): v is number => v !== null);
     if (!each.length) return { value: null, unit, time: null, note: "No reading in the time period." };
+    if (operation === "sum") return { value: each.reduce((a, b) => a + b, 0), unit, time: null, ...(many ? { note: `The averages of ${each.length} input${each.length === 1 ? "" : "s"} over the time period, added up.` } : {}) };
     return { value: each.reduce((a, b) => a + b, 0) / each.length, unit, time: null, ...(many ? { note: `Average of ${each.length} input${each.length === 1 ? "" : "s"} over the time period.` } : {}) };
   }
 
-  if (operation === "consumption") {
-    const used = await Promise.all(inputs.map((x) => meterConsumption(token, x, span, now)));
+  if (consumption) {
+    const used = await meterConsumption(token, inputs, span, now);
     const known = used.filter((u) => u.value !== null);
     if (!known.length) return { value: null, unit: unit || "kWh", time: null, note: "No reading in the time period." };
     const resets = used.reduce((a, u) => a + u.resets, 0);
@@ -328,13 +369,13 @@ export async function operate(token: string, source: OperatorSource, operation: 
     return { value: known.reduce((a, u) => a + (u.value as number), 0), unit: unit || "kWh", time: null, ...(notes.length ? { note: notes.join(" ") } : {}) };
   }
 
-  const found = await extreme(token, inputs, span, operation);
+  const found = await extreme(token, inputs, span, operation === "min" ? "min" : "max");
   if (!found) return { value: null, unit, time: null, note: "No reading in the time period." };
   return { value: found.value, unit, time: found.time };
 }
 
 /** The operation on an IOsense cluster (no unit is known for one; the element shows its own). */
-async function operateCluster(token: string, source: { clusterID: string; level: boolean }, operation: Operation, span: Period, now: number): Promise<Operated> {
+async function operateCluster(token: string, source: { clusterID: string; level: boolean }, operation: Exclude<Operation, "sum">, span: Period, now: number): Promise<Operated> {
   const zero = span.endTime - span.startTime <= 26 * 3_600_000 ? "value" : "noData";
   if (operation === "average" || operation === "consumption") {
     const value = await clusterValue(token, span, source.clusterID, operation, zero);

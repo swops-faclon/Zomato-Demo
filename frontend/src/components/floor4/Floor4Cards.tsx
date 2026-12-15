@@ -1,4 +1,5 @@
 import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
+import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import { formatNumber } from "@/components/dashboard/format";
 import { Panel } from "@/components/dashboard/Panel";
 import { pressable } from "@/components/dashboard/pressable";
@@ -15,16 +16,21 @@ import type { VrvUnit } from "@/services/dashboard/types";
  */
 export function Floor4AhuCard({ layout, values, live, onOpen }: { layout: Floor4Layout; values: Floor4Values; /** Signed in and reading: the count and the OFF colour are shown. */ live: boolean; /** A press on a unit opens its trend pop-up. */ onOpen: (id: string) => void }) {
   // Only the units mapped to a run status are counted; one not mapped has no state to count.
-  const states = layout.ahuCsu.flatMap((unit) => (values[unit.id] ? [runState(values[unit.id].value)] : []));
+  // (An image has no state either.)
+  const mapped = (id: string) => (values[id]?.image === undefined ? values[id] : undefined);
+  const states = layout.ahuCsu.flatMap((unit) => {
+    const reading = mapped(unit.id);
+    return reading ? [runState(reading.value)] : [];
+  });
   return (
     <Panel title="AHU / CSU Status" testId="f4-ahu-card" className="lg:flex-[144]" aside={live ? <StatusSummary testId="f4-ahu-summary" states={states} /> : undefined}>
       <div className={layout.ahuCsu.length > 4 ? "grid min-h-0 flex-1 grid-cols-2 gap-3 lg:grid-cols-4" : "flex min-h-0 flex-1 flex-wrap items-stretch gap-3 lg:flex-nowrap"}>
         {layout.ahuCsu.map((unit) => {
-          const reading = values[unit.id];
+          const reading = mapped(unit.id);
           const status = reading ? runState(reading.value) : null;
           return (
             <div key={unit.id} data-testid={`f4-${unit.id}`} data-value={reading?.value ?? ""} data-status={reading ? (status ?? "unavailable") : ""} {...pressable(() => onOpen(unit.id), `${unit.label}: view trend`)} className={`flex min-h-[2.1875rem] min-w-0 flex-1 items-center justify-center gap-2 rounded px-2 py-1 text-[14px] leading-tight max-lg:basis-[calc(50%-0.375rem)] ${tileTone(status, live)}`}>
-              {reading ? <RunStatusBadge status={status} /> : null}
+              <ElementPicture image={values[unit.id]?.image} label={unit.label} className="h-[1.5rem] max-w-[50%]">{reading ? <RunStatusBadge status={status} /> : null}</ElementPicture>
               <span className="truncate text-[#646465]">{unit.label}</span>
             </div>
           );
@@ -82,7 +88,7 @@ export function Floor4YogaCard({ layout, values, onOpen }: { layout: Floor4Layou
               <div className="flex min-h-[4.5rem] flex-1 flex-col overflow-hidden rounded border border-[#E5E5E5] text-[12px] text-[#646465]">
                 <div className="flex flex-1 items-center justify-between gap-2 border-b border-[#E5E5E5] px-2">
                   <span>Total</span>
-                  <span className="font-semibold text-[#2B2B2B]">{total ? formatNumber(total.value, 0) : ""}</span>
+                  <ElementPicture image={total?.image} label={location.label} className="h-[1.1rem] max-w-[70%]"><span className="font-semibold text-[#2B2B2B]">{total ? formatNumber(total.value, 0) : ""}</span></ElementPicture>
                 </div>
                 <div className="flex-1 border-b border-[#E5E5E5]" />
                 <div className="flex-1" />

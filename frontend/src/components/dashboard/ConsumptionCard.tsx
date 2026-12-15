@@ -1,5 +1,6 @@
 import { pressable } from "./pressable";
 import { describePeriod, type Period } from "@/services/dashboard/period";
+import { ElementPicture } from "./ElementPicture";
 import { ICONS, type IconName } from "./icons";
 
 const RED = "#D92D20";
@@ -62,6 +63,10 @@ interface ComparisonCardProps {
   glow: string;
   /** The line of the earlier period is left empty (a floor whose card has no earlier figure to show). */
   hidePrevious?: boolean;
+  /** Image mode of the card (another floor's EDIT): its image in place of the figures. */
+  image?: string | null;
+  /** Why there is no figure, as a tooltip. */
+  note?: string;
   /** A press on the card opens something (another floor's trend pop-up); left out, the card opens nothing. */
   onOpen?: () => void;
 }
@@ -86,6 +91,8 @@ export function ComparisonCard({
   iconColor,
   glow,
   hidePrevious = false,
+  image,
+  note,
   onOpen,
 }: ComparisonCardProps) {
   const { origin, size, d } = ICONS[icon];
@@ -106,9 +113,10 @@ export function ComparisonCard({
     >
       <div className="flex min-w-0 flex-col justify-between">
         <p className="truncate text-[14px] leading-none text-[#646465]">{title}</p>
+        <ElementPicture image={image} label={title} className="mt-2 max-h-24 min-h-0 flex-1 self-start object-left">
         <p
           data-testid={`${name}-current`}
-          title={`${title}, ${describePeriod(period)}`}
+          title={`${title}, ${describePeriod(period)}${current === null && note ? `: ${note}` : ""}`}
           className="truncate text-[24px] font-semibold leading-none text-[#2B2B2B]"
         >
           {state === "signedOut"
@@ -145,6 +153,7 @@ export function ComparisonCard({
             </>
           ) : null}
         </p>
+        </ElementPicture>
       </div>
       <svg
         viewBox={`${origin[0]} ${origin[1]} ${size} ${size}`}

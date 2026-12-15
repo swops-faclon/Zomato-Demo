@@ -620,8 +620,8 @@ export function TestDashboard({
             return null;
           }),
         ]);
-        // With nothing mapped, IOsense is asked for nothing.
-        const values = Object.keys(mapping).length ? await read<Floor4Values>(`${api}/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime), rows: "period" })}`) : {};
+        // With nothing mapped and no element in Image mode, IOsense is asked for nothing.
+        const values = Object.keys(mapping).length || Object.values(elements?.settings ?? {}).some((s) => s.image) ? await read<Floor4Values>(`${api}/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime), rows: "period" })}`) : {};
         // A layout that did not change stays the same object, so the floor is not built again every minute.
         setF4((old) => ({ api, layout: old?.api === api && JSON.stringify(old.layout) === JSON.stringify(plan.layout) ? old.layout : plan.layout, image: plan.image, mapping, values, equipment, elements: elements ?? (old?.api === api ? old.elements : null) }));
         setF4Error("");
@@ -716,6 +716,15 @@ export function TestDashboard({
       const trend = (title: string, parts: [string, string, string][]) => setPopup({ type: "trend4", title, parts, start: parts.length === 1 ? elementTime(widgets4, f4.elements, parts[0][0], selection, Date.now())?.selection : undefined });
       // As on the dashboard, an element's configured pop-up (Configure Pop-up) comes first.
       if (own) setPopup({ type: "custom4", id: own });
+      // As on the dashboard: the pop-ups of a zone and of a meter read devices and sensors, so with a cluster in place
+      // of one, the trend of every mapped reading is opened.
+      else if ((target.kind === "zone" || target.kind === "meter") && target.elements?.some((e) => f4.mapping[e]?.mode === "cluster")) {
+        const all = [...(tree?.zones ?? []), ...(tree?.equipment ?? [])].flatMap((x) => x.parameters);
+        trend(target.name, target.elements.flatMap((e): [string, string, string][] => {
+          const p = all.find((x) => x.id === e);
+          return p ? [[p.id, target.elements!.length === 1 ? target.name : p.name, p.unit]] : [];
+        }));
+      }
       else if (target.kind === "zone") {
         if (target.mapped) setPopup({ type: "zone4", id: target.key.slice("zone:f4-".length) });
       } else if (!id || !target.mapped) return;

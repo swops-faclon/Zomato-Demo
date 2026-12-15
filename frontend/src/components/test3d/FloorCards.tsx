@@ -1,10 +1,13 @@
 "use client";
 
+import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import { TONE_COLOR, type Item, type SystemId } from "./model";
 import { cardSystem } from "./designItems";
 import type { FloorTree } from "@/services/dashboard/floorTree";
 
-const total = (items: Item[], values: Record<string, { value: number | null; unit: string }>, mapping: Record<string, unknown>) => {
+type Values = Record<string, { value: number | null; unit: string; /** Image mode: the image shown in place of the value. */ image?: string | null }>;
+
+const total = (items: Item[], values: Values, mapping: Record<string, unknown>) => {
   const read = items.flatMap((i) => (i.elements ?? []).filter((id) => mapping[id]).flatMap((id) => (typeof values[id]?.value === "number" ? [values[id].value as number] : [])));
   return read.length ? read.reduce((a, b) => a + b, 0) : null;
 };
@@ -15,7 +18,7 @@ const STATUS = new Set(["ahu", "csu", "ups", "vrv", "yoga"]);
  * card's own title, equipment and live readings. Nothing is listed that the dashboard does not have; equipment that is
  * not mapped yet is listed as such, with no value.
  */
-export function DesignCards({ tree, items, values, mapping, loading, live, onSystem, onItem, selected }: { tree: FloorTree; items: Item[]; values: Record<string, { value: number | null; unit: string }>; mapping: Record<string, unknown>; loading: boolean; live: boolean; onSystem: (id: SystemId) => void; onItem: (item: Item) => void; selected: string | null }) {
+export function DesignCards({ tree, items, values, mapping, loading, live, onSystem, onItem, selected }: { tree: FloorTree; items: Item[]; values: Values; mapping: Record<string, unknown>; loading: boolean; live: boolean; onSystem: (id: SystemId) => void; onItem: (item: Item) => void; selected: string | null }) {
   return (
     <>
       {tree.cards.map((card) => {
@@ -42,11 +45,13 @@ export function DesignCards({ tree, items, values, mapping, loading, live, onSys
               {mine.flatMap((i) => {
                 // A card of readings is one piece of equipment with a row for each of its readings.
                 const rows: [string, string, string][] = (i.elements?.length ?? 0) > 1 && i.equip !== "vrv" ? tree.equipment.find((e) => e.id === i.ref)!.parameters.map((p) => [p.id, p.name, i.info?.find(([name]) => name === p.name)?.[1] ?? ""]) : [[i.key, i.name, [i.value, i.state].filter(Boolean).join(" · ")]];
+                // An element in Image mode (EDIT) shows its image in place of a value, as on the dashboard.
+                const picture = (key: string) => values[key === i.key ? (i.elements?.[0] ?? "") : key]?.image;
                 return rows.map(([key, name, text]) => (
                   <button key={key} type="button" className="t3-drow" aria-pressed={selected === i.key} data-testid={`t3-drow-${key}`} data-mapped={key === i.key ? !!i.mapped : !!mapping[key]} onClick={() => onItem(i)} title={name}>
                     <i className="t3-dot" style={{ background: TONE_COLOR[i.tone] }} />
                     <span>{name}</span>
-                    <b>{loading ? "--" : text || ((key === i.key ? i.mapped : mapping[key]) ? "No data" : "Not mapped")}</b>
+                    <b>{picture(key) !== undefined ? <ElementPicture image={picture(key)} label={name} style={{ height: 20, maxWidth: 80 }}>{null}</ElementPicture> : loading ? "--" : text || ((key === i.key ? i.mapped : mapping[key]) ? "No data" : "Not mapped")}</b>
                   </button>
                 ));
               })}

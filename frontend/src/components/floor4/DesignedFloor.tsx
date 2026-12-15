@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
+import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import { formatNumber } from "@/components/dashboard/format";
 import { ICONS } from "@/components/dashboard/icons";
 import { StatusSummary } from "@/components/dashboard/StatusSummary";
@@ -198,11 +199,14 @@ export function DesignedFloor({
 
   const colorOf = (status: DesignStatus) => design.legend?.items.find((i) => i.status === status)?.color ?? STATUS_COLOR[status];
   const reading = (id: string) => (mapping[id] ? values[id] : undefined);
-  const shown = (id: string, unit = "", digits?: number) => {
+  const shown: Shown = (id, unit = "", digits) => {
+    // Image mode (EDIT): the element's image is shown in place of a value.
+    const image = values[id]?.image;
+    if (image !== undefined) return { text: "", tone: "image", image, title: image ? "Shows an image." : "No condition is met, so no image is shown." };
     if (!mapping[id]) return { text: "—", tone: "empty" as const, title: "Not mapped yet: map it to a device and sensor with EDIT." };
     const v = values[id];
     if (!v) return { text: loading ? "…" : "—", tone: "empty" as const, title: loading ? "Reading…" : "No reading" };
-    if (v.value === null) return { text: "—", tone: "empty" as const, title: "No reading" };
+    if (v.value === null) return { text: "—", tone: "empty" as const, title: v.note || "No reading" };
     // A unit with no letter, digit or sign (IOsense keeps "." or "-" for a sensor with no unit) is not shown.
     const raw = v.unit || unit;
     const u = /[\p{L}\p{N}%°]/u.test(raw) ? raw : "";
@@ -215,7 +219,7 @@ export function DesignedFloor({
     const status = temperatureStatus(reading(id)?.value ?? null);
     const value = shown(id, "°C");
     // Humidity is optional: shown when it is mapped, or when the plan has a box for it.
-    const humidity = mapping[humidityId] || a.slots?.humidity ? shown(humidityId, "%") : null;
+    const humidity = mapping[humidityId] || values[humidityId]?.image || a.slots?.humidity ? shown(humidityId, "%") : null;
     const title = `${a.name} · Temperature: ${value.tone === "value" ? `${value.text}${status ? ` (${STATUS_NAME[status]})` : ""}` : value.title}${humidity ? ` · Humidity: ${humidity.tone === "value" ? humidity.text : humidity.title}` : ""}`;
     return { id, humidityId, status, color: status ? colorOf(status) : NOT_MAPPED, value, humidity, title };
   };
@@ -280,6 +284,8 @@ export function DesignedFloor({
             const { id, humidityId, status, color, value, humidity, title } = areaOf(a);
             // A reading with a box on the plan is written in its box; the others under the name.
             const label = [a.slots?.temperature ? null : value, a.slots?.humidity ? null : humidity].flatMap((r) => (r?.tone === "value" ? [r.text] : [])).join(" · ");
+            // An image of a reading that has no box on the plan is shown under the name too.
+            const pictures = [a.slots?.temperature ? null : value, a.slots?.humidity ? null : humidity].flatMap((r) => (r?.image ? [r.image] : []));
             const line = Math.min(a.box.h, 16);
             return (
               <button
@@ -305,6 +311,11 @@ export function DesignedFloor({
                 ) : null}
                 {label ? (
                   <span data-testid={`design-area-value-${a.id}`} style={{ position: "absolute", left: 18, top: a.box.h + 8, fontSize: 11.5, lineHeight: "15px", fontWeight: 600, whiteSpace: "nowrap", color: status ? color : "#40566D", background: "rgba(255,255,255,0.9)", padding: "0 4px", borderRadius: 3 }}>{label}</span>
+                ) : null}
+                {pictures.length ? (
+                  <span style={{ position: "absolute", left: 18, top: a.box.h + 8 + (label ? 16 : 0), height: 26, display: "flex", gap: 4 }}>
+                    {pictures.map((src) => <ElementPicture key={src} image={src} label={a.name} style={{ height: 26, maxWidth: 90 }}>{null}</ElementPicture>)}
+                  </span>
                 ) : null}
               </button>
             );
@@ -336,7 +347,9 @@ export function DesignedFloor({
                   data-drawn={!!slot.drawn}
                   style={{ position: "absolute", left: slot.box.x, top: slot.box.y, width: slot.box.w, height: slot.box.h, padding: 0, cursor: "pointer", ...(slot.drawn ? { background: "#FFFFFF", border: `1px solid ${a.zone ? zoneAccent(a.zone.color) : "#D2D2D2"}`, borderRadius: 4, boxShadow: "0 1px 3px rgba(16,24,40,0.18)" } : { background: "transparent", border: 0 }) }}
                 >
-                  {slot.drawn ? (
+                  {r.image !== undefined ? (
+                    <ElementPicture image={r.image} label={`${a.name} · ${temperature ? "Temperature" : "Humidity"}`} style={{ position: "absolute", left: slot.drawn ? 3 : slot.textX, top: 3, width: slot.box.w - (slot.drawn ? 8 : slot.textX + 4), height: slot.box.h - 8 }}>{null}</ElementPicture>
+                  ) : slot.drawn ? (
                     // A box placed by hand: its icon is drawn by the page, as in the 5th floor's zone boxes.
                     <svg aria-hidden width={Math.min(18, slot.box.h * 0.62)} height={Math.min(18, slot.box.h * 0.62)} viewBox={`${READING_ICON[kind].icon.origin[0]} ${READING_ICON[kind].icon.origin[1]} ${READING_ICON[kind].icon.size} ${READING_ICON[kind].icon.size}`} style={{ position: "absolute", left: Math.min(8, slot.box.w * 0.08), top: "50%", transform: "translateY(-50%)" }}>
                       <path d={READING_ICON[kind].icon.d} fill={READING_ICON[kind].fill} />
@@ -372,7 +385,7 @@ export function DesignedFloor({
   );
 }
 
-type Shown = (id: string, unit?: string, digits?: number) => { text: string; tone: "empty" | "value"; title: string };
+type Shown = (id: string, unit?: string, digits?: number) => { text: string; tone: "empty" | "value" | "image"; title: string; /** Image mode: the image to show now (null: none). */ image?: string | null };
 
 /** A figure in a tooltip, the way the tiles write it. */
 const figure = (n: number) => formatNumber(n, Math.abs(n) >= 1000 ? 0 : 2);
@@ -388,7 +401,7 @@ function compared(now: number | null, before: number | null | undefined, earlier
  * a UPS is ON from 1 up and OFF otherwise. undefined: the tile has no state to show (not such a unit, not mapped, not read yet).
  */
 function stateOf(kind: DesignUnitKind | null, id: string, mapping: Floor4Mapping, values: Floor4Values): RunState | null | undefined {
-  if (!isStatusUnit(kind) || !mapping[id] || !values[id]) return undefined;
+  if (!isStatusUnit(kind) || !mapping[id] || !values[id] || values[id].image !== undefined) return undefined;
   return kind === "ups" ? upsState(values[id].value) : runState(values[id].value);
 }
 
@@ -441,7 +454,7 @@ function Card({ fit, section: s, shown, values, mapping, live, yoga, earlierLabe
         const kind = kinds[n];
         const trend = () => onOpen(s.kind === "fields" ? `${s.title} · ${item.label}` : item.label, [[item.id, item.label, unit]]);
         const v = values[item.id];
-        let value = shown(item.id, unit);
+        let value: ReturnType<Shown> = shown(item.id, unit);
         // A Yoga location with pop-up settings shows its purifiers ON and OFF, as the 5th floor's Yoga card.
         const place = kind === "yoga" ? yoga[item.id] : undefined;
         if (place && live) {
@@ -469,20 +482,25 @@ function Tile({ fit, section: s, item, value, state, live, previous, onOpen }: {
   const tile: Box = { x: s.box.x + box.x, y: s.box.y + box.y, w: box.w, h: box.h };
   // A unit that is OFF is lit amber with an outline, as on the 5th floor.
   const off = live && state === "off";
+  // Image mode: the image takes the part of the tile its value has (at the right of a name in the middle, else under the name).
+  const under = whole ? s.head.h + 4 : item.labelY + text.size * 1.35;
+  const pictureBox: Box = centred && !whole ? { x: box.w * 0.5, y: box.h * 0.12, w: box.w * 0.5 - Math.max(10, item.labelX), h: box.h * 0.76 } : { x: whole ? s.head.titleX : item.labelX, y: under, w: box.w - 2 * (whole ? s.head.titleX : item.labelX), h: Math.max(8, box.h - under - 8) };
   return (
     <button
       type="button"
       data-testid={`design-item-${item.id}`}
       data-label={item.label}
-      data-mapped={value.tone === "value" || value.text === "…" || state !== undefined}
+      data-mapped={value.tone !== "empty" || value.text === "…" || state !== undefined}
       data-status={state === undefined ? "" : (state ?? "unavailable")}
       data-previous={previous ?? ""}
       onClick={onOpen}
-      title={state !== undefined ? `${item.label}: ${state ? state.toUpperCase() : "N/A"}` : value.title || `${item.label}: ${value.text}`}
+      title={value.tone === "image" ? `${item.label}: ${value.title}` : state !== undefined ? `${item.label}: ${state ? state.toUpperCase() : "N/A"}` : value.title || `${item.label}: ${value.text}`}
       style={{ ...boxAt(fit, s.box.x, s.box.y, box), background: off ? "#FFFBEB" : whole ? "transparent" : s.tile.fill, boxShadow: off ? "inset 0 0 0 1px #FCD34D" : undefined, border: !whole && s.tile.border ? `1px solid ${s.tile.border}` : 0, borderRadius: s.tile.radius * fit.k, padding: 0, cursor: "pointer", textAlign: "left" }}
     >
       {whole ? null : <span style={{ ...pinned(fit, tile, { left: item.labelX, top: textTop(item.labelY, text.size) }, text.size * 1.2), fontSize: text.size, lineHeight: 1.2, color: text.color, whiteSpace: "nowrap" }}>{item.label}</span>}
+      <ElementPicture image={value.image} label={item.label} style={{ ...boxAt(fit, tile.x, tile.y, pictureBox), objectPosition: centred && !whole ? "right center" : "left center" }}>
       <span data-testid={`design-value-${item.id}`} style={{ ...pinned(fit, tile, whole ? { left: s.head.titleX, top: s.head.h + 4 } : at, (whole ? 24 : size) * 1.2), fontSize: whole ? 24 : size, lineHeight: 1.2, fontWeight: 600, color: value.tone === "value" ? "#2B2B2B" : "#A0A7B4", whiteSpace: "nowrap", ...(state !== undefined ? { display: "flex", alignItems: "center" } : {}) }}>{state !== undefined ? <RunStatusBadge status={state} /> : value.text}</span>
+      </ElementPicture>
     </button>
   );
 }

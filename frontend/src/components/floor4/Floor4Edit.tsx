@@ -1,14 +1,15 @@
 "use client";
 
 import { useFloor } from "@/components/floors/FloorContext";
-import { useEffect, useMemo, useState } from "react";
-import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Source, type Floor4Widget } from "@/services/dashboard/floor4";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Widget } from "@/services/dashboard/floor4";
 import { popupUnits } from "@/services/dashboard/floor4Equipment";
 import { Floor4PopupForm } from "./Floor4PopupForm";
 import { Floor4Info } from "./Floor4Info";
 import { Floor4ImageEdit } from "./Floor4ImageEdit";
-import { SearchSelect, type Choice } from "./SearchSelect";
-import { elementDefaults, elementEffective, OPERATOR_INPUTS_MAX, OWN_PRESETS, overPeriod, type ElementInput, type ElementPopup, type ElementSettings, type ElementSettingsView, type Operation, type OwnPreset } from "@/services/dashboard/elementConfig";
+import { draftOf, mappingSetting, rowStatus, sourceOfDraft, type ClusterState, type ClusterStates, type Draft } from "./mappingDraft";
+import { ClusterFields, DirectFields, ImageFields } from "./MappingFields";
+import { elementDefaults, elementEffective, isOperation, OPERATOR_INPUTS_MAX, OWN_PRESETS, overPeriod, type ClusterView, type ElementInput, type ElementPopup, type ElementSettings, type ElementSettingsView, type Operation, type OwnPreset } from "@/services/dashboard/elementConfig";
 import { InputRows, OperationsBlock, Switch } from "./ElementControls";
 import { ElementPopupEdit } from "./ElementPopupEdit";
 
@@ -17,15 +18,7 @@ interface Options {
   clusters: { id: string; name: string }[];
 }
 
-/** What a row holds while the table is open. */
-interface Draft {
-  cluster: boolean;
-  devID: string;
-  sensor: string;
-  clusterID: string;
-}
-
-/** An element's time and Cluster Operator while the table is open. `extra`: the inputs after the element's own device and sensor. */
+/** An element's time, and the Cluster Operator of its own inputs (direct mapping), while the table is open. `extra`: the inputs after the element's own device and sensor. */
 interface Setting {
   global: boolean;
   period: OwnPreset;
@@ -42,13 +35,14 @@ const settingsOf = (widgets: Floor4Widget[], saved: ElementSettings, floorPreset
       const e = elementEffective(w, saved[w.id], floorPreset);
       const own = savedMapping[w.id];
       // The inputs after the element's own device and sensor (which stays its mapping).
-      const extra = (saved[w.id]?.operator?.inputs ?? []).filter((x) => !(own?.mode === "sensor" && own.devID === x.devID && own.sensor === x.sensor));
-      return [w.id, { global: e.global, period: e.period, operator: !!saved[w.id]?.operator, operation: e.operation, extra, popup: !!saved[w.id]?.popup?.on }];
+      const inputs = saved[w.id]?.operator?.inputs ?? [];
+      const extra = inputs.filter((x) => !(own?.mode === "sensor" && own.devID === x.devID && own.sensor === x.sensor));
+      return [w.id, { global: e.global, period: e.period, operator: inputs.length > 0, operation: isOperation(e.operation) ? e.operation : e.defaults.operation, extra, popup: !!saved[w.id]?.popup?.on }];
     }),
   );
 
-const draftOf = (source: Floor4Source | undefined): Draft =>
-  source?.mode === "cluster" ? { cluster: true, devID: "", sensor: "", clusterID: source.clusterID } : { cluster: false, devID: source?.devID ?? "", sensor: source?.sensor ?? "", clusterID: "" };
+/** Every row's mapping as saved. */
+const draftsOf = (widgets: Floor4Widget[], mapping: Floor4Mapping, settings: ElementSettings): Record<string, Draft> => Object.fromEntries(widgets.map((w) => [w.id, draftOf(w, mapping[w.id], settings[w.id])]));
 
 async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init });
@@ -58,11 +52,28 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   return json.data as T;
 }
 
+/** One of the account's clusters with its parameters; "missing" when the account has no such cluster. */
+async function readCluster(api: string, id: string, signal?: AbortSignal): Promise<ClusterState> {
+  try {
+    const res = await fetch(`${api}/cluster?${new URLSearchParams({ id })}`, { cache: "no-store", signal });
+    if (res.status === 404) return { state: "missing" };
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) return { state: "failed", why: json?.error || "The cluster could not be read." };
+    return { state: "ready", view: json.data as ClusterView };
+  } catch {
+    return { state: "failed", why: "The cluster could not be read." };
+  }
+}
+
+const TONES = { good: "bg-[#E8F7EE] text-[#15803D]", wait: "bg-[#FEF3C7] text-[#92400E]", bad: "bg-[#FEE4E2] text-[#B42318]" };
+/** What to do about a row that is not finished, by its status. */
+const ASK: Record<string, string> = { "Cluster missing": "Select another cluster", "Parameter missing": "Select another parameter" };
+
 /**
  * The EDIT table of the 4th floor: one row for every data-driven element of the floor's layout
- * (floor4Widgets), with the device and sensor, or the cluster, it shows. The devices, sensors and
- * clusters are read from the signed-in user's IOsense account. Saving writes this app's own
- * mapping only; nothing is sent to a device.
+ * (floor4Widgets), with what it shows: a device and sensor, or, with Enable Cluster / Image Mapping on, a parameter of
+ * a cluster or an image. The devices, sensors and clusters are read from the signed-in user's IOsense account. Saving
+ * writes this app's own mapping only; nothing is sent to a device, and no cluster is made.
  */
 export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage, onSaved, onEquipment, onElements, onClose }: { /** What the window opens with: the floor's information, or the data mapping. */ start?: "info" | "mapping"; layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; /** The settings of the elements were saved (time, Cluster Operator, Configure Pop-up). */ onElements?: (view: ElementSettingsView) => void; onClose: () => void }) {
   // The rows: the layout as it is now.
@@ -75,7 +86,9 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
   const popups = useMemo(() => popupUnits(layout), [layout]);
   const popupUnit = popups.find((u) => u.id === popup);
   const [options, setOptions] = useState<Options | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(widgets.map((w) => [w.id, draftOf(mapping[w.id])])));
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => draftsOf(widgets, mapping, {}));
+  // The clusters the rows use, with their parameters.
+  const [clusters, setClusters] = useState<ClusterStates>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("");
@@ -91,9 +104,16 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     Promise.all([readJson<Options>(`${api}/options`, { signal: controller.signal }), readJson<Floor4Mapping>(`${api}/mapping`, { signal: controller.signal }), readJson<ElementSettingsView>(`${api}/elements`, { signal: controller.signal })])
       .then(([nextOptions, saved, elements]) => {
         setOptions(nextOptions);
-        setDrafts(Object.fromEntries(widgets.map((w) => [w.id, draftOf(saved[w.id])])));
+        setDrafts(draftsOf(widgets, saved, elements.settings));
         setView(elements);
         setSettings(settingsOf(widgets, elements.settings, elements.floorPreset, saved));
+        // The saved clusters are read again: their parameters, and whether the account still has them.
+        for (const id of new Set(Object.values(saved).flatMap((s) => (s.mode === "cluster" ? [s.clusterID] : [])))) {
+          setClusters((all) => ({ ...all, [id]: { state: "reading" } }));
+          void readCluster(api, id, controller.signal).then((state) => {
+            if (!controller.signal.aborted) setClusters((all) => ({ ...all, [id]: state }));
+          });
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError((e as Error)?.message || "The lists could not be read.");
@@ -109,30 +129,40 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const deviceChoices = useMemo<Choice[]>(() => (options?.devices ?? []).map((d) => ({ value: d.devID, label: d.devName === d.devID ? d.devID : d.devName, hint: d.devName === d.devID ? undefined : d.devID })), [options]);
-  const clusterChoices = useMemo<Choice[]>(() => (options?.clusters ?? []).map((c) => ({ value: c.id, label: c.name })), [options]);
-  const sensorChoices = (devID: string): Choice[] =>
-    (options?.devices.find((d) => d.devID === devID)?.sensors ?? []).map((s) => ({ value: s.sensorId, label: s.sensorName === s.sensorId ? s.sensorId : s.sensorName, hint: s.sensorName === s.sensorId ? undefined : s.sensorId }));
-
-  const set = (id: string, change: Partial<Draft>) => setDrafts((all) => ({ ...all, [id]: { ...all[id], ...change } }));
+  const set = (id: string, change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => setDrafts((all) => ({ ...all, [id]: { ...all[id], ...(typeof change === "function" ? change(all[id]) : change) } }));
+  // Another cluster: its parameters are read, and the picked parameter, which was of the cluster before, is emptied.
+  const pickCluster = useCallback(
+    (id: string, clusterID: string) => {
+      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID, ...(clusterID === all[id].clusterID ? {} : { parameter: "" }) } }));
+      if (!clusterID) return;
+      setClusters((all) => (all[clusterID]?.state === "ready" ? all : { ...all, [clusterID]: { state: "reading" } }));
+      void readCluster(api, clusterID).then((state) => setClusters((all) => ({ ...all, [clusterID]: state })));
+    },
+    [api],
+  );
   const setSetting = (id: string, change: Partial<Setting>) => setSettings((all) => ({ ...all, [id]: { ...all[id], ...change } }));
   const extraDone = (x: ElementInput) => !!x.devID && !!x.sensor;
-  const complete = (d: Draft) => (d.cluster ? !!d.clusterID : !!d.devID && !!d.sensor);
-  const started = (d: Draft) => (d.cluster ? false : !!d.devID && !d.sensor);
-  const half = widgets.filter((w) => started(drafts[w.id]));
+  const complete = (d: Draft) => !!d.devID && !!d.sensor;
+  /** Whether the row's own inputs are worked out by an operation (direct mapping only). */
+  const operatorOn = (id: string) => !drafts[id].on && !!settings[id]?.operator;
+  const operated = (id: string) => operatorOn(id) && settings[id].extra.some(extraDone);
 
   const save = async () => {
-    if (half.length) {
-      setError(`Select a sensor for: ${half.map((w) => w.name).join(", ")}.`);
+    // Rows that were begun and not finished are named, by what each of them needs.
+    const open: Record<string, string[]> = {};
+    for (const w of widgets) {
+      const row = rowStatus(drafts[w.id], clusters);
+      if (row.open) (open[ASK[row.text] ?? row.text] ??= []).push(w.name);
+    }
+    if (Object.keys(open).length) {
+      setError(Object.entries(open).map(([what, names]) => `${what} for: ${names.join(", ")}.`).join(" "));
       return;
     }
-    // A Cluster Operator works out its inputs: it needs at least one, each with a device and a sensor (or the cluster).
+    // A Cluster Operator works out its inputs: it needs at least one, each with a device and a sensor.
     const unfinished = widgets.filter((w) => {
-      const st = settings[w.id];
-      const d = drafts[w.id];
-      if (!st?.operator) return false;
-      if (d.cluster) return !d.clusterID;
-      return st.extra.some((x) => !extraDone(x)) || (!complete(d) && st.extra.length === 0);
+      if (!operatorOn(w.id)) return false;
+      const { extra } = settings[w.id];
+      return extra.some((x) => !extraDone(x)) || (!complete(drafts[w.id]) && extra.length === 0);
     });
     if (unfinished.length) {
       setError(`Cluster Operator: pick a device and a sensor for every input of: ${unfinished.map((w) => w.name).join(", ")}.`);
@@ -140,9 +170,8 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     }
     const next: Floor4Mapping = {};
     for (const w of widgets) {
-      const d = drafts[w.id];
-      if (!complete(d)) continue;
-      next[w.id] = d.cluster ? { mode: "cluster", clusterID: d.clusterID } : { mode: "sensor", devID: d.devID, sensor: d.sensor };
+      const source = sourceOfDraft(drafts[w.id]);
+      if (source) next[w.id] = source;
     }
     setSaving(true);
     setError("");
@@ -154,13 +183,13 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
             const st = settings[w.id];
             const d = drafts[w.id];
             const base = elementDefaults(w, view.floorPreset);
-            const own = !d.cluster && complete(d) ? [{ devID: d.devID, sensor: d.sensor }] : [];
+            const own = complete(d) ? [{ devID: d.devID, sensor: d.sensor }] : [];
             return [
               w.id,
               {
                 ...(st.global !== base.global ? { global: st.global } : {}),
                 ...(!st.global && st.period !== base.period ? { period: st.period } : {}),
-                ...(st.operator ? { operator: { operation: st.operation, inputs: d.cluster ? [] : [...own, ...st.extra] } } : {}),
+                ...(operatorOn(w.id) ? { operator: { operation: st.operation, inputs: [...own, ...st.extra] } } : mappingSetting(d)),
                 popup: st.popup,
               },
             ];
@@ -178,8 +207,9 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
 
   const words = filter.toLowerCase().trim();
   const rows = words ? widgets.filter((w) => `${w.name} ${w.type} ${w.id}`.toLowerCase().includes(words)) : widgets;
-  const operated = (id: string) => !!settings[id]?.operator && settings[id].extra.some(extraDone);
-  const mappedCount = widgets.filter((w) => complete(drafts[w.id]) || operated(w.id)).length;
+  const statusOf = (id: string) => (operated(id) && !rowStatus(drafts[id], clusters).open ? ({ text: "Mapped", tone: "good", open: false } as const) : rowStatus(drafts[id], clusters));
+  const inputCount = (id: string) => (complete(drafts[id]) ? 1 : 0) + settings[id].extra.filter(extraDone).length;
+  const mappedCount = widgets.filter((w) => statusOf(w.id).tone === "good").length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-edit-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -203,14 +233,18 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
         </header>
         {tab === "info" ? <Floor4Info layout={layout} image={image} /> : null}
         <div className={`min-h-0 flex-1 overflow-auto ${tab === "info" ? "hidden" : ""}`}>
-          <table className="w-full min-w-[980px] border-collapse text-[13px]">
+          <table className="w-full min-w-[1060px] table-fixed border-collapse text-[13px]">
+            <colgroup>
+              <col className="w-[21%]" />
+              <col className="w-[225px]" />
+              <col />
+              <col className="w-[152px]" />
+            </colgroup>
             <thead className="sticky top-0 z-10 bg-[#F3F4F5] text-left text-[12px] text-[#646465]">
               <tr>
-                <th className="px-5 py-2.5 font-semibold">Element Name (Auto-Fetched)</th>
-                <th className="px-3 py-2.5 font-semibold">Element Type</th>
-                <th className="px-3 py-2.5 font-semibold">Cluster</th>
-                <th className="w-[270px] px-3 py-2.5 font-semibold">Device ID</th>
-                <th className="w-[250px] px-3 py-2.5 font-semibold">Sensor ID</th>
+                <th className="px-5 py-2.5 font-semibold">Element</th>
+                <th className="px-3 py-2.5 font-semibold">Cluster / Image Mapping</th>
+                <th className="px-3 py-2.5 font-semibold">Data source</th>
                 <th className="px-3 py-2.5 pr-5 font-semibold">Status</th>
               </tr>
             </thead>
@@ -218,19 +252,23 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
               {rows.map((w) => {
                 const d = drafts[w.id];
                 const st = settings[w.id];
-                const done = complete(d) || operated(w.id);
+                const row = statusOf(w.id);
+                const operator = operatorOn(w.id);
                 const base = view ? elementDefaults(w, view.floorPreset) : null;
                 // The element's own time period matters when what it shows is read over a period.
-                const timed = !!st && overPeriod(st.operator ? st.operation : (base?.operation ?? "instant"));
+                const timed = !!st && !(d.on && d.kind === "image") && overPeriod((operator ? st.operation : d.on ? d.operation : "") || (base?.operation ?? "instant"));
                 const popup: ElementPopup | undefined = view?.settings[w.id]?.popup;
                 return (
-                  <tr key={w.id} data-testid={`f4-row-${w.id}`} data-widget={w.id} data-type={w.type} data-mapped={done} data-global={st?.global ?? ""} data-operator={st?.operator ?? ""} className="border-t border-[#EEF0F2] align-top">
-                    <td className="px-5 py-2">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <b className="block font-semibold">{w.name}</b>
+                  <tr key={w.id} data-testid={`f4-row-${w.id}`} data-widget={w.id} data-type={w.type} data-mapped={row.tone === "good"} data-mode={d.on ? d.kind : "direct"} data-global={st?.global ?? ""} data-operator={st ? operator : ""} className="border-t border-[#EEF0F2] align-top">
+                    <td className="px-5 py-3">
+                      <b className="block break-words font-semibold">{w.name}</b>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <small className="text-[11px] text-[#98A2B3]">ID: {w.id}</small>
+                        <span className="whitespace-nowrap rounded bg-[#EEF2FF] px-1.5 text-[11px] font-semibold text-[#2F55D4]">{w.type}</span>
+                      </div>
+                      <div className="mt-1.5">
                         {st ? <Switch testId={`f4-global-${w.id}`} label="Connect to Global Time Picker" title="On: the element reads over the period picked on the page, and follows it. Off: it reads over its own time period." checked={st.global} onChange={(global) => setSetting(w.id, { global })} /> : null}
                       </div>
-                      <small className="text-[11px] text-[#98A2B3]">ID: {w.id}</small>
                       {st && !st.global && timed ? (
                         <label className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#40566D]">
                           Time period
@@ -266,67 +304,54 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-3 py-2"><span className="whitespace-nowrap rounded bg-[#EEF2FF] px-2 py-0.5 text-[12px] font-semibold text-[#2F55D4]">{w.type}</span></td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {w.cluster ? (
-                        <button type="button" role="switch" aria-checked={d.cluster} aria-label={`${w.name}: use a cluster`} data-testid={`f4-cluster-${w.id}`} onClick={() => set(w.id, { cluster: !d.cluster })} className="flex cursor-pointer items-center gap-2 outline-none">
-                          <span className={`relative inline-block h-[20px] w-[36px] rounded-full transition-colors ${d.cluster ? "bg-[#2F55D4]" : "bg-[#CBD5E2]"}`}>
-                            <span className={`absolute top-[2px] h-[16px] w-[16px] rounded-full bg-white shadow transition-[left] ${d.cluster ? "left-[18px]" : "left-[2px]"}`} />
-                          </span>
-                          <span className="text-[11.5px] font-bold text-[#646465]">{d.cluster ? "ON" : "OFF"}</span>
-                        </button>
+                    <td className="px-3 py-3">
+                      <button type="button" role="switch" aria-checked={d.on} aria-label={`${w.name}: Enable Cluster / Image Mapping`} data-testid={`f4-cluster-${w.id}`} disabled={!options} onClick={() => set(w.id, { on: !d.on })} className="flex cursor-pointer items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#2F55D4]/30 disabled:cursor-not-allowed disabled:opacity-50">
+                        <span className={`relative inline-block h-[18px] w-[32px] shrink-0 rounded-full transition-colors ${d.on ? "bg-[#2F55D4]" : "bg-[#CBD5E2]"}`}>
+                          <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left] ${d.on ? "left-[16px]" : "left-[2px]"}`} />
+                        </span>
+                        <span className="whitespace-nowrap text-[12px] font-semibold text-[#2B2B2B]">Enable Cluster / Image Mapping</span>
+                      </button>
+                      {d.on ? (
+                        <div role="radiogroup" aria-label={`${w.name}: what it shows`} className="mt-2 inline-flex overflow-hidden rounded-md border border-[#CFD3D8] text-[12.5px] font-semibold">
+                          {(["cluster", "image"] as const).map((kind) => (
+                            <button key={kind} type="button" role="radio" aria-checked={d.kind === kind} data-testid={`f4-mode-${kind}-${w.id}`} onClick={() => set(w.id, { kind })} className={`cursor-pointer px-4 py-1.5 ${d.kind === kind ? "bg-[#2F55D4] text-white" : "bg-white text-[#40566D] hover:bg-[#F3F4F5]"}`}>
+                              {kind === "cluster" ? "Cluster" : "Image"}
+                            </button>
+                          ))}
+                        </div>
                       ) : (
-                        <span className="text-[#C3C7CC]">—</span>
+                        <p className="mt-1.5 text-[12px] text-[#646465]">Off: direct mapping</p>
                       )}
-                      {st ? (
+                      {st && !d.on ? (
                         <div className="mt-2">
-                          <Switch testId={`f4-operator-${w.id}`} label="Cluster Operator" title="On: the element's figure is worked out from one or more inputs (or its cluster) by the operation you pick. Off: it works as before." checked={st.operator} onChange={(operator) => setSetting(w.id, { operator })} />
+                          <Switch testId={`f4-operator-${w.id}`} label="Cluster Operator" title="On: the element's figure is worked out from one or more devices and sensors by the operation you pick. Off: it works as before." checked={st.operator} onChange={(on) => setSetting(w.id, { operator: on })} />
                         </div>
                       ) : null}
                     </td>
-                    {d.cluster ? (
-                      <td colSpan={2} className="px-3 py-2">
-                        <SearchSelect testId={`f4-clu-${w.id}`} placeholder="Select Cluster" choices={clusterChoices} value={d.clusterID} onChange={(clusterID) => set(w.id, { clusterID })} disabled={!options} wide />
-                        {st?.operator ? <OperationsBlock testId={`f4-op-${w.id}`} value={st.operation} onChange={(operation) => setSetting(w.id, { operation })} /> : null}
-                      </td>
-                    ) : st?.operator ? (
-                      // Cluster Operator: the element's own device and sensor, then its other inputs, and the operation.
-                      <td colSpan={2} className="px-3 py-2" data-testid={`f4-operator-panel-${w.id}`}>
-                        <InputRows
-                          testId={`f4-in-${w.id}`}
-                          inputs={st.extra}
-                          onChange={(extra) => setSetting(w.id, { extra })}
-                          options={options}
-                          max={OPERATOR_INPUTS_MAX}
-                          first={
-                            <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-                              <SearchSelect testId={`f4-dev-${w.id}`} placeholder="Select Device" choices={deviceChoices} value={d.devID} onChange={(devID) => set(w.id, { devID, sensor: "" })} disabled={!options} />
-                              <SearchSelect testId={`f4-sen-${w.id}`} placeholder="Select Sensor" choices={sensorChoices(d.devID)} value={d.sensor} onChange={(sensor) => set(w.id, { sensor })} disabled={!options || !d.devID} />
-                              <span className="w-[26px]" />
-                            </div>
-                          }
-                        />
-                        <OperationsBlock testId={`f4-op-${w.id}`} value={st.operation} onChange={(operation) => setSetting(w.id, { operation })} />
-                      </td>
-                    ) : (
-                      <>
-                        <td className="px-3 py-2">
-                          <SearchSelect testId={`f4-dev-${w.id}`} placeholder="Select Device" choices={deviceChoices} value={d.devID} onChange={(devID) => set(w.id, { devID, sensor: "" })} disabled={!options} />
-                        </td>
-                        <td className="px-3 py-2">
-                          <SearchSelect testId={`f4-sen-${w.id}`} placeholder="Select Sensor" choices={sensorChoices(d.devID)} value={d.sensor} onChange={(sensor) => set(w.id, { sensor })} disabled={!options || !d.devID} />
-                        </td>
-                      </>
-                    )}
-                    <td className="px-3 py-2 pr-5">
-                      <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${done ? "bg-[#E8F7EE] text-[#15803D]" : "bg-[#FEF3C7] text-[#92400E]"}`}>{done ? "Mapped" : started(d) ? "Select a sensor" : "Not mapped"}</span>
-                      {st?.operator ? <small data-testid={`f4-operator-summary-${w.id}`} className="mt-1 block whitespace-nowrap text-[11px] text-[#646465]">{d.cluster ? "Cluster" : `${(complete(d) ? 1 : 0) + st.extra.filter(extraDone).length} input${(complete(d) ? 1 : 0) + st.extra.filter(extraDone).length === 1 ? "" : "s"}`}</small> : null}
+                    <td className="px-3 py-3">
+                      {d.on && d.kind === "image" ? (
+                        <ImageFields id={w.id} api={api} d={d} options={options} onChange={(change) => set(w.id, change)} onError={setError} />
+                      ) : d.on ? (
+                        <ClusterFields id={w.id} d={d} clusters={options?.clusters ?? null} state={clusters[d.clusterID]} onCluster={(clusterID) => pickCluster(w.id, clusterID)} onChange={(change) => set(w.id, change)} />
+                      ) : operator ? (
+                        // Cluster Operator: the element's own device and sensor, then its other inputs, and the operation.
+                        <div data-testid={`f4-operator-panel-${w.id}`}>
+                          <InputRows testId={`f4-in-${w.id}`} inputs={st.extra} onChange={(extra) => setSetting(w.id, { extra })} options={options} max={OPERATOR_INPUTS_MAX} first={<DirectFields id={w.id} d={d} options={options} onChange={(change) => set(w.id, change)} />} />
+                          <OperationsBlock testId={`f4-op-${w.id}`} value={st.operation} onChange={(operation) => setSetting(w.id, { operation })} />
+                        </div>
+                      ) : (
+                        <DirectFields id={w.id} d={d} options={options} onChange={(change) => set(w.id, change)} />
+                      )}
+                    </td>
+                    <td className="px-3 py-3 pr-5">
+                      <span data-testid={`f4-status-${w.id}`} data-tone={row.tone} className={`inline-block rounded-full px-2.5 py-1 text-[12px] font-semibold leading-tight ${TONES[row.tone]}`}>{row.text}</span>
+                      {operator ? <small data-testid={`f4-operator-summary-${w.id}`} className="mt-1 block whitespace-nowrap text-[11px] text-[#646465]">{inputCount(w.id)} input{inputCount(w.id) === 1 ? "" : "s"}</small> : null}
                     </td>
                   </tr>
                 );
               })}
               {rows.length === 0 ? (
-                <tr><td colSpan={6} className="px-5 py-6 text-[#646465]">No element of the layout matches the search.</td></tr>
+                <tr><td colSpan={4} className="px-5 py-6 text-[#646465]">No element of the layout matches the search.</td></tr>
               ) : null}
             </tbody>
           </table>

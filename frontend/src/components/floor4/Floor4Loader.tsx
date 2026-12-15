@@ -5,7 +5,8 @@ import { getDashboardData } from "@/services/dashboard/data";
 import { FLOOR4_LAYOUT, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
 import { floor4ImageUrl, readFloor4Layout } from "@/services/dashboard/floor4Layout";
 import { readFloor4Mapping } from "@/services/dashboard/floor4Mapping";
-import { getFloor4Values } from "@/services/dashboard/floor4Values";
+import { readElementSettings } from "@/services/dashboard/elementStore";
+import { getFloorValues } from "@/services/dashboard/elementValues";
 import { IOsenseError } from "@/services/iosense";
 import { floorSession } from "@/services/dashboard/floorScope";
 import { DEFAULT_TIME_PICKER, defaultSelection } from "@/services/dashboard/floorSettings";
@@ -37,9 +38,10 @@ export async function Floor4Loader({ floor }: { /** A floor added from the main 
     layout = readFloor4Layout(session.organisation);
     image = floor4ImageUrl(session.organisation);
     mapping = readFloor4Mapping(session.organisation);
-    if (Object.keys(mapping).length) {
+    // An element in Image mode has an image and no mapping.
+    if (Object.keys(mapping).length || Object.values(readElementSettings(session.organisation)).some((s) => s.image)) {
       try {
-        values = await getFloor4Values(session, base.period, mapping);
+        values = await getFloorValues(session, base.period);
       } catch (e) {
         if (e instanceof IOsenseError && e.isAuthError) endExpiredSession();
         console.error("[floor4] could not load live values:", (e as Error)?.message);

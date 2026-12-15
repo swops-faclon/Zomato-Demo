@@ -1,7 +1,8 @@
 import "server-only";
+import { getLastDataPoints } from "@/services/iosense";
 import { PeriodError } from "./data";
-import { elementChanged, elementEffective, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
-import { elementSettingsView } from "./elementStore";
+import { conditionMet, elementChanged, elementEffective, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
+import { elementImageUrl, elementSettingsView } from "./elementStore";
 import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Value, type Floor4Values, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { readFloor4Mapping } from "./floor4Mapping";
@@ -26,7 +27,7 @@ const compares = (w: Floor4Widget) => !!w.cluster || !!w.periodEnergy || (floor4
 /** What an element's figure is worked out from: its Cluster Operator's inputs, else what it is mapped to. */
 function sourceOf(w: Floor4Widget, setting: ElementSetting | undefined, mapped: Floor4Source | undefined): OperatorSource | null {
   if (setting?.operator?.inputs.length) return { inputs: setting.operator.inputs };
-  if (mapped?.mode === "cluster") return { clusterID: mapped.clusterID, level: w.cluster?.read === "average" };
+  if (mapped?.mode === "cluster") return { clusterID: mapped.clusterID, name: mapped.name, parameter: setting?.operator?.parameter, level: w.cluster?.read === "average", energy: floor4Daily(w) || w.cluster?.read === "consumption" };
   if (mapped?.mode === "sensor") return { inputs: [{ devID: mapped.devID, sensor: mapped.sensor }] };
   return null;
 }
@@ -47,7 +48,7 @@ async function settingValue(token: string, w: Floor4Widget, setting: ElementSett
   if (!source) return { value: null, unit: "", time: null, note: "Nothing is mapped." };
   const period = elementPeriod(e, picked, now);
   const operation = e.operation;
-  const compare = compares(w) && (operation === "consumption" || operation === "average");
+  const compare = compares(w) && (operation === "consumption" || operation === "average" || operation === "sum");
   try {
     const [current, before] = await Promise.all([
       operate(token, source, operation, period, now),
@@ -68,6 +69,35 @@ async function settingValue(token: string, w: Floor4Widget, setting: ElementSett
 }
 
 /**
+ * The images of the elements in Image mode: the image of the first condition the latest reading of its sensor meets,
+ * else the Default Image. Read in one request; with no reading from IOsense, the Default Image is shown.
+ */
+async function elementImages(session: { token: string; organisation?: string }, settings: Record<string, ElementSetting>, ids: string[]): Promise<Floor4Values> {
+  const pairs = new Map<string, { devID: string; sensor: string }>();
+  for (const id of ids) for (const c of settings[id].image!.conditions) pairs.set(`${c.devID}/${c.sensor}`, { devID: c.devID, sensor: c.sensor });
+  let latest: Awaited<ReturnType<typeof getLastDataPoints>> = [];
+  try {
+    if (pairs.size) latest = await getLastDataPoints(session.token, [...pairs.values()]);
+  } catch (err) {
+    if ((err as { isAuthError?: boolean })?.isAuthError) throw err;
+    console.error("[elements] the readings of the image conditions:", (err as Error)?.message);
+  }
+  const byPair = new Map(latest.map((p) => [`${p.devID}/${p.sensor}`, p]));
+  return Object.fromEntries(
+    ids.map((id): [string, Floor4Value] => {
+      const { image, conditions } = settings[id].image!;
+      const met = conditions.find((c) => {
+        const point = byPair.get(`${c.devID}/${c.sensor}`);
+        return !!point && point.time !== "N/A" && conditionMet(point.value, c.operator, c.value);
+      });
+      const point = met ? byPair.get(`${met.devID}/${met.sensor}`) : undefined;
+      const shown = met?.image ?? image;
+      return [id, { value: null, unit: "", time: point?.time ?? null, image: shown ? elementImageUrl(session.organisation as string, shown) : null }];
+    }),
+  );
+}
+
+/**
  * The values of a floor's page with the settings of its elements: an element whose time or Cluster Operator was set
  * is read by them (settingValue); every other element is read exactly as before (getFloor4Values).
  */
@@ -78,14 +108,17 @@ export async function getFloorValues(session: { token: string; organisation?: st
   const { settings, floorPreset } = elementSettingsView(session.organisation);
   const mapping = readFloor4Mapping(session.organisation);
   const widgets = floor4Widgets(readFloor4Layout(session.organisation));
-  const changed = widgets.filter((w) => (mapping[w.id] || settings[w.id]?.operator?.inputs.length) && elementChanged(w, settings[w.id], floorPreset));
-  const ids = new Set(changed.map((w) => w.id));
+  // An element in Image mode has an image and no value.
+  const imaged = widgets.filter((w) => settings[w.id]?.image).map((w) => w.id);
+  const changed = widgets.filter((w) => !imaged.includes(w.id) && (mapping[w.id] || settings[w.id]?.operator?.inputs.length) && elementChanged(w, settings[w.id], floorPreset));
+  const ids = new Set([...changed.map((w) => w.id), ...imaged]);
   const rest = Object.fromEntries(Object.entries(mapping).filter(([id]) => !ids.has(id)));
-  const [plain, own] = await Promise.all([
+  const [plain, own, images] = await Promise.all([
     Object.keys(rest).length ? getFloor4Values(session, picked, rest, rows) : Promise.resolve({} as Floor4Values),
     Promise.all(changed.map(async (w): Promise<[string, Floor4Value]> => [w.id, await settingValue(session.token, w, settings[w.id], mapping[w.id], floorPreset, picked, now)])),
+    imaged.length ? elementImages(session, settings, imaged) : Promise.resolve({} as Floor4Values),
   ]);
-  return { ...plain, ...Object.fromEntries(own) };
+  return { ...plain, ...Object.fromEntries(own), ...images };
 }
 
 /** The figures of an element's pop-up: each area's operation over the element's period. */

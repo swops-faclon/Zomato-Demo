@@ -1,12 +1,15 @@
 import type { DashboardData } from "@/services/dashboard/types";
 import { formatNumber, formatWithUnit } from "./format";
 import { Arrow, consumptionChange } from "./ConsumptionCard";
+import { ElementPicture } from "./ElementPicture";
 import { Panel } from "./Panel";
 import { pressable } from "./pressable";
 
 interface DayFigures {
   current: number | null;
   previous: number | null;
+  /** Image mode (another floor's EDIT): the image shown in place of the figures. */
+  image?: string | null;
 }
 
 /**
@@ -28,6 +31,7 @@ function TodayBox({ testId, label, figures, onOpen }: { testId: string; label: s
       className="flex min-h-[60px] min-w-0 flex-wrap content-center items-start justify-between gap-x-2 gap-y-1.5 rounded border border-[#E5E5E5] px-2 py-2"
     >
       <span className="truncate text-[14px] leading-none text-[#646465]">{label}</span>
+      <ElementPicture image={figures.image} label={label} className="h-[34px]">
       <span className="flex min-w-0 flex-col gap-1.5">
         <span className="truncate text-[14px] font-semibold leading-none text-[#2B2B2B]">
           {formatWithUnit(figures.current, "kWh")}
@@ -45,6 +49,7 @@ function TodayBox({ testId, label, figures, onOpen }: { testId: string; label: s
           </span>
         )}
       </span>
+      </ElementPicture>
     </div>
   );
 }
@@ -109,8 +114,8 @@ export function EnergyCard({
                 </button>
               ) : null}
             </span>
-            <span role="cell" className="text-right font-semibold text-[#2B2B2B]">{formatNumber(row.ebKwh)}</span>
-            <span role="cell" className="text-right font-semibold text-[#2B2B2B]">{formatNumber(row.dgKwh)}</span>
+            <span role="cell" className="text-right font-semibold text-[#2B2B2B]"><ElementPicture image={row.ebImage} label={`${row.label}: EB`} className="ml-auto h-[1.25rem]">{formatNumber(row.ebKwh)}</ElementPicture></span>
+            <span role="cell" className="text-right font-semibold text-[#2B2B2B]"><ElementPicture image={row.dgImage} label={`${row.label}: DG`} className="ml-auto h-[1.25rem]">{formatNumber(row.dgKwh)}</ElementPicture></span>
           </div>
         ))}
         <div
@@ -119,8 +124,8 @@ export function EnergyCard({
         >
           {/* Today's figures of the same two clusters as the "Today's" boxes, not the sum of the rows above. */}
           <span role="cell">Total Consumption</span>
-          <span role="cell" data-testid="energy-table-total-eb" className="text-right font-semibold text-[#2B2B2B]">{formatNumber(energy.today.ebKwh.current)}</span>
-          <span role="cell" data-testid="energy-table-total-dg" className="text-right font-semibold text-[#2B2B2B]">{formatNumber(energy.today.dgKwh.current)}</span>
+          <span role="cell" data-testid="energy-table-total-eb" className="text-right font-semibold text-[#2B2B2B]"><ElementPicture image={energy.today.ebKwh.image} label="Total Consumption: EB" className="ml-auto h-[1.25rem]">{formatNumber(energy.today.ebKwh.current)}</ElementPicture></span>
+          <span role="cell" data-testid="energy-table-total-dg" className="text-right font-semibold text-[#2B2B2B]"><ElementPicture image={energy.today.dgKwh.image} label="Total Consumption: DG" className="ml-auto h-[1.25rem]">{formatNumber(energy.today.dgKwh.current)}</ElementPicture></span>
         </div>
       </div>
     </Panel>

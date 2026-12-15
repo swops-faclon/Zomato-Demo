@@ -73,7 +73,15 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const tool = useMemo<ToolFloor>(() => ({ key: floor?.id ?? "4", level, name: info.name }), [floor, level, info.name]);
   const [selection, setSelection, resetSelection] = useFloorSelection(level, { preset: timeSettings.defaultPreset, period: base.period }, picker);
   const [mapping, setMapping] = useState(initialMapping);
-  const [values, setValues] = useState(initialValues);
+  const [readValues, setValues] = useState(initialValues);
+  // The elements' own settings (EDIT): Connect to Global Time Picker, Cluster Operator, Image Mapping and Configure Pop-up.
+  const [elementView, setElementView] = useState<ElementSettingsView | null>(null);
+  // An element that left Image mode has no image any more, before the next reading too.
+  const values = useMemo<Floor4Values>(
+    () => (elementView ? Object.fromEntries(Object.entries(readValues).filter(([id, v]) => v.image === undefined || elementView.settings[id]?.image)) : readValues),
+    [readValues, elementView],
+  );
+  const pictured = elementView ? Object.values(elementView.settings).some((s) => s.image) : Object.values(readValues).some((v) => v.image !== undefined);
   // The time an element's own period is worked out at: the server's at first, then the browser's, every minute.
   const [now, setNow] = useState(base.period.endTime);
   const [loading, setLoading] = useState(false);
@@ -149,13 +157,15 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     return { ...FLOOR4_PLAN, name: info.name, title: `Floor Layout · ${info.name}`, markers, image: image ?? (floor ? "" : FLOOR4_PLAN.image), areas: floor4Areas(layout.zones), ...(own ? { boxes: floor4Boxes(layout.zones), legend: layout.zones.map((z) => ({ label: z.title, color: z.color })) } : {}) };
   }, [image, layout, floor, info.name]);
   const mapped = Object.keys(mapping).length;
+  // With nothing mapped and no element in Image mode there is nothing to read.
+  const reads = mapped > 0 || pictured;
   // The range the values on screen were read for; a change of range, or of the mapping, reads at once.
   const shown = useRef<{ startTime: number; endTime: number; mapping: Floor4Mapping }>({ ...base.period, mapping: initialMapping });
   const { preset } = selection;
   const { startTime, endTime } = selection.period;
 
   useEffect(() => {
-    if (!live || !mapped) return;
+    if (!live || !reads) return;
     const controller = new AbortController();
     const load = async () => {
       const period = preset === "custom" ? { startTime, endTime } : presetPeriod(preset, Date.now());
@@ -179,10 +189,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       controller.abort();
       clearInterval(timer);
     };
-  }, [live, mapped, mapping, preset, startTime, endTime, api]);
+  }, [live, reads, mapping, preset, startTime, endTime, api]);
 
-  // The elements' own settings (EDIT): Connect to Global Time Picker, Cluster Operator and Configure Pop-up.
-  const [elementView, setElementView] = useState<ElementSettingsView | null>(null);
   useEffect(() => {
     if (!live) return;
     const controller = new AbortController();
@@ -232,7 +240,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     announceFloorChange(level);
     setMapping(next);
     // Values of elements that are no longer mapped go at once.
-    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => next[id])));
+    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id, v]) => next[id] || v.image !== undefined)));
     setEditing(false);
   }, [level]);
 
@@ -241,14 +249,14 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     setLayout(nextLayout);
     setMapping(nextMapping);
     if (nextImage !== undefined) setImage(nextImage);
-    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
+    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id, v]) => nextMapping[id] || v.image !== undefined)));
   }, [level]);
 
   const onLayoutSaved = useCallback((nextLayout: Floor4Layout, nextMapping: Floor4Mapping) => {
     announceFloorChange(level);
     setLayout(nextLayout);
     setMapping(nextMapping);
-    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id]) => nextMapping[id])));
+    setValues((old) => Object.fromEntries(Object.entries(old).filter(([id, v]) => nextMapping[id] || v.image !== undefined)));
     setArranging(false);
     setPlanning(false);
     setAutoRead(false);
@@ -262,8 +270,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     layout.vrv.length > FLOOR4_LAYOUT.vrv.length ||
     layout.yoga.length > FLOOR4_LAYOUT.yoga.length;
 
-  // Only elements that are mapped now have a value on the page.
-  const data = useMemo(() => floor4Data(base, Object.fromEntries(Object.entries(values).filter(([id]) => mapping[id])), layout), [base, values, mapping, layout]);
+  // Only elements that are mapped now have a value on the page (or an image).
+  const data = useMemo(() => floor4Data(base, Object.fromEntries(Object.entries(values).filter(([id, v]) => mapping[id] || v.image !== undefined)), layout), [base, values, mapping, layout]);
   // The earlier period the cards are compared with: the equivalent of the range picked on this page, as on the 5th floor.
   const earlier = useMemo(() => comparisonPeriod(selection.period), [selection.period]);
   // The period a card's figure is for, and the earlier one it is compared with: its own when it is not connected.
@@ -371,8 +379,19 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
     const part = box === "eb" ? energy.ebToday : energy.dgToday;
     setTrendOpen({ title: part.label, parts: [[part.id, part.label, "kWh"]] });
   };
+  // The pop-ups of a zone and of a meter read devices and sensors: with a cluster in place of one, the trend pop-up is
+  // opened, which draws every mapped reading, a cluster's as well.
+  const ofCluster = (...ids: string[]) => ids.some((id) => mapping[id]?.mode === "cluster");
+  const openClimate = (id: string, title: string, temperature: string, humidity: string) => {
+    if (customPopup([temperature, humidity])) return;
+    if (ofCluster(temperature, humidity)) return setTrendOpen({ title, parts: [[humidity, "Humidity", "%"], [temperature, "Temperature", "°C"]] });
+    setOpenZone(id as CalloutId);
+  };
   const openRow = (rowId: string) => {
     if (customPopup([rowId, rowWidget(rowId, "eb"), rowWidget(rowId, "dg")])) return;
+    const meter = design?.sections.flatMap((s) => (s.kind === "energy" ? s.items : [])).find((i) => i.id === rowId);
+    if (meter && ofCluster(rowId)) return setTrendOpen({ title: meter.label, parts: [[rowId, meter.label, "kWh"]] });
+    if (ofCluster(rowWidget(rowId, "eb"), rowWidget(rowId, "dg"))) return setTrendOpen({ title: layout.energy.rows.find((r) => r.id === rowId)?.label ?? rowId, parts: [[rowWidget(rowId, "eb"), "EB", "kWh"], [rowWidget(rowId, "dg"), "DG", "kWh"]] });
     // The same pop-up as the 5th floor's source table; each row remembers its own chart settings.
     setEnergyPrefs((all) => (all[rowId] ? all : { ...all, [rowId]: defaultEnergyPrefs(Date.now()) }));
     setOpenSource(rowId);
@@ -415,9 +434,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const yogaHistoryShown = openYogaHistory ? ahus.yoga[openYogaHistory] : undefined;
   // The pop-ups of a design's names, meters and units.
   const designPopups = {
-    onArea: (id: string) => {
-      if (!customPopup([areaWidget(id), areaHumidityWidget(id)])) setOpenZone(id as CalloutId);
-    },
+    onArea: (id: string) => openClimate(id, design?.areas.find((a) => a.id === id)?.name ?? id, areaWidget(id), areaHumidityWidget(id)),
     onMeter: openRow,
     onUnit: (id: string, kind: DesignUnitKind) => {
       if (customPopup([id])) return true;
@@ -475,7 +492,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       >
         <TimePicker selection={selection} loading={loading} onChange={setSelection} enabled={picker.enabled} />
         {live ? <TimePickerEdit floor={tool} settings={picker} onSaved={(next) => { setPicker(next); resetSelection(next); }} /> : null}
-        {mapped ? null : (
+        {reads ? null : (
           <p role="status" data-testid="floor4-note" className="min-w-0 truncate rounded border border-[#F2D58A] bg-[#FFF8E1] px-3 py-1.5 text-[13px] text-[#7A5600]">
             {floor ? `${info.name}: nothing is mapped to a device or cluster yet, so no values are shown.` : FLOOR4_NOTE}
           </p>
@@ -535,6 +552,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
                 iconColor={kpi.iconColor}
                 glow={kpi.glow}
                 // A card read over the range (a cluster, or one sensor) has the earlier period's figure, as the 5th floor's cards.
+                image={values[kpi.id]?.image}
+                note={values[kpi.id]?.note}
                 hidePrevious={!mapping[kpi.id] || values[kpi.id]?.previous === undefined}
                 onOpen={() => { if (!customPopup([kpi.id])) setTrendOpen({ title: kpi.title, parts: [[kpi.id, kpi.title, kpi.unit]] }); }}
               />
@@ -544,7 +563,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           <FloorPlan
             callouts={data.callouts}
             plan={plan}
-            onZoneClick={(zone) => { if (!customPopup([zoneWidget(zone, "temperature"), zoneWidget(zone, "humidity")])) setOpenZone(zone); }}
+            onZoneClick={(zone) => openClimate(zone, layout.zones.find((z) => z.id === zone)?.title ?? zone, zoneWidget(zone, "temperature"), zoneWidget(zone, "humidity"))}
             action={
               !mayEdit ? undefined : <button type="button" data-testid="f4-plan-edit" aria-haspopup="dialog" title="Change the picture and the zones of the floor plan" onClick={() => setPlanning(true)} className={button}>
                 EDIT FLOOR LAYOUT

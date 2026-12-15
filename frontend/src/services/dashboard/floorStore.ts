@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { forgetElements } from "./elementStore";
 import { forgetFloor4Equipment } from "./floor4EquipmentStore";
 import { DesignReadError, readDesign } from "./designReader";
 import { forgetFloor4Layout, FLOOR4_IMAGE_MAX, LayoutError, planImageKind, saveFloorDesign } from "./floor4Layout";
@@ -158,6 +159,7 @@ export function removeFloor(session: { organisation?: string }, id: unknown) {
   forgetFloor4Layout(key);
   forgetFloor4Mapping(key);
   forgetFloor4Equipment(key);
+  forgetElements(key);
   forgetFloorModel(key);
   forgetFloorSettings(organisation, floor.id);
 }

@@ -27,7 +27,7 @@ export interface Floor4Widget {
   id: string;
   name: string;
   type: WidgetType;
-  /** Present on a data card: it can be mapped to a cluster in place of a device and sensor. */
+  /** Present on a data card: how it reads a cluster that is saved with no Cluster Operator of its own. */
   cluster?: ClusterRead;
   /** A meter of a design's energy card: mapped to a device and sensor, it shows the energy used over the page's time range. */
   periodEnergy?: true;
@@ -308,8 +308,11 @@ export function floor4Widgets(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Widge
   ];
 }
 
-/** What an element is mapped to: one device and sensor, or (a data card only) one cluster. */
-export type Floor4Source = { mode: "sensor"; devID: string; sensor: string } | { mode: "cluster"; clusterID: string };
+/**
+ * What an element is mapped to: one device and sensor, or one cluster of the account. `name`: what the cluster was
+ * called when it was saved, written by the server, to say which one is missing when the account no longer has it.
+ */
+export type Floor4Source = { mode: "sensor"; devID: string; sensor: string } | { mode: "cluster"; clusterID: string; name?: string };
 export type Floor4Mapping = Record<string, Floor4Source>;
 
 /** The live value of a mapped element. */
@@ -326,7 +329,9 @@ export interface Floor4Value {
   /** Read by the element's settings (elementConfig.ts): how the figure was made, or why there is none. */
   note?: string;
   /** Read by the element's settings: the operation that made the figure. */
-  operation?: "instant" | "average" | "consumption" | "min" | "max";
+  operation?: "instant" | "average" | "consumption" | "sum" | "min" | "max";
+  /** Image mode (elementConfig.ts): the address of the image the element shows now, in place of a value; null: none. */
+  image?: string | null;
 }
 export type Floor4Values = Record<string, Floor4Value>;
 
@@ -354,7 +359,9 @@ const NO_READING = { value: null, unit: "", time: null };
 export function floor4Data(base: DashboardData, values: Floor4Values = {}, layout: Floor4Layout = FLOOR4_LAYOUT): DashboardData {
   const v = (id: string) => values[id]?.value ?? null;
   const before = (id: string) => values[id]?.previous ?? null;
-  const reading = (id: string, unit: string) => (values[id] ? { value: values[id].value, unit: values[id].unit || unit, time: values[id].time } : { ...NO_READING, unit });
+  // Image mode: the element's image is shown in place of its value.
+  const picture = (id: string) => values[id]?.image;
+  const reading = (id: string, unit: string) => (values[id] ? { value: values[id].value, unit: values[id].unit || unit, time: values[id].time, image: values[id].image } : { ...NO_READING, unit });
   const { energy, hvac } = layout;
   return {
     generatedAt: base.generatedAt,
@@ -367,13 +374,13 @@ export function floor4Data(base: DashboardData, values: Floor4Values = {}, layou
     energy: {
       // Today's EB plus today's DG, each counted once; empty while neither is known.
       totalKwh: added([v(energy.ebToday.id), v(energy.dgToday.id)]),
-      today: { ebKwh: { current: v(energy.ebToday.id), previous: before(energy.ebToday.id) }, dgKwh: { current: v(energy.dgToday.id), previous: before(energy.dgToday.id) } },
+      today: { ebKwh: { current: v(energy.ebToday.id), previous: before(energy.ebToday.id), image: picture(energy.ebToday.id) }, dgKwh: { current: v(energy.dgToday.id), previous: before(energy.dgToday.id), image: picture(energy.dgToday.id) } },
       ebKwh: null,
       dgKwh: null,
       // A row is known by its own id (no device id is written in the layout).
-      rows: energy.rows.map((r) => ({ label: r.label, devID: r.id, ebKwh: v(rowWidget(r.id, "eb")), dgKwh: v(rowWidget(r.id, "dg")) })),
+      rows: energy.rows.map((r) => ({ label: r.label, devID: r.id, ebKwh: v(rowWidget(r.id, "eb")), dgKwh: v(rowWidget(r.id, "dg")), ebImage: picture(rowWidget(r.id, "eb")), dgImage: picture(rowWidget(r.id, "dg")) })),
     },
-    hvac: { totalKwh: added(hvac.meters.map((m) => v(m.id))), meters: hvac.meters.map((m) => ({ label: m.label, value: v(m.id), unit: "kWh" })) },
+    hvac: { totalKwh: added(hvac.meters.map((m) => v(m.id))), meters: hvac.meters.map((m) => ({ label: m.label, value: v(m.id), unit: "kWh", image: picture(m.id) })) },
     vrv: [],
     yoga: [],
     ahuCsu: [],

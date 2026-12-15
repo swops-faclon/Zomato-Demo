@@ -38,15 +38,15 @@ function Row({ icon, text, x, y }: { icon: IconName; text: string; x: number; y:
 
 function Callout({ box, data, onClick }: { box: CalloutBox; data: CalloutData | undefined; onClick?: () => void }) {
   const left = box.x + 12;
-  const rows: { icon: IconName; text: string }[] = [];
+  const rows: { icon: IconName; text: string; image?: string | null }[] = [];
   if (data?.humidity) {
-    rows.push({ icon: "droplet", text: formatWithUnit(data.humidity.value, data.humidity.unit || "%") });
+    rows.push({ icon: "droplet", text: formatWithUnit(data.humidity.value, data.humidity.unit || "%"), image: data.humidity.image });
   }
   if (data?.hydrogen) {
     rows.push({ icon: "hydrogen", text: formatWithUnit(data.hydrogen.value, data.hydrogen.unit, 2) });
   }
   if (data?.temperature) {
-    rows.push({ icon: "thermo", text: formatWithUnit(data.temperature.value, data.temperature.unit || "°C") });
+    rows.push({ icon: "thermo", text: formatWithUnit(data.temperature.value, data.temperature.unit || "°C"), image: data.temperature.image });
   }
   const leak = data?.leakZones;
   const status = leakStatus(leak?.[0] ?? null);
@@ -66,9 +66,14 @@ function Callout({ box, data, onClick }: { box: CalloutBox; data: CalloutData | 
       <text x={left + 1} y={box.y + 25} fontSize={13} fontWeight={700} fill={box.color}>
         {box.title}
       </text>
-      {rows.map((row, i) => (
-        <Row key={row.icon} icon={row.icon} text={row.text} x={left} y={box.y + 36 + i * 26.7} />
-      ))}
+      {rows.map((row, i) =>
+        row.image === undefined ? (
+          <Row key={row.icon} icon={row.icon} text={row.text} x={left} y={box.y + 36 + i * 26.7} />
+        ) : row.image ? (
+          // Image mode of the reading (another floor's EDIT): its image in the row's place, fitted and not stretched.
+          <image key={row.icon} data-testid="element-image" href={row.image} x={left} y={box.y + 34 + i * 26.7} width={box.width - 24} height={24} preserveAspectRatio="xMinYMid meet" />
+        ) : null,
+      )}
       {leak && leak[0] !== null && leak[0] !== undefined ? (
         // Water-leak detector: the status picture for its D0 value (1 Healthy … 4 Alarm).
         status && status !== "unknown" ? (

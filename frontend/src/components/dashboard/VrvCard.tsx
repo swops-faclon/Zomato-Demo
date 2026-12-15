@@ -1,6 +1,7 @@
 import type { VrvUnit } from "@/services/dashboard/types";
 import { formatWithUnit } from "./format";
 import { unitSlug } from "@/services/dashboard/vrv";
+import { ElementPicture } from "./ElementPicture";
 import { Panel } from "./Panel";
 import { SET_POINT_DEFAULT, SetPointEditor } from "./SetPointEditor";
 
@@ -78,7 +79,7 @@ export function VrvCard({
                   ) : null}
                 </span>
                 <span className="shrink-0 font-semibold text-[#2B2B2B]">
-                  {formatWithUnit(unit.roomTemperature, "°C")}
+                  <ElementPicture image={unit.image} label={unit.label} className="h-[1.25rem] max-w-[6rem]">{formatWithUnit(unit.roomTemperature, "°C")}</ElementPicture>
                 </span>
               </div>
               <div className="flex flex-1 items-center justify-between gap-2 rounded bg-white px-2 text-[14px] leading-none">

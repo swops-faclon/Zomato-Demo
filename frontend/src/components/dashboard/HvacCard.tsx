@@ -1,5 +1,6 @@
 import type { DashboardData } from "@/services/dashboard/types";
 import { formatWithUnit } from "./format";
+import { ElementPicture } from "./ElementPicture";
 import { Panel } from "./Panel";
 import { pressable } from "./pressable";
 
@@ -24,9 +25,11 @@ export function HvacCard({
         {hvac.meters.map((meter) => (
           <div key={meter.label} data-testid={`hvac-${meter.label.toLowerCase().replace(/\s+/g, "-")}`} {...pressable(onMeterClick && (() => onMeterClick(meter.label)), `${meter.label}: view trend`)} className="flex min-w-0 flex-col justify-center gap-1.5 rounded bg-[#F3F4F5] px-2">
             <span className="truncate text-[14px] leading-none text-[#646465]">{meter.label}</span>
-            <span className="truncate text-[14px] font-semibold leading-none text-[#2B2B2B]">
-              {formatWithUnit(meter.value, meter.unit)}
-            </span>
+            <ElementPicture image={meter.image} label={meter.label} className="h-[20px] self-start">
+              <span className="truncate text-[14px] font-semibold leading-none text-[#2B2B2B]">
+                {formatWithUnit(meter.value, meter.unit)}
+              </span>
+            </ElementPicture>
           </div>
         ))}
       </div>

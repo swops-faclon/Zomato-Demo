@@ -1,29 +1,36 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { floor4Widgets } from "./floor4";
 import { FLOOR4_IMAGE_MAX, planImageKind, PLAN_IMAGE_KINDS, readFloor4Layout } from "./floor4Layout";
 import { floorOfKey } from "./floors";
 import { readFloorSettings } from "./floorSettingsStore";
 import {
+  ALL_PARAMETERS,
+  CONDITION_VALUE_MAX,
+  IMAGE_CONDITIONS_MAX,
+  isClusterOperator,
+  isComparison,
   isOperation,
   isOwnPreset,
   OPERATOR_INPUTS_MAX,
   ownPresetOf,
   POPUP_AREAS_MAX,
   POPUP_LABEL_MAX,
+  type ElementImage,
   type ElementInput,
   type ElementOperator,
   type ElementPopup,
   type ElementSetting,
   type ElementSettings,
   type ElementSettingsView,
+  type ImageCondition,
   type PopupArea,
 } from "./elementConfig";
 
 /**
- * The settings of a floor's elements (elementConfig.ts) and the layout images of their pop-ups. Kept in a file on the
+ * The settings of a floor's elements (elementConfig.ts), the layout images of their pop-ups and the images of Image mode. Kept in a file on the
  * server (data/, out of git) under the floor's own key: the 4th floor's is the organisation, an added floor's is the
  * organisation and the floor (floorKey), so every floor of every location, and every floor added later, has its own,
  * and no floor reads or changes another's.
@@ -75,8 +82,13 @@ function cleanInputs(raw: unknown): ElementInput[] | null {
 }
 function cleanOperator(raw: unknown): ElementOperator | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const sent = raw as { inputs?: unknown; operation?: unknown };
+  const sent = raw as { inputs?: unknown; operation?: unknown; parameter?: unknown };
   const inputs = cleanInputs(sent.inputs ?? []);
+  // A parameter of the element's cluster: one of the cluster's operators, and no device or sensor.
+  if (sent.parameter !== undefined && sent.parameter !== null) {
+    const { parameter } = sent;
+    return inputs?.length === 0 && isClusterOperator(sent.operation) && (parameter === ALL_PARAMETERS || isId(parameter)) ? { inputs: [], operation: sent.operation, parameter: parameter as string } : null;
+  }
   if (!inputs || !isOperation(sent.operation)) return null;
   return { inputs, operation: sent.operation };
 }
@@ -90,6 +102,29 @@ function cleanArea(raw: unknown, size: { w: number; h: number }): PopupArea | nu
   if (a.operator && !operator) return null;
   const r = (n: number) => Math.round(n * 10) / 10;
   return { id: a.id, label: plainText(a.label, POPUP_LABEL_MAX) || "Area", box: { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(Math.min(w, size.w)), h: r(Math.min(h, size.h)) }, ...(typeof a.fill === "string" && COLOR.test(a.fill) ? { fill: a.fill.toUpperCase() } : {}), operator };
+}
+
+const hashOf = (text: string, length: number) => createHash("sha256").update(text).digest("hex").slice(0, length);
+/** The start of the names of an element's images in Image mode: the floor's and the element's own, so no other's can be used or read. */
+const elementImageStem = (key: string, element: string) => `${hashOf(key, 24)}-${hashOf(element, 16)}-`;
+const ELEMENT_IMAGE = /^[a-f0-9]{24}-[a-f0-9]{16}-[a-f0-9]{12}\.(png|jpg|svg)$/;
+
+/** The images and conditions of Image mode as they may be kept; null when they cannot be used. */
+function cleanImage(raw: unknown, key: string, element: string): ElementImage | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const sent = raw as { image?: unknown; conditions?: unknown };
+  const stem = elementImageStem(key, element);
+  const own = (v: unknown): v is string => typeof v === "string" && ELEMENT_IMAGE.test(v) && v.startsWith(stem);
+  if (sent.image !== null && sent.image !== undefined && !own(sent.image)) return null;
+  if (!Array.isArray(sent.conditions) || sent.conditions.length > IMAGE_CONDITIONS_MAX) return null;
+  const conditions: ImageCondition[] = [];
+  for (const c of sent.conditions as Record<string, unknown>[]) {
+    const value = plainText(c?.value, CONDITION_VALUE_MAX);
+    if (!isId(c?.devID) || !isId(c?.sensor) || !isComparison(c?.operator) || !value || !own(c?.image)) return null;
+    conditions.push({ devID: c.devID, sensor: c.sensor, operator: c.operator, value, image: c.image });
+  }
+  const image = own(sent.image) ? sent.image : null;
+  return image || conditions.length ? { image, conditions } : null;
 }
 
 /** Where a floor's element pop-up image is served. */
@@ -130,6 +165,8 @@ export function readElementSettings(key: string | undefined): ElementSettings {
     if (operator) s.operator = operator;
     const popup = popupOf(key, element, r.popup);
     if (popup) s.popup = popup;
+    const image = r.image ? cleanImage(r.image, key, element) : null;
+    if (image) s.image = image;
     if (Object.keys(s).length) settings[element] = s;
   }
   return settings;
@@ -150,7 +187,7 @@ const known = (session: { organisation?: string }) => {
 
 /**
  * Saves the time and Cluster Operator settings of a floor's elements (and whether Configure Pop-up is on), as the EDIT
- * table sends them: `{ [element id]: { global, period, operator, popup } }`. An element of the floor that is not sent
+ * table sends them: `{ [element id]: { global, period, operator, popup, image } }`. An element of the floor that is not sent
  * keeps what it has; a setting left out (or null) is taken away, so the element works as before. The layout images and
  * areas of the pop-ups are saved apart (savePopupImage, savePopupAreas). Returns every element's settings.
  */
@@ -174,8 +211,15 @@ export function saveElementSettings(session: { organisation?: string }, sent: un
     }
     if (r.operator !== undefined && r.operator !== null) {
       const operator = cleanOperator(r.operator);
-      if (!operator) throw new ElementError("A Cluster Operator needs an operation and inputs of a device and a sensor each (at most 20).");
+      if (!operator) throw new ElementError("A Cluster Operator needs an operation, and inputs of a device and a sensor each (at most 20) or a parameter of the cluster.");
       kept.operator = operator;
+    }
+    if (r.image !== undefined && r.image !== null) {
+      const image = cleanImage(r.image, key, element);
+      if (!image) throw new ElementError("Image mapping needs a default image or a condition; each condition needs a device, a sensor, an operator, a value and an image.");
+      const missing = [image.image, ...image.conditions.map((c) => c.image)].some((f) => f && !existsSync(/* turbopackIgnore: true */ path.join(imageDir(), f)));
+      if (missing) throw new ElementError("An uploaded image is no longer on the server. Upload it again and save.");
+      kept.image = image;
     }
     if (r.popup !== undefined && r.popup !== null && typeof r.popup !== "boolean") throw new ElementError("Configure Pop-up is on or off.");
     next[element] = { ...kept, ...(typeof r.popup === "boolean" ? { popupOn: r.popup } : {}) };
@@ -195,7 +239,66 @@ export function saveElementSettings(session: { organisation?: string }, sent: un
     for (const element of Object.keys(all)) if (!ids.has(element)) delete all[element];
     return all;
   });
-  return readElementSettings(key);
+  const saved = readElementSettings(key);
+  sweepElementImages(key, saved);
+  return saved;
+}
+
+/** Where an image of Image mode is served. */
+export const elementImageUrl = (key: string, file: string) => `${popupBase(key)}/element-image?${new URLSearchParams({ file })}`;
+
+/** Images of a floor that no element uses any more are taken away. A new one can still be waiting for its Save: it stays for a day. */
+function sweepElementImages(key: string, settings: ElementSettings) {
+  const used = new Set(Object.values(settings).flatMap((s) => (s.image ? [s.image.image, ...s.image.conditions.map((c) => c.image)] : [])));
+  const stem = `${hashOf(key, 24)}-`;
+  try {
+    for (const name of existsSync(/* turbopackIgnore: true */ imageDir()) ? readdirSync(/* turbopackIgnore: true */ imageDir()) : []) {
+      if (!ELEMENT_IMAGE.test(name) || !name.startsWith(stem) || used.has(name)) continue;
+      const target = path.join(imageDir(), name);
+      if (Date.now() - statSync(/* turbopackIgnore: true */ target).mtimeMs > 24 * 3_600_000) rmSync(/* turbopackIgnore: true */ target, { force: true });
+    }
+  } catch (e) {
+    console.error("[elements] could not take away unused images:", (e as Error)?.message);
+  }
+}
+
+/** Keeps an uploaded image for an element's Image mode and returns its name. It is used once the element's settings are saved with it. */
+export function saveElementImage(session: { organisation?: string }, element: string, bytes: Buffer): string {
+  const key = known(session);
+  if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
+  if (!bytes.length) throw new ElementError("The file is empty.");
+  if (bytes.length > FLOOR4_IMAGE_MAX) throw new ElementError("The image is larger than 5 MB.");
+  const kind = planImageKind(bytes);
+  if (!kind) throw new ElementError("Use a PNG, JPG or SVG image.");
+  const dir = imageDir();
+  mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
+  const name = `${elementImageStem(key, element)}${randomBytes(6).toString("hex")}.${kind.ext}`;
+  const draft = path.join(dir, `${name}.${process.pid}.tmp`);
+  writeFileSync(/* turbopackIgnore: true */ draft, bytes, { mode: 0o600 });
+  renameSync(/* turbopackIgnore: true */ draft, path.join(dir, name));
+  return name;
+}
+
+/** The bytes of an image of this floor's Image mode, or null. */
+export function readElementImage(key: string | undefined, file: string): { bytes: Buffer; type: string } | null {
+  if (!key || !ELEMENT_IMAGE.test(file) || !file.startsWith(`${hashOf(key, 24)}-`)) return null;
+  const kind = PLAN_IMAGE_KINDS.find((k) => file.endsWith(`.${k.ext}`));
+  try {
+    return kind ? { bytes: readFileSync(/* turbopackIgnore: true */ path.join(imageDir(), file)), type: kind.type } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Takes away everything kept for the elements of a floor that is removed: their settings and their images. */
+export function forgetElements(key: string) {
+  if (readAll()[key]) writeKey(key, () => ({}));
+  try {
+    for (const name of existsSync(/* turbopackIgnore: true */ imageDir()) ? readdirSync(/* turbopackIgnore: true */ imageDir()) : [])
+      if ((ELEMENT_IMAGE.test(name) || IMAGE_FILE.test(name)) && name.startsWith(`${hashOf(key, 24)}-`)) rmSync(/* turbopackIgnore: true */ path.join(imageDir(), name), { force: true });
+  } catch (e) {
+    console.error("[elements] could not take away the images of a removed floor:", (e as Error)?.message);
+  }
 }
 
 /** The pop-up of one element as it is saved (with its image file), or undefined. */

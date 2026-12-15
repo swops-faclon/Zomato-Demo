@@ -1370,3 +1370,26 @@ No new IOsense call. The user's "universal image-based 3D floor" prompt: any upl
 - **Not changed**: the Gurgaon 5th floor. The Gurgaon 4th floor keeps its drawing until an administrator reads its picture in Edit 3D model.
 - **Design reader** (`designReader.ts`): a card's header band may be up to a tenth of the picture high (it was 140 px, so a design exported at twice its size lost its tiles), and an outlined plan painted in several tints is no longer taken for a card. The saved pictures of the existing floors read as before.
 - Test: `frontend/src/tests/floorModel3d.spec.ts`, no screenshots, two floors drawn for the test (`planDrawings.ts`), one in Mumbai and one in a location made by the test: what is read of each, the 3D page against the dashboard with a real sensor, the editor, versions, 409, a view-only sub-user, another picture, an unclear picture, a deleted floor, and the 5th floor as it was.
+
+## EDIT: Enable Cluster / Image Mapping (2026-12-15)
+
+Every row of the EDIT table (the 4th floor and every added floor of every location) has the switch **Enable Cluster / Image Mapping**. Off: Device ID, Sensor ID, Parameter, as before. On: **Cluster** (Cluster, Operator Parameter, Cluster Operator) or **Image** (a Default Image and images given by conditions).
+
+IOsense calls (read only; no cluster is made or changed):
+
+| Function | Method | Path | File | Use |
+|---|---|---|---|---|
+| `loadEntitiesGen` (`searchClusters`) | PUT | `/api/account/load-entities-gen/1/{limit}` with `{ search: { all: [<name>] } }` | `services/iosense/clusters.ts` | One cluster of the signed-in account with its members (about 0.2 s; the whole list takes 5 to 10 s). |
+| `findUserDevices` | PUT | as before | `services/iosense` | The names of the members' sensors: the Operator Parameters. |
+| `getLastDataPoints` | PUT | as before | `services/iosense` | The unit of each parameter, the latest readings, and the readings of the image conditions. |
+
+- **Calculation:** `Account → Cluster → Operator Parameter → Cluster Operator → figure`. The members of the cluster that have the parameter are read and worked out by the operations that were there before (`services/dashboard/operations.ts`); `clusterMembers.ts` finds the members. Checked against IOsense's own cluster figures (consumption, mean, sum of means, max, min): equal.
+  - Instantaneous: the latest readings. Average, Minimum, Maximum: over the time period. Sum: energy used for energy meters; the mean of each device, added up, for power, current or flow; refused for levels (temperature, humidity, voltage).
+- **A cluster saved before**, with no operator of its own, keeps IOsense's own cluster figure (`operateCluster`), unchanged.
+- **A cluster that is no longer in the account** stays saved and is said to be missing; none is chosen in its place.
+- **Saved for a cluster row:** `floor4-mapping.json` `{ mode: "cluster", clusterID, name }` and `floor-elements.json` `operator: { operation, inputs: [], parameter }` with the Global Time Picker setting. **For an image row:** `image: { image, conditions: [{ devID, sensor, operator, value, image }] }` and no mapping. Images are in `data/floor-element-images`.
+- **This app's routes** (under `/api/floor4` and `/api/floors/<id>`; view to read, edit to change):
+  - `GET /cluster?id=<cluster id>` (its name and parameters; 404 when the account has no such cluster)
+  - `GET /element-image?file=<name>` (an image of this floor, sandboxed), `POST /element-image?element=<id>` (multipart `file`: PNG, JPG or SVG, at most 5 MB)
+- **Page:** an Image element shows its image in the place of its value, fitted and never stretched. A press on a zone or a meter that is mapped to a cluster opens the trend of its readings.
+- **Test:** `frontend/src/tests/clusterMapping.spec.ts`.
