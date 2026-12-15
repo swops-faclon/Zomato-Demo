@@ -1,8 +1,12 @@
 import { randomBytes } from "node:crypto";
-import path from "node:path";
 import sharp from "sharp";
-import { createWorker, OEM, PSM } from "tesseract.js";
-import { DESIGN_AREA_MAX, DESIGN_ITEM_MAX, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_SECTION_MAX, statusOfWord, type DesignArea, type DesignBox, type DesignItem, type DesignKind, type DesignLegend, type DesignReading, type DesignSection, type DesignSlot, type FloorDesign } from "./design";
+import { DESIGN_AREA_MAX, DESIGN_ITEM_MAX, DESIGN_OUTLINE_MAX, DESIGN_SECTION_MAX, itemName, statusOfWord, type DesignArea, type DesignBox, type DesignIcon, type DesignItem, type DesignKind, type DesignLegend, type DesignLook, type DesignReading, type DesignSection, type DesignSlot, type FloorDesign } from "./design";
+import { clip, drawIcon, iconsOf, inkOf, lookOf, newNoteId, place, sampleValue, styleOf, tileContent, valuePlace, washOf, type TileContent, type TileDraft } from "./designCards";
+import { at, DesignReadError, distance, drawPart, findBoxes, hex, INK, modeColor, quickSvg, rasterize, saturation, scaleOf, type Found, type PxBox, type Raster, type RGB } from "./designPixels";
+import { shapesOf, type Mark, type Rule, type ShapeZone } from "./designShapes";
+import { cleanWord, lineMiddle, lines, oneAtATime, readWords, type Line, type Word } from "./designWords";
+import { cardIcon, closedBy, dotsIn, lightBoxes, lineOf, linesIn, onceEach, paleBoxes, rulesIn, straight, strongBorder, uncovered } from "./designTiles";
+import { areaOf } from "./designVector";
 import { distanceToOutline, findPlanZones, insideOutline } from "./planZones";
 import { zoneAccent } from "./zoneColors";
 
@@ -15,345 +19,9 @@ import { zoneAccent } from "./zoneColors";
  * alone gives the plan and its names, with no card. Layout information only: no device is read or mapped.
  */
 
-/* ---------- pixels ---------- */
-
-type RGB = [number, number, number];
-interface Raster {
-  rgb: Buffer;
-  W: number;
-  H: number;
-  /** Pixels of the raster per unit of the design. */
-  S: number;
-  /** The design's own size. */
-  dw: number;
-  dh: number;
-}
-
-const MAX_PIXELS = 12_000_000;
-
-async function rasterize(bytes: Buffer, svg: boolean): Promise<Raster> {
-  const meta = await sharp(bytes, svg ? { density: 72 } : {}).metadata();
-  const dw = meta.width ?? 0;
-  const dh = meta.height ?? 0;
-  if (!dw || !dh) throw new DesignReadError("The picture has no size that could be read.");
-  // About twice the design's size (OCR reads small words better), within a pixel budget.
-  const S = Math.max(0.5, Math.min(2, Math.max(1, 3600 / dw), Math.sqrt(MAX_PIXELS / (dw * dh))));
-  const image = svg ? sharp(bytes, { density: 72 * S, limitInputPixels: 80_000_000 }) : sharp(bytes, { limitInputPixels: 80_000_000 }).resize(Math.round(dw * S), Math.round(dh * S), { kernel: "lanczos3" });
-  const { data, info } = await image.flatten({ background: "#ffffff" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  return { rgb: data, W: info.width, H: info.height, S: info.width / dw, dw, dh };
-}
-
-const at = (r: Raster, x: number, y: number): RGB => {
-  const i = (y * r.W + x) * 3;
-  return [r.rgb[i], r.rgb[i + 1], r.rgb[i + 2]];
-};
-const distance = (a: RGB, b: RGB) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-/** A colour as #RRGGBB; one a step from white is white (the edges of a drawing make the paper a little grey). */
-const hex = (c: RGB) => (Math.min(...c) >= 251 ? "#FFFFFF" : `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase()}`);
-const saturation = (c: RGB) => Math.max(...c) - Math.min(...c);
-
-/** The most common colour of a part of the raster (colours grouped finely), with an optional filter. */
-function modeColor(r: Raster, x0: number, y0: number, x1: number, y1: number, keep: (c: RGB) => boolean = () => true): RGB {
-  const counts = new Map<number, { n: number; sum: [number, number, number] }>();
-  const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 40_000)));
-  for (let y = Math.max(0, y0); y < Math.min(r.H, y1); y += step)
-    for (let x = Math.max(0, x0); x < Math.min(r.W, x1); x += step) {
-      const c = at(r, x, y);
-      if (!keep(c)) continue;
-      const key = ((c[0] >> 3) << 10) | ((c[1] >> 3) << 5) | (c[2] >> 3);
-      const bin = counts.get(key) ?? { n: 0, sum: [0, 0, 0] };
-      bin.n++;
-      bin.sum[0] += c[0];
-      bin.sum[1] += c[1];
-      bin.sum[2] += c[2];
-      counts.set(key, bin);
-    }
-  let best: { n: number; sum: [number, number, number] } | null = null;
-  for (const bin of counts.values()) if (!best || bin.n > best.n) best = bin;
-  return best ? [best.sum[0] / best.n, best.sum[1] / best.n, best.sum[2] / best.n] : [255, 255, 255];
-}
-
-/* ---------- boxes in the pixels ---------- */
-
-interface PxBox {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-interface Found extends PxBox {
-  kind: "filled" | "outlined" | "graphic";
-  /** filled: its colour; outlined: its border's; graphic: its ink's. */
-  color: RGB;
-  /** outlined: the colour inside it. */
-  inner?: RGB;
-  /** What it stands on. */
-  under: RGB;
-  radius: number;
-  density: number;
-  depth: number;
-}
-
-const INK = 12;
-
-/**
- * The connected parts of a region that differ from its background, each with its box, how much of the
- * box it fills and how much of the box's edge it covers. Parts too small to be a card are left out.
- */
-function parts(r: Raster, region: PxBox, bg: RGB, minW: number, minH: number) {
-  const w = region.x1 - region.x0;
-  const h = region.y1 - region.y0;
-  if (w <= 2 || h <= 2) return [];
-  const label = new Int32Array(w * h).fill(-1);
-  const parent: number[] = [];
-  const find = (a: number): number => {
-    while (parent[a] !== a) a = parent[a] = parent[parent[a]];
-    return a;
-  };
-  const union = (a: number, b: number) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
-  };
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = ((region.y0 + y) * r.W + region.x0 + x) * 3;
-      if (Math.max(Math.abs(r.rgb[i] - bg[0]), Math.abs(r.rgb[i + 1] - bg[1]), Math.abs(r.rgb[i + 2] - bg[2])) <= INK) continue;
-      const p = y * w + x;
-      let l = -1;
-      for (const q of [x > 0 ? p - 1 : -1, y > 0 && x > 0 ? p - w - 1 : -1, y > 0 ? p - w : -1, y > 0 && x < w - 1 ? p - w + 1 : -1]) {
-        if (q < 0 || label[q] < 0) continue;
-        if (l < 0) l = label[q];
-        else union(l, label[q]);
-      }
-      if (l < 0) {
-        l = parent.length;
-        parent.push(l);
-      }
-      label[p] = l;
-    }
-  const boxes = new Map<number, { x0: number; y0: number; x1: number; y1: number; n: number }>();
-  for (let p = 0; p < label.length; p++) {
-    if (label[p] < 0) continue;
-    const root = find(label[p]);
-    label[p] = root;
-    const x = p % w;
-    const y = (p / w) | 0;
-    const b = boxes.get(root);
-    if (!b) boxes.set(root, { x0: x, y0: y, x1: x + 1, y1: y + 1, n: 1 });
-    else {
-      if (x < b.x0) b.x0 = x;
-      if (y < b.y0) b.y0 = y;
-      if (x + 1 > b.x1) b.x1 = x + 1;
-      if (y + 1 > b.y1) b.y1 = y + 1;
-      b.n++;
-    }
-  }
-  const out: { box: PxBox; fill: number; edge: number; root: number }[] = [];
-  for (const [root, b] of boxes) {
-    const bw = b.x1 - b.x0;
-    const bh = b.y1 - b.y0;
-    if (bw < minW || bh < minH) continue;
-    // How much of each side has the part on it (a border, or the edge of a filled box).
-    const band = 3;
-    let hits = 0;
-    for (let x = b.x0; x < b.x1; x++) {
-      let top = false;
-      let bottom = false;
-      for (let k = 0; k < band && !(top && bottom); k++) {
-        if (!top && label[(b.y0 + k) * w + x] === root) top = true;
-        if (!bottom && label[(b.y1 - 1 - k) * w + x] === root) bottom = true;
-      }
-      hits += +top + +bottom;
-    }
-    for (let y = b.y0; y < b.y1; y++) {
-      let left = false;
-      let right = false;
-      for (let k = 0; k < band && !(left && right); k++) {
-        if (!left && label[y * w + b.x0 + k] === root) left = true;
-        if (!right && label[y * w + b.x1 - 1 - k] === root) right = true;
-      }
-      hits += +left + +right;
-    }
-    out.push({ box: { x0: region.x0 + b.x0, y0: region.y0 + b.y0, x1: region.x0 + b.x1, y1: region.y0 + b.y1 }, fill: b.n / (bw * bh), edge: hits / (2 * (bw + bh)), root });
-  }
-  return out;
-}
-
-/** The radius of a box's corners, from where its top edge starts. */
-function cornerRadius(r: Raster, b: PxBox, bg: RGB): number {
-  const y = b.y0;
-  for (let x = b.x0; x < Math.min(b.x1, b.x0 + 40 * r.S); x++) if (distance(at(r, x, y), bg) > INK * 2) return Math.round(((x - b.x0) / r.S) * 2) / 2;
-  return 0;
-}
-
-/** Every card-sized box of the picture: filled boxes and outlined boxes (and what is in them), and large drawings. */
-/**
- * A large box painted in two or more light tints, each over a good part of it: a floor plan whose zones are
- * coloured, not a card (a card and its band are one colour).
- */
-function tintedPlan(r: Raster, b: PxBox, /** The least part of the box each tint covers. */ share = 0.08): boolean {
-  if ((b.x1 - b.x0) * (b.y1 - b.y0) < 0.04 * r.W * r.H) return false;
-  const counts = new Map<number, number>();
-  let all = 0;
-  const step = Math.max(1, Math.floor(Math.sqrt(((b.x1 - b.x0) * (b.y1 - b.y0)) / 40_000)));
-  for (let y = b.y0; y < b.y1; y += step)
-    for (let x = b.x0; x < b.x1; x += step) {
-      const c = at(r, x, y);
-      all++;
-      if (Math.max(...c) < 200 || Math.min(...c) < 150 || Math.max(...c) - Math.min(...c) < 8) continue;
-      const key = ((c[0] >> 3) << 10) | ((c[1] >> 3) << 5) | (c[2] >> 3);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  return [...counts.values()].filter((n) => n >= all * share).length >= 2;
-}
-/** The plan of a building with straight outer walls: its outline alone looks like a card's, but it is far larger and painted in zones. Never the frame round a whole page. */
-function walledPlan(r: Raster, b: PxBox): boolean {
-  const part = ((b.x1 - b.x0) * (b.y1 - b.y0)) / (r.W * r.H);
-  return part >= 0.15 && part <= 0.75 && tintedPlan(r, b, 0.15);
-}
-
-function findBoxes(r: Raster, page: RGB): Found[] {
-  const found: Found[] = [];
-  const minW = 36 * r.S;
-  const minH = 18 * r.S;
-  const walk = (region: PxBox, bg: RGB, depth: number) => {
-    for (const p of parts(r, region, bg, minW, minH)) {
-      const b = p.box;
-      const radius = cornerRadius(r, b, bg);
-      if (p.fill >= 0.85 && !tintedPlan(r, b)) {
-        const color = modeColor(r, b.x0, b.y0, b.x1, b.y1);
-        found.push({ ...b, kind: "filled", color, under: bg, radius, density: p.fill, depth });
-        if (depth < 3) walk({ x0: b.x0 + Math.ceil(r.S), y0: b.y0 + Math.ceil(r.S), x1: b.x1 - Math.ceil(r.S), y1: b.y1 - Math.ceil(r.S) }, color, depth + 1);
-      } else if (p.edge >= 0.9 && p.fill < 0.5 && !walledPlan(r, b)) {
-        const line = Math.ceil(2 * r.S);
-        const inside = { x0: b.x0 + line, y0: b.y0 + line, x1: b.x1 - line, y1: b.y1 - line };
-        const inner = modeColor(r, inside.x0, inside.y0, inside.x1, inside.y1);
-        const border = modeColor(r, b.x0, b.y0 + Math.round((b.y1 - b.y0) / 2) - 2, b.x0 + line, b.y0 + Math.round((b.y1 - b.y0) / 2) + 2, (c) => distance(c, bg) > INK && distance(c, inner) > INK);
-        found.push({ ...b, kind: "outlined", color: border, inner, under: bg, radius, density: p.fill, depth });
-        if (depth < 3) walk(inside, inner, depth + 1);
-      } else {
-        found.push({ ...b, kind: "graphic", color: modeColor(r, b.x0, b.y0, b.x1, b.y1, (c) => distance(c, bg) > INK), under: bg, radius: 0, density: p.fill, depth });
-      }
-    }
-  };
-  walk({ x0: 0, y0: 0, x1: r.W, y1: r.H }, page, 0);
-  return found;
-}
-
-/* ---------- words ---------- */
-
-interface Word {
-  text: string;
-  conf: number;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-interface Line extends PxBox {
-  text: string;
-  words: Word[];
-  conf: number;
-}
-
-/** The English words of Tesseract, installed with the app (@tesseract.js-data/eng): nothing is downloaded. */
-const LANG_PATH = path.join(/* turbopackIgnore: true */ process.cwd(), "node_modules", "@tesseract.js-data", "eng", "4.0.0_best_int");
-
-/** One reading at a time on this server: OCR uses the processor fully. */
-let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
-  const next = queue.then(run, run);
-  queue = next.catch(() => undefined);
-  return next;
-}
-
-async function readWords(r: Raster): Promise<Word[]> {
-  const raw = sharp(r.rgb, { raw: { width: r.W, height: r.H, channels: 3 } });
-  const png = await raw.clone().png({ compressionLevel: 1 }).toBuffer();
-  // The same in grey, with light tints made white: OCR finds one threshold for the whole picture, and a plan painted
-  // in large light tints (its zones) can hide the words written on them.
-  const whitened = await raw.clone().greyscale().linear(255 / 230, 0).png({ compressionLevel: 1 }).toBuffer();
-  const worker = await createWorker("eng", OEM.LSTM_ONLY, { langPath: LANG_PATH, gzip: true, cacheMethod: "none", logger: () => undefined, errorHandler: () => undefined });
-  try {
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, preserve_interword_spaces: "1" });
-    const recognize = async (image: Buffer) => {
-      const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
-      const words: Word[] = [];
-      for (const block of data.blocks ?? [])
-        for (const paragraph of block.paragraphs)
-          for (const line of paragraph.lines)
-            for (const w of line.words) {
-              const text = w.text.trim();
-              if (text) words.push({ text, conf: w.confidence, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 });
-            }
-      return words;
-    };
-    const words = await recognize(png);
-    // The second reading adds the words the first did not find: where the first has a word that is read well
-    // enough to be used, it stays; one read too poorly is replaced.
-    const meets = (a: Word, b: Word) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0);
-    for (const w of await recognize(whitened)) {
-      const under = words.filter((o) => meets(o, w));
-      if (under.some((o) => o.conf >= 60) || w.conf < 60) {
-        if (under.length) continue;
-      }
-      for (const o of under) words.splice(words.indexOf(o), 1);
-      words.push(w);
-    }
-    return words;
-  } finally {
-    await worker.terminate().catch(() => undefined);
-  }
-}
-
-/** A word that is a word: letters or digits, read with confidence; the marks around it are left out. */
-function cleanWord(w: Word, strict: boolean): Word | null {
-  const text = w.text.replace(/^[^\p{L}\p{N}(-]+/u, "").replace(/^-+(?![\p{L}\p{N}])/u, "").replace(/[^\p{L}\p{N})%°.:]+$/u, "");
-  if (!text || !/[\p{L}\p{N}]/u.test(text)) return null;
-  if (w.conf < (strict ? 80 : 60)) return null;
-  // A lone letter or mark (an icon read as a letter) is not a word, except a number.
-  if (text.length === 1 && !/\d/.test(text) && w.conf < 90) return null;
-  return { ...w, text };
-}
-
-/** Words in lines: on one row and close together. A wide gap starts another line (two labels on one row). */
-function lines(words: Word[]): Line[] {
-  const sorted = [...words].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-  const rows: Word[][] = [];
-  for (const w of sorted) {
-    const mid = (w.y0 + w.y1) / 2;
-    const row = rows.find((ws) => {
-      const last = ws[ws.length - 1];
-      const h = Math.max(last.y1 - last.y0, w.y1 - w.y0);
-      return Math.abs((last.y0 + last.y1) / 2 - mid) < h * 0.45;
-    });
-    if (row) row.push(w);
-    else rows.push([w]);
-  }
-  const out: Line[] = [];
-  for (const row of rows) {
-    row.sort((a, b) => a.x0 - b.x0);
-    let current: Word[] = [];
-    const flush = () => {
-      if (!current.length) return;
-      out.push({ x0: Math.min(...current.map((w) => w.x0)), y0: Math.min(...current.map((w) => w.y0)), x1: Math.max(...current.map((w) => w.x1)), y1: Math.max(...current.map((w) => w.y1)), text: current.map((w) => w.text).join(" "), words: current, conf: current.reduce((s, w) => s + w.conf, 0) / current.length });
-      current = [];
-    };
-    for (const w of row) {
-      const last = current[current.length - 1];
-      const h = Math.max(...row.map((x) => x.y1 - x.y0));
-      if (last && w.x0 - last.x1 > h * 1.6) flush();
-      current.push(w);
-    }
-    flush();
-  }
-  return out;
-}
-
 /* ---------- the design ---------- */
 
-export class DesignReadError extends Error {}
+export { DesignReadError };
 
 const inside = (a: PxBox, b: PxBox, slack = 0) => a.x0 >= b.x0 - slack && a.y0 >= b.y0 - slack && a.x1 <= b.x1 + slack && a.y1 <= b.y1 + slack;
 const centreIn = (a: PxBox, b: PxBox) => (a.x0 + a.x1) / 2 >= b.x0 && (a.x0 + a.x1) / 2 <= b.x1 && (a.y0 + a.y1) / 2 >= b.y0 && (a.y0 + a.y1) / 2 <= b.y1;
@@ -361,42 +29,9 @@ const area = (b: PxBox) => (b.x1 - b.x0) * (b.y1 - b.y0);
 const union = (list: PxBox[]): PxBox => ({ x0: Math.min(...list.map((b) => b.x0)), y0: Math.min(...list.map((b) => b.y0)), x1: Math.max(...list.map((b) => b.x1)), y1: Math.max(...list.map((b) => b.y1)) });
 const overlaps = (a: PxBox, b: PxBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 const newId = (prefix: string) => `${prefix}${randomBytes(5).toString("hex")}`;
-const clip = (text: string) => text.replace(/[\u0000-\u001F\u007F<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, DESIGN_LABEL_MAX);
-/** A value written in the design as a sample ("0 kWh", "23.5 °C", "--"): not a name. */
-const sampleValue = (text: string) => /^[-–—\s]*$|^[\d.,:\s%°±+-]+\s*[\p{L}°%/³²]{0,5}$/u.test(text);
 /** Names of readings: a card whose tiles are these is one piece of equipment and its readings. */
 const READING = /^(flow( rate)?|totali[sz]er|total|temperature|temp|humidity|rh|pressure|voltage|current|power|active power|energy|kwh|kw|kva|status|run status|state|set ?point|frequency|level|co2|co₂|pm ?2\.?5|pm ?10|tvoc|aqi|speed|load|power factor|pf|consumption|today|yesterday|runtime|run hours|battery|charge|input|output|supply|return|dew point|vibration|alarm)\b/i;
 const COMPASS = /^(north|south|east|west)$/i;
-
-/** The size of a written line's letters, from the height its letters take. */
-function fontSize(line: Line, S: number): number {
-  // The words of two letters or more give the height (a lone character's box is often taller than its letter).
-  const long = line.words.filter((w) => w.text.length >= 2).map((w) => w.y1 - w.y0).sort((a, b) => a - b);
-  const h = (long.length ? long[Math.floor(long.length / 2)] : line.y1 - line.y0) / S;
-  const t = (line.words.filter((w) => w.text.length >= 2).map((w) => w.text).join(" ")) || line.text;
-  const up = /[A-Z0-9bdfhklt(){}[\]|/\\']/.test(t);
-  const down = /[gjpqy,;()[\]{}]/.test(t);
-  const em = up && down ? h / 0.98 : up ? h / 0.74 : down ? h / 0.76 : h / 0.54;
-  return Math.round(Math.min(40, Math.max(9, em)) * 2) / 2;
-}
-
-/** The colour a line is written in: its darkest pixels against what it stands on. */
-function inkOf(r: Raster, b: PxBox, under: RGB): string {
-  let best = 0;
-  for (let y = b.y0; y < b.y1; y += 1) for (let x = b.x0; x < b.x1; x += 1) best = Math.max(best, distance(at(r, x, y), under));
-  const sum = [0, 0, 0];
-  let n = 0;
-  for (let y = b.y0; y < b.y1; y++)
-    for (let x = b.x0; x < b.x1; x++) {
-      const c = at(r, x, y);
-      if (distance(c, under) < best * 0.8) continue;
-      sum[0] += c[0];
-      sum[1] += c[1];
-      sum[2] += c[2];
-      n++;
-    }
-  return n ? hex([sum[0] / n, sum[1] / n, sum[2] / n]) : "#2B2B2B";
-}
 
 /** The saturated colour (a legend's dot) in a part of the raster, if there is one. */
 function dotColor(r: Raster, b: PxBox): RGB | null {
@@ -460,32 +95,75 @@ export function readDesign(bytes: Buffer, svg: boolean, previous: FloorDesign | 
   return oneAtATime(() => read(bytes, svg, previous));
 }
 
+/** What the reader works from: the design's boxes, dividing lines, texts and small drawings, whichever way they were found. */
+interface Scene {
+  boxes: Found[];
+  rules: Rule[];
+  lines: Line[];
+  /** Every word, also those read with little confidence (a lone letter of a zone's name). */
+  raw: Word[];
+  marks: Mark[];
+  /** The zones its plan paints, when the file says them; null: they are found in the pixels. */
+  zones: ShapeZone[] | null;
+}
+
 async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): Promise<DesignRead> {
   let r: Raster;
+  let scene: Scene | null = null;
+  const source = svg ? quickSvg(bytes.toString("utf8")) : null;
   try {
-    r = await rasterize(bytes, svg);
+    r = await rasterize(source ? Buffer.from(source) : bytes, svg, svg);
   } catch (e) {
     if (e instanceof DesignReadError) throw e;
     throw new DesignReadError("The picture could not be read as an image.");
   }
+  let page = modeColor(r, 0, 0, r.W, r.H);
+  if (source) {
+    const shapes = await shapesOf(source, r, page).catch(() => null);
+    if (shapes) scene = { ...shapes, raw: shapes.lines.flatMap((l) => l.words) };
+    // A picture saved in an SVG file: it is read from its pixels, drawn large.
+    if (!scene || scene.lines.length < 2) {
+      scene = null;
+      r = await rasterize(Buffer.from(source), true);
+      page = modeColor(r, 0, 0, r.W, r.H);
+    }
+  }
   const S = r.S;
-  const page = modeColor(r, 0, 0, r.W, r.H);
-  const boxes = findBoxes(r, page);
-  const raw = await readWords(r);
-  const cleaned = raw.flatMap((w) => cleanWord(w, false) ?? []);
-  const allLines = lines(cleaned);
+  const drawn = findBoxes(r, page);
+  if (!scene) {
+    const raw = await readWords(r);
+    const once = onceEach(drawn, S);
+    const pale = paleBoxes(r, once);
+    // What was taken for a drawing is the border of a tile.
+    const seen = [...once.filter((b) => b.kind !== "graphic" || !pale.some((p) => inside(b, p, 4 * S) && area(b) >= 0.5 * area(p))), ...pale];
+    const tiles = [...seen, ...lightBoxes(r, seen)];
+    scene = { boxes: tiles, rules: rulesIn(r, tiles), lines: linesIn(raw.flatMap((w) => cleanWord(w, false) ?? []), tiles), raw, marks: [], zones: null };
+  }
+  if (!scene.zones) await readBlanks(r, scene);
+  const { boxes, rules, marks } = scene;
+  const allLines = scene.lines;
+  const cleaned = allLines.flatMap((l) => l.words);
   const notes: string[] = [];
 
   /* The floor plan: the largest drawing, with what is close around it; in the card that holds it, when one does. */
-  const drawings = boxes.filter((b) => b.kind === "graphic").sort((a, b) => area(b) - area(a));
+  const drawings = drawn.filter((b) => b.kind === "graphic").sort((a, b) => area(b) - area(a));
   const seed = drawings[0] && area(drawings[0]) >= 0.06 * r.W * r.H ? drawings[0] : null;
   let planBox: PxBox | null = null;
+  let planHolder: Found | null = null;
   if (seed) {
     const near = 0.03 * Math.max(r.W, r.H);
     const grown = { x0: seed.x0 - near, y0: seed.y0 - near, x1: seed.x1 + near, y1: seed.y1 + near };
-    planBox = union([seed, ...drawings.filter((d) => d !== seed && d.depth === seed.depth && inside(d, grown))]);
-    const holder = boxes.filter((b) => b.kind !== "graphic" && inside(planBox as PxBox, b, 2) && area(b) <= area(planBox as PxBox) * 2.2).sort((a, b) => area(a) - area(b))[0];
-    if (holder) planBox = { x0: holder.x0, y0: holder.y0, x1: holder.x1, y1: holder.y1 };
+    const drawing = union([seed, ...drawings.filter((d) => d !== seed && d.depth === seed.depth && inside(d, grown))]);
+    planBox = drawing;
+    // The card around it: the smallest box that holds it, unless that holds other cards too (a frame round the page).
+    const around = boxes.filter((b) => b.kind !== "graphic" && inside(drawing, b, 2)).sort((a, b) => area(a) - area(b));
+    const othersIn = (h: Found) => boxes.filter((b) => b.kind !== "graphic" && b !== h && inside(b, h, 1) && !overlaps(b, drawing) && area(b) >= 0.04 * area(h));
+    // The outer walls can be a box too: then the card is the largest box around them that holds nothing else.
+    const holder = around.filter((h) => area(h) <= area(drawing) * 4 && !othersIn(h).length).pop() ?? around[0];
+    if (holder && (area(holder) <= area(drawing) * 2.2 || (area(holder) <= area(drawing) * 4 && !othersIn(holder).length))) {
+      planBox = { x0: holder.x0, y0: holder.y0, x1: holder.x1, y1: holder.y1 };
+      planHolder = holder;
+    }
   }
 
   /* The legend: "<title>: <item> <item> …" on one row, with a coloured dot before each item. */
@@ -494,10 +172,15 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     const h = colon.y1 - colon.y0;
     const mid = (colon.y0 + colon.y1) / 2;
     const row = cleaned.filter((w) => Math.abs((w.y0 + w.y1) / 2 - mid) < h * 0.5).sort((a, b) => a.x0 - b.x0);
+    const dotOf = (w: Word) => {
+      const wh = w.y1 - w.y0;
+      return dotColor(r, { x0: Math.round(w.x0 - wh * 1.8), y0: Math.round(w.y0 - wh * 0.3), x1: Math.round(w.x0 - 1), y1: Math.round(w.y1 + wh * 0.3) });
+    };
     const after: Word[] = [];
     for (const w of row.filter((w) => w.x0 > colon.x1)) {
       const last = after[after.length - 1] ?? colon;
-      if (w.x0 - last.x1 > h * 6) break;
+      // Names written in even columns stand far apart after a short one; their dots show that they belong together.
+      if (w.x0 - last.x1 > h * (dotOf(w) ? 14 : 6)) break;
       after.push(w);
     }
     const titleWords: Word[] = [colon];
@@ -507,8 +190,7 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     }
     const items: { words: Word[]; color: RGB }[] = [];
     for (const w of after) {
-      const wh = w.y1 - w.y0;
-      const dot = dotColor(r, { x0: Math.round(w.x0 - wh * 1.8), y0: w.y0 - Math.round(wh * 0.3), x1: w.x0 - 1, y1: w.y1 + Math.round(wh * 0.3) });
+      const dot = dotOf(w);
       if (dot) items.push({ words: [w], color: dot });
       else if (items.length) items[items.length - 1].words.push(w);
     }
@@ -517,11 +199,12 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     const holder = boxes.filter((b) => b.kind !== "graphic" && inside(line, b, 1) && area(b) < area(line) * 6).sort((a, b) => area(a) - area(b))[0];
     const px = holder ?? { x0: line.x0 - 10 * S, y0: line.y0 - 8 * S, x1: line.x1 + 10 * S, y1: line.y1 + 8 * S };
     const under = holder ? (holder.kind === "outlined" ? (holder.inner as RGB) : holder.color) : page;
-    const titleLine: Line = { ...union(titleWords), text: titleWords.map((w) => w.text).join(" "), words: titleWords, conf: 100 };
+    const known = allLines.find((l) => l.words.includes(colon));
+    const titleLine: Line = { ...union(titleWords), text: titleWords.map((w) => w.text).join(" "), words: titleWords, conf: 100, ...(known?.color ? { color: known.color, weight: known.weight } : {}) };
     legend = {
       title: clip(titleLine.text.replace(/:$/, "")),
       box: toBox(px, S),
-      text: { size: fontSize(titleLine, S), color: inkOf(r, titleLine, under) },
+      text: styleOf(r, titleLine, under),
       fill: hex(under),
       border: holder?.kind === "outlined" ? hex(holder.color) : null,
       radius: holder?.radius ?? 6,
@@ -550,7 +233,7 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
   const top = cardBoxes.filter((b) => !parentOf(b));
   // A design exported at twice its size has bands twice as high.
   const bandMax = Math.max(140, (r.H / S) * 0.1);
-  const isBand = (b: Found) => b.kind === "filled" && distance(b.color, b.under) > INK && (b.y1 - b.y0) / S <= bandMax && (b.x1 - b.x0) / S >= 100 && textIn(b).length > 0 && childrenOf(b).filter((c) => textIn(c).length).length === 0;
+  const isBand = (b: Found) => b.kind === "filled" && distance(b.color, b.under) > 3 && (b.y1 - b.y0) / S <= bandMax && (b.x1 - b.x0) / S >= 100 && textIn(b).length > 0 && childrenOf(b).filter((c) => textIn(c).length).length === 0;
 
   // A card that holds tiles: its header band (a coloured box across its top), its title and its tiles.
   for (const card of top) {
@@ -599,45 +282,95 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
   }
 
   /* The cards, as the page draws them. */
-  const before = new Map((previous?.sections ?? []).map((s) => [s.title.toLowerCase(), s]));
+  const before = [...(previous?.sections ?? [])];
   const sections: DesignSection[] = [];
+  const cardIcons = iconsOf(marks.filter((m) => !(planBox && centreIn(m, planBox)) && !(legend && centreIn(m, legend.px))), S);
   // In reading order: cards whose tops are on one row, left to right.
   for (const d of drafts.sort((a, b) => (Math.abs(a.px.y0 - b.px.y0) > 8 * S ? a.px.y0 - b.px.y0 : a.px.x0 - b.px.x0)).slice(0, DESIGN_SECTION_MAX)) {
     const cardFill: RGB = d.card ? (d.card.kind === "outlined" ? (d.card.inner as RGB) : d.card.color) : page;
     const title = d.title ? clip(d.title.text) : "";
     if (!title) notes.push(`A card at ${Math.round(d.px.x0 / S)}, ${Math.round(d.px.y0 / S)} has no title that could be read; it is named “Card”.`);
+    const name = title || "Card";
     const headPx = d.band ?? { x0: d.px.x0, y0: d.px.y0, x1: d.px.x1, y1: d.tiles.length ? Math.min(...d.tiles.map((t) => t.y0)) - 4 * S : d.title ? d.title.y1 + 6 * S : d.px.y0 + 40 * S };
     const headFill: RGB = d.band ? d.band.color : cardFill;
-    const icon = await headerIcon(r, headPx, d.title, headFill, words);
-    const old = before.get((title || "Card").toLowerCase());
-    const oldItems = new Map((old?.items ?? []).map((i) => [i.label.toLowerCase(), i.id]));
-    // The tiles in reading order: by rows, then left to right.
-    const tiles = [...d.tiles].sort((a, b) => (Math.abs(a.y0 - b.y0) > 6 * S ? a.y0 - b.y0 : a.x0 - b.x0)).slice(0, DESIGN_ITEM_MAX);
-    const items: DesignItem[] = [];
-    // A card with no tiles is one tile itself (a headline card): its value is shown under the title.
-    const sources = tiles.length ? tiles : [d.px as Found];
-    sources.forEach((t, n) => {
-      const inTile = textIn(t).filter((l) => !(tiles.length === 0 && d.title && l === d.title) && !sampleValue(l.text)).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-      const labelLine = tiles.length ? inTile[0] : d.title;
-      const label = labelLine ? clip(labelLine.text) : `${title || "Card"} ${n + 1}`;
-      const tileUnder: RGB = t.kind === "outlined" ? (t.inner as RGB) : t.kind === "filled" ? t.color : cardFill;
-      items.push({
-        id: oldItems.get(label.toLowerCase()) ?? newId("di"),
-        label,
-        box: rel(toBox(t, S), d.px, S),
-        labelX: labelLine ? round((labelLine.x0 - t.x0) / S) : 12,
-        labelY: labelLine ? round((labelLine.y0 - t.y0) / S) : 12,
-        text: labelLine ? { size: fontSize(labelLine, S), color: inkOf(r, labelLine, tileUnder) } : { size: 14, color: "#646465" },
-      });
-      if (!labelLine && tiles.length) notes.push(`${title || "A card"}: a tile has no name that could be read; it is named “${label}”.`);
-    });
-    const readings = items.filter((i) => READING.test(i.label)).length;
-    const kind: DesignKind = tiles.length && readings >= Math.ceil(items.length / 2) ? "fields" : /consumption|energy|kwh|meters?\b/i.test(title) ? "energy" : "units";
+
+    /* The tiles in reading order, by rows then left to right, and what is in each. */
+    const tiles = [...d.tiles].sort((a, b) => (Math.abs(a.y0 - b.y0) > 6 * S ? a.y0 - b.y0 : a.x0 - b.x0));
+    const places: TileDraft[] = [];
+    const content: TileContent = { items: [], panels: [], rules: [], notes: [] };
+    const inTile = (t: Found) => ({ kids: childrenOf(t), lines: textIn(t), rules: rules.filter((q) => centreIn(q, t)) });
+    for (const t of tiles) {
+      const inner = tileContent(t, inTile(t), S);
+      if (inner) {
+        places.push(...inner.items);
+        content.panels.push(...inner.panels);
+        content.rules.push(...inner.rules);
+        content.notes.push(...inner.notes);
+      } else places.push({ ...place(t, textIn(t), t.kind === "outlined" ? (t.inner as RGB) : t.color, S), look: lookOf(t) });
+    }
+    if (!tiles.length) {
+      // A card with no tiles: a list of names under its title, or one figure (a headline card).
+      const body: Found = { ...(d.px as Found), kind: "outlined", color: cardFill, inner: cardFill, radius: 0, y0: d.title ? d.title.y1 + 4 * S : d.px.y0 };
+      const own = { kids: [], lines: textIn(d.px).filter((l) => l !== d.title && centreIn(l, body)), rules: rules.filter((q) => centreIn(q, body)) };
+      const inner = own.lines.filter((l) => !sampleValue(l.text)).length >= 2 ? tileContent(body, own, S) : null;
+      if (inner) {
+        places.push(...inner.items);
+        content.rules.push(...inner.rules);
+        content.notes.push(...inner.notes);
+      } else {
+        const value = own.lines.find((l) => sampleValue(l.text) && /\d/.test(l.text));
+        places.push({ label: name, box: d.px, line: d.title, under: cardFill, value: valuePlace(d.px, d.title, value, S, true) });
+      }
+    }
+
+    const old = takeFrom(before, (s) => s.title.toLowerCase() === name.toLowerCase());
+    const oldItems = [...(old?.items ?? [])];
     const tileStyle = tiles[0];
+    const usual: DesignLook = tileStyle ? lookOf(tileStyle) : { fill: hex(cardFill), border: null, radius: 0 };
+    const items: DesignItem[] = [];
+    places.slice(0, DESIGN_ITEM_MAX).forEach((t, n) => {
+      const label = t.label || `${name} ${n + 1}`;
+      if (!t.label) notes.push(`${title || "A card"}: a tile has no name that could be read; it is named “${label}”.`);
+      const full = itemName({ label, group: t.group }).toLowerCase();
+      const look = t.look && (t.look.fill !== usual.fill || t.look.border !== usual.border || t.look.radius !== usual.radius) ? t.look : undefined;
+      items.push({
+        id: takeFrom(oldItems, (i) => itemName(i).toLowerCase() === full)?.id ?? newId("di"),
+        label,
+        box: rel(toBox(t.box, S), d.px, S),
+        labelX: t.line ? round((t.line.x0 - t.box.x0) / S) : 12,
+        labelY: t.line ? round((t.line.y0 - t.box.y0) / S) : 12,
+        text: t.line ? styleOf(r, t.line, t.under) : { size: 14, color: "#646465" },
+        ...(t.group ? { group: t.group } : {}),
+        ...(t.bare ? { bare: true } : {}),
+        ...(look ? { look } : {}),
+        value: { x: round(t.value.x / S), y: round(t.value.y / S), size: round(t.value.size), align: t.value.align },
+      });
+    });
+    if (places.length > DESIGN_ITEM_MAX) notes.push(`${name}: only the first ${DESIGN_ITEM_MAX} places are kept.`);
+
+    /* Its icons: the one in its header, and the others where they are. */
+    const mine = cardIcons.filter((i) => centreIn(i.box, d.px));
+    const icons: DesignIcon[] = [];
+    let icon: DesignIcon | null = null;
+    for (const i of mine.slice(0, 24)) {
+      const src = await drawIcon(i, S);
+      if (!src) continue;
+      const one = { box: rel(toBox(i.box, S), d.px, S), src };
+      if (!icon && (i.box.y0 < headPx.y1 || !tiles.length)) icon = one;
+      else icons.push(one);
+    }
+    if (!icon && !marks.length) {
+      const found = (await headerIcon(r, headPx, d.title, headFill, words)) ?? (d.card && !tiles.length ? await cardIcon(r, d.px, textIn(d.px)) : null);
+      if (found) icon = { box: rel(toBox(found.box, S), d.px, S), src: found.src };
+    }
+    const wash = d.card ? await washOf(r, d.px, [...textIn(d.px), ...mine.map((i) => i.box), ...tiles, ...(d.band ? [d.band] : []), ...(icon ? [fromBox({ ...icon.box, x: icon.box.x + d.px.x0 / S, y: icon.box.y + d.px.y0 / S }, S)] : [])]) : null;
+
+    const kind = old?.kind ?? kindOf(title, items, tiles.length > 0);
+    const totals = items.length === 1 || content.notes.length > 0 || items.some((i) => /\btotal\b/i.test(itemName(i)));
     sections.push({
       id: old?.id ?? newId("ds"),
-      title: title || "Card",
-      kind: old?.kind ?? kind,
+      title: name,
+      kind,
       box: toBox(d.px, S),
       fill: hex(cardFill),
       border: d.card?.kind === "outlined" ? hex(d.card.color) : null,
@@ -645,20 +378,33 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
       head: {
         h: round((headPx.y1 - d.px.y0) / S),
         fill: d.band ? hex(d.band.color) : null,
-        text: d.title ? { size: fontSize(d.title, S), color: inkOf(r, d.title, headFill) } : { size: 16, color: "#2B2B2B" },
+        text: d.title ? styleOf(r, d.title, headFill) : { size: 16, color: "#2B2B2B" },
         titleX: d.title ? round((d.title.x0 - d.px.x0) / S) : 12,
         titleY: d.title ? round((d.title.y0 - d.px.y0) / S) : 12,
-        icon: icon ? { box: rel(toBox(icon.box, S), d.px, S), src: icon.src } : null,
+        icon,
       },
-      tile: tileStyle ? { fill: hex(tileStyle.kind === "outlined" ? (tileStyle.inner as RGB) : tileStyle.color), border: tileStyle.kind === "outlined" ? hex(tileStyle.color) : null, radius: tileStyle.radius } : { fill: hex(cardFill), border: null, radius: 0 },
+      tile: { fill: usual.fill ?? hex(cardFill), border: usual.border, radius: usual.radius },
       items,
+      ...(wash ? { wash } : {}),
+      ...(content.panels.length ? { panels: content.panels.map((p) => ({ box: rel(toBox(p.box, S), d.px, S), ...p.look })) } : {}),
+      ...(content.rules.length ? { rules: content.rules.map((q) => ({ box: rel(toBox(q, S), d.px, S), color: hex(q.color) })) } : {}),
+      ...(content.notes.length ? { notes: content.notes.map((n) => ({ id: newNoteId(), text: clip(n.line.text), x: round(((n.align === "right" ? n.line.x1 : n.line.x0) - d.px.x0) / S), y: round((lineMiddle(n.line) - d.px.y0) / S), align: n.align, style: styleOf(r, n.line, n.under) })) } : {}),
+      ...(icons.length ? { icons } : {}),
+      ...(kind === "energy" && totals ? { noTotal: true as const } : {}),
     });
   }
   if (drafts.length > DESIGN_SECTION_MAX) notes.push(`Only the first ${DESIGN_SECTION_MAX} cards are kept.`);
+  evenTexts(sections);
 
   /* No card at all: the picture is a floor plan; all of it is the plan. */
+  let planCard: FloorDesign["planCard"];
   if (!sections.length) planBox = { x0: 0, y0: 0, x1: r.W, y1: r.H };
-  else if (planBox) {
+  // The plan in a card of its own: the card is drawn by the page, and the picture is what is drawn in it.
+  const content = sections.length && planHolder ? drawnIn(r, planHolder, legend?.px ?? null) : null;
+  if (planHolder && content) {
+    planCard = { box: toBox(planHolder, S), ...lookOf(planHolder) };
+    planBox = content;
+  } else if (planBox && sections.length) {
     // The plan keeps a margin of the design around its drawing (the compass names, the paper), up to the cards next to it.
     const m = Math.max(12 * S, 0.025 * Math.max(planBox.x1 - planBox.x0, planBox.y1 - planBox.y0));
     const grown = { x0: Math.max(0, planBox.x0 - m), y0: Math.max(0, planBox.y0 - m), x1: Math.min(r.W, planBox.x1 + m), y1: Math.min(r.H, planBox.y1 + m) };
@@ -674,10 +420,19 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
   }
 
   /* The names written on the plan, and the zones and reading boxes it draws. */
-  const areas = planBox ? await planAreas(r, planBox, allLines, raw, legend?.px ?? null, previous?.areas ?? [], notes, (x, y) => [x / S, y / S], S) : [];
+  const areas = planBox ? await planAreas(r, planBox, allLines, scene.raw, legend?.px ?? null, previous?.areas ?? [], notes, (x, y) => [x / S, y / S], S, scene.zones, boxes, legend) : [];
+  if (legend) {
+    linkLegend(legend, areas);
+    // The zones in the legend's order.
+    if (legend.zones) {
+      const order = legend.items.map((i) => i.area);
+      const place = (a: DesignArea) => (order.includes(a.id) ? order.indexOf(a.id) : order.length);
+      areas.sort((a, b) => place(a) - place(b));
+    }
+  }
 
   /* The dashboard's own frame: everything that was found, from its top left corner (a page header above it, such as a logo, is left out). */
-  const extents = [...sections.map((s) => fromBox(s.box, S)), ...(planBox ? [planBox] : []), ...(legend ? [legend.px] : [])];
+  const extents = [...sections.map((s) => fromBox(s.box, S)), ...(planBox ? [planBox] : []), ...(planCard ? [fromBox(planCard.box, S)] : []), ...(legend ? [legend.px] : [])];
   const frame = extents.length ? union(extents) : { x0: 0, y0: 0, x1: r.W, y1: r.H };
   const shift = (b: DesignBox): DesignBox => ({ x: round(b.x - frame.x0 / S), y: round(b.y - frame.y0 / S), w: b.w, h: b.h });
 
@@ -688,17 +443,24 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     const y0 = Math.max(0, Math.floor(planBox.y0));
     const width = Math.min(r.W, Math.ceil(planBox.x1)) - x0;
     const height = Math.min(r.H, Math.ceil(planBox.y1)) - y0;
-    let image = sharp(r.rgb, { raw: { width: r.W, height: r.H, channels: 3 } }).extract({ left: x0, top: y0, width, height });
+    // An SVG is drawn again for it, larger: it stays sharp on a large screen. (A plan with no card of its own is as large as
+    // a picture of the design is read: the 3D model is found in it, and furniture drawn larger can look like a room.)
+    const k = scene.zones && source ? (planCard ? Math.min(2.5, Math.sqrt(6_000_000 / ((width * height) / (S * S)))) : scaleOf(r.dw, r.dh)) : 0;
+    const sharper = k > S ? await drawPart(source as string, r.dw, r.dh, { x: x0 / S, y: y0 / S, w: width / S, h: height / S }, k).catch(() => null) : null;
+    const scale = sharper ? k / S : 1;
+    let image = sharper ? sharp(sharper) : sharp(r.rgb, { raw: { width: r.W, height: r.H, channels: 3 } }).extract({ left: x0, top: y0, width, height });
     // The legend is drawn by the page (it shows the live statuses): the design's own is taken out of the picture.
-    if (legend && overlaps(legend.px, planBox)) {
-      const lx = Math.max(0, Math.floor(legend.px.x0) - x0);
-      const ly = Math.max(0, Math.floor(legend.px.y0) - y0);
-      const lw = Math.min(width - lx, Math.ceil(legend.px.x1 - legend.px.x0) + 2);
-      const lh = Math.min(height - ly, Math.ceil(legend.px.y1 - legend.px.y0) + 2);
+    if (legend && overlaps(legend.px, { x0, y0, x1: x0 + width, y1: y0 + height })) {
+      const whole = await image.png().toBuffer({ resolveWithObject: true });
+      const lx = Math.max(0, Math.floor((legend.px.x0 - x0) * scale));
+      const ly = Math.max(0, Math.floor((legend.px.y0 - y0) * scale));
+      const lw = Math.min(whole.info.width - lx, Math.ceil((legend.px.x1 - legend.px.x0 + 2) * scale));
+      const lh = Math.min(whole.info.height - ly, Math.ceil((legend.px.y1 - legend.px.y0 + 2) * scale));
+      image = sharp(whole.data);
       if (lw > 0 && lh > 0) {
         const bg = hex(modeColor(r, x0, y0, x0 + width, y0 + height));
         const patch = await sharp({ create: { width: lw, height: lh, channels: 3, background: bg } }).png().toBuffer();
-        image = sharp(await image.png().toBuffer()).composite([{ input: patch, left: lx, top: ly }]);
+        image = image.composite([{ input: patch, left: lx, top: ly }]);
       }
     }
     planPng = await image.png({ palette: true, colours: 256, compressionLevel: 9 }).toBuffer();
@@ -709,13 +471,129 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
     at: Date.now(),
     frame: { w: round((frame.x1 - frame.x0) / S), h: round((frame.y1 - frame.y0) / S), fill: hex(page) },
     plan: planBox ? shift(toBox(planBox, S)) : null,
-    legend: legend ? { title: legend.title, box: shift(legend.box), text: legend.text, fill: legend.fill, border: legend.border, radius: legend.radius, items: legend.items } : null,
+    ...(planCard ? { planCard: { ...planCard, box: shift(planCard.box) } } : {}),
+    legend: legend ? { title: legend.title, box: shift(legend.box), text: legend.text, fill: legend.fill, border: legend.border, radius: legend.radius, items: legend.items, ...(legend.zones ? { zones: true } : {}) } : null,
     areas: areas.map((a) => moveArea(a, -frame.x0 / S, -frame.y0 / S)),
     sections: sections.map((s) => ({ ...s, box: shift(s.box) })),
     notes,
   };
   if (!design.sections.length && !design.areas.length) design.notes.push("No card and no name could be read in the picture: it is shown as the floor plan.");
   return { design, plan: planPng, origin: { x: round(frame.x0 / S), y: round(frame.y0 / S) }, size: { w: round(r.dw), h: round(r.dh) } };
+}
+
+/** The most boxes whose words are looked for a second time. */
+const BLANKS_MAX = 14;
+/**
+ * A tile or a band with no word found in it is read again on its own: on a whole page OCR can miss a short name
+ * ("FM 1"). Only boxes of a card are read, never the plan's.
+ */
+async function readBlanks(r: Raster, scene: Scene) {
+  const S = r.S;
+  const solid = scene.boxes.filter((b) => b.kind !== "graphic");
+  const words = scene.lines.flatMap((l) => l.words);
+  const holds = (b: Found) => words.some((w) => centreIn(w, b));
+  const plain = solid.filter((b) => !holds(b) && b.x1 - b.x0 >= 60 * S && b.x1 - b.x0 <= 0.5 * r.W && b.y1 - b.y0 >= 20 * S && b.y1 - b.y0 <= 160 * S && solid.some((o) => o !== b && inside(b, o, 2 * S) && holds(o)) && !scene.boxes.some((g) => g.kind === "graphic" && overlaps(g, b) && area(g) > area(b)));
+  let found = false;
+  // A legend: each of its names stands after a coloured dot, which OCR reads as a letter or which hides the name.
+  for (const colon of words.filter((w) => w.text.endsWith(":"))) {
+    const holder = solid.filter((b) => centreIn(colon, b) && b.y1 - b.y0 <= 70 * S).sort((a, b) => area(a) - area(b))[0];
+    if (!holder) continue;
+    const dots = dotsIn(r, holder).filter((d) => d.x0 > colon.x1);
+    if (dots.length < 2) continue;
+    for (const [n, d] of dots.entries()) {
+      const part = { x0: d.x1 + S, y0: holder.y0 + 2 * S, x1: (dots[n + 1]?.x0 ?? holder.x1) - 3 * S, y1: holder.y1 - 2 * S };
+      const here = words.filter((w) => centreIn(w, part));
+      if (here.length && here.every((w) => w.conf >= 70) && here[0].x0 - d.x1 <= (colon.y1 - colon.y0) * 1.6) continue;
+      const again = (await readPart(r, part, true)).flatMap((w) => cleanWord({ ...w, conf: Math.max(w.conf, w.conf >= 20 ? 90 : 0) }, false) ?? []);
+      if (!again.length) continue;
+      for (const w of here) words.splice(words.indexOf(w), 1);
+      words.push(...again);
+      scene.raw.push(...again);
+      found = true;
+    }
+  }
+  // The innermost box first: its words are then in the boxes around it too.
+  for (const b of plain.sort((a, c) => area(a) - area(c)).slice(0, BLANKS_MAX)) {
+    if (words.some((w) => centreIn(w, b))) continue;
+    const again = (await readPart(r, b, true)).flatMap((w) => (w.conf >= 50 && /[\p{L}\p{N}]/u.test(w.text) ? [{ ...w, text: w.text.replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})%°.:]+$/gu, "") }] : []));
+    if (!again.some((w) => w.text.replace(/[^\p{L}]/gu, "").length >= 2)) continue;
+    words.push(...again);
+    scene.raw.push(...again);
+    found = true;
+  }
+  if (found) scene.lines = linesIn(words, scene.boxes);
+}
+
+/** Takes the first that matches out of a list: two tiles of one name each find their own. */
+function takeFrom<T>(list: T[], match: (t: T) => boolean): T | undefined {
+  const i = list.findIndex(match);
+  return i < 0 ? undefined : list.splice(i, 1)[0];
+}
+
+/** What the tiles of a card are, by its title and their names. The person who checks the design can change it. */
+function kindOf(title: string, items: DesignItem[], tiles: boolean): DesignKind {
+  const readings = items.filter((i) => READING.test(i.label)).length;
+  if (/consumption|energy|kwh/i.test(title) && !/\bwater\b|\bflow\b/i.test(title)) return "energy";
+  if (tiles && readings >= Math.ceil(items.length / 2)) return "fields";
+  return /\bmeters?\b/i.test(title) ? "energy" : "units";
+}
+
+/** The texts of the cards that are a hair's breadth larger or smaller than most are of one size: a design writes its labels alike. */
+function evenTexts(sections: DesignSection[]) {
+  const texts = sections.flatMap((s) => [s.head.text, ...s.items.map((i) => i.text), ...(s.notes ?? []).map((n) => n.style)]);
+  const counts = new Map<number, number>();
+  for (const t of texts) counts.set(t.size, (counts.get(t.size) ?? 0) + 1);
+  for (const [size] of [...counts.entries()].sort((a, b) => b[1] - a[1])) for (const t of texts) if (Math.abs(t.size - size) <= 0.5 && (counts.get(t.size) ?? 0) < (counts.get(size) ?? 0)) t.size = size;
+}
+
+/** What is drawn in the plan's card, out of its border and its legend, with a little room around it. Null: it is no card. */
+function drawnIn(r: Raster, card: Found, legend: PxBox | null): PxBox | null {
+  const bg = card.kind === "outlined" ? (card.inner as RGB) : card.color;
+  const edge = Math.ceil(3 * r.S);
+  const [x0, y0, x1, y1] = [Math.round(card.x0) + edge, Math.round(card.y0) + edge, Math.round(card.x1) - edge, Math.round(card.y1) - edge];
+  const pad = 2 * r.S;
+  const out = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      if (legend && x >= legend.x0 - pad && x <= legend.x1 + pad && y >= legend.y0 - pad && y <= legend.y1 + pad) continue;
+      if (distance(at(r, x, y), bg) <= INK) continue;
+      if (x < out.x0) out.x0 = x;
+      if (x > out.x1) out.x1 = x;
+      if (y < out.y0) out.y0 = y;
+      if (y > out.y1) out.y1 = y;
+    }
+  if (out.x1 - out.x0 < 40 * r.S || out.y1 - out.y0 < 40 * r.S) return null;
+  // A drawing that reaches its box is not in a card: the box is the building's own outer wall.
+  const gap = 2 * r.S;
+  if (out.x0 - x0 < gap || out.y0 - y0 < gap || x1 - 1 - out.x1 < gap || y1 - 1 - out.y1 < gap) return null;
+  // Room for the mark before a name at the side; never into the legend.
+  const m = 8 * r.S;
+  const grown = { x0: Math.max(x0, out.x0 - m), y0: Math.max(y0, out.y0 - m), x1: Math.min(x1, out.x1 + 1 + m), y1: Math.min(y1, out.y1 + 1 + m) };
+  if (legend && legend.y1 <= out.y0) grown.y0 = Math.max(grown.y0, Math.min(out.y0, legend.y1 + pad));
+  if (legend && legend.y0 >= out.y1) grown.y1 = Math.min(grown.y1, Math.max(out.y1, legend.y0 - pad));
+  return grown;
+}
+
+/** A legend that names the zones of the plan: each of its names is linked to its zone, by its colour and its name. */
+function linkLegend(legend: DesignLegend, areas: DesignArea[]) {
+  if (legend.items.some((i) => i.status)) return;
+  const free = areas.filter((a) => a.zone);
+  const pairs = legend.items.flatMap((item) => free.map((a) => {
+    const gap = distance(rgbOf(item.color), rgbOf(a.zone!.color));
+    const said = compact(item.label) === compact(a.name) ? 0 : compact(item.label).startsWith(compact(a.name)) || compact(a.name).startsWith(compact(item.label)) ? 40 : 160;
+    return { item, a, score: gap + said };
+  }));
+  const taken = new Set<string>();
+  for (const p of pairs.sort((x, y) => x.score - y.score)) {
+    if (p.score > 190 || p.item.area || taken.has(p.a.id)) continue;
+    p.item.area = p.a.id;
+    p.item.color = p.a.zone!.color;
+    // Its letter was not read in the legend ("Zone" for "Zone A"): the name on the plan has it.
+    if (PLACE_WORD.test(p.item.label)) p.item.label = p.a.name;
+    taken.add(p.a.id);
+  }
+  if (taken.size >= Math.max(2, legend.items.length / 2)) legend.zones = true;
+  else for (const i of legend.items) delete i.area;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -781,7 +659,7 @@ function planNames(allLines: Line[], plan: PxBox, legend: PxBox | null, raw: Wor
  * area of its own. `place` turns pixels of the raster into the design's units; `S` is pixels per unit.
  */
 /** The words of a part of the picture, read on their own, in the picture's pixels. */
-async function readPart(r: Raster, b: PxBox): Promise<Word[]> {
+async function readPart(r: Raster, b: PxBox, quick = false): Promise<Word[]> {
   const x0 = Math.max(0, Math.floor(b.x0));
   const y0 = Math.max(0, Math.floor(b.y0));
   const x1 = Math.min(r.W, Math.ceil(b.x1));
@@ -791,7 +669,7 @@ async function readPart(r: Raster, b: PxBox): Promise<Word[]> {
   if (W < 16 || H < 16) return [];
   const rgb = Buffer.alloc(W * H * 3);
   for (let y = 0; y < H; y++) r.rgb.copy(rgb, y * W * 3, ((y0 + y) * r.W + x0) * 3, ((y0 + y) * r.W + x1) * 3);
-  const words = await readWords({ ...r, rgb, W, H });
+  const words = await readWords({ ...r, rgb, W, H }, quick);
   return words.map((w) => ({ ...w, x0: w.x0 + x0, x1: w.x1 + x0, y0: w.y0 + y0, y1: w.y1 + y0 }));
 }
 
@@ -808,16 +686,114 @@ function legendRow(names: Line[], isZone: (l: Line) => boolean): Set<Line> {
   return out;
 }
 
+/** How far apart two colours are round the colour wheel, in degrees (a grey is far from every colour). */
+function hueGap(a: RGB, b: RGB): number {
+  const [x, y] = [hueOf(a), hueOf(b)];
+  return x === null || y === null ? 360 : Math.min(Math.abs(x - y), 360 - Math.abs(x - y));
+}
+
+/** The name that a legend of zones gives a colour: the one item whose colour is like it, when no zone has that name. */
+function legendName(legend: DesignLegend | null, color: RGB, taken: string[]): string | null {
+  if (!legend || legend.items.some((i) => i.status)) return null;
+  const hue = hueOf(rgbOf(zoneAccent(hex(color))));
+  if (hue === null) return null;
+  const near = legend.items
+    .flatMap((i) => {
+      const own = hueOf(rgbOf(i.color));
+      return own === null ? [] : [{ label: i.label, gap: Math.min(Math.abs(own - hue), 360 - Math.abs(own - hue)) }];
+    })
+    .sort((a, b) => a.gap - b.gap);
+  const [first, second] = near;
+  if (!first || first.gap > 18 || (second && second.gap - first.gap < 6) || taken.some((t) => compact(t) === compact(first.label))) return null;
+  return first.label;
+}
+
+/** The zones of a design's file that are on its plan: not a tint over most of it, and not one drawn twice. */
+function ownZones(given: ShapeZone[], plan: PxBox): ShapeZone[] {
+  const sizeOf = (z: ShapeZone) => areaOf(z.outline);
+  const boxOf = (z: ShapeZone): PxBox => ({ x0: Math.min(...z.outline.map((p) => p[0])), y0: Math.min(...z.outline.map((p) => p[1])), x1: Math.max(...z.outline.map((p) => p[0])), y1: Math.max(...z.outline.map((p) => p[1])) });
+  const on = given.filter((z) => centreIn(boxOf(z), plan) && sizeOf(z) >= 0.001 * area(plan) && sizeOf(z) <= 0.6 * area(plan));
+  return on.filter((z, i) => !on.some((o, j) => j > i && Math.abs(sizeOf(o) - sizeOf(z)) < 0.02 * sizeOf(z) && insideOutline(o.outline, ...mid(boxOf(z))) && insideOutline(z.outline, ...mid(boxOf(o)))));
+}
+const middleOf = (outline: [number, number][]): [number, number] => mid({ x0: Math.min(...outline.map((p) => p[0])), y0: Math.min(...outline.map((p) => p[1])), x1: Math.max(...outline.map((p) => p[0])), y1: Math.max(...outline.map((p) => p[1])) });
+const mid = (l: PxBox): [number, number] => [(l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2];
+
+/**
+ * The zone a reading box belongs to: the one whose colour the box around it is outlined in, else the one its name in
+ * that box says, else the one it stands on. A box can lie next to its zone (a small room with its readings beside it).
+ */
+function ownSlots(slots: { box: PxBox; zone: number }[], zones: { color: RGB; outline: [number, number][] }[], boxes: Found[], names: Line[]) {
+  for (const s of slots) {
+    const card = boxes.filter((b) => b.kind === "outlined" && centreIn(s.box, b) && area(b) <= area(s.box) * 8).sort((a, b) => area(a) - area(b))[0];
+    const line = card && saturation(card.color) >= 60 ? card.color : null;
+    const like = line ? zones.map((z, k) => ({ k, gap: distance(rgbOf(zoneAccent(hex(z.color))), line) })).sort((a, b) => a.gap - b.gap) : [];
+    if (like.length && like[0].gap <= 40 && (like.length < 2 || like[1].gap - like[0].gap >= 12)) {
+      s.zone = like[0].k;
+      continue;
+    }
+    const said = card ? names.find((l) => centreIn(l, card)) : undefined;
+    const twin = said ? names.filter((l) => l !== said && compact(l.text) === compact(said.text)) : [];
+    const beside = twin.length ? zones.findIndex((z) => twin.some((l) => distanceToOutline(z.outline, ...mid(l)) <= (l.y1 - l.y0) * 2.5)) : -1;
+    const on = zones.findIndex((z) => insideOutline(z.outline, ...mid(s.box)));
+    if (beside >= 0) s.zone = beside;
+    else if (on >= 0) s.zone = on;
+    else if (s.zone >= zones.length) s.zone = -1;
+  }
+}
+
 /** The most zones whose part of the picture is read again for their name. */
 const ZONE_REREAD_MAX = 12;
 
-async function planAreas(r: Raster, plan: PxBox, allLines: Line[], raw: Word[], legend: PxBox | null, previous: DesignArea[], notes: string[], place: (x: number, y: number) => [number, number], S: number): Promise<DesignArea[]> {
+async function planAreas(r: Raster, plan: PxBox, allLines: Line[], raw: Word[], legend: PxBox | null, previous: DesignArea[], notes: string[], place: (x: number, y: number) => [number, number], S: number, given: ShapeZone[] | null = null, boxes: Found[] = [], key0: DesignLegend | null = null): Promise<DesignArea[]> {
   const names = planNames(allLines, plan, legend, raw);
   const words = raw.flatMap((w) => cleanWord(w, false) ?? []).filter((w) => centreIn(w, plan));
-  const { zones, slots } = findPlanZones({ rgb: r.rgb, W: r.W, H: r.H, S }, plan, words);
+  const found = findPlanZones({ rgb: r.rgb, W: r.W, H: r.H, S }, plan, words);
+  const { slots } = found;
+  // The zones the file draws are exact; without them they are found in the pixels.
+  const own = given ? ownZones(given, plan) : [];
+  const window = (b: PxBox, m: number): PxBox => ({ x0: Math.max(plan.x0, b.x0 - m), y0: Math.max(plan.y0, b.y0 - m), x1: Math.min(plan.x1, b.x1 + m), y1: Math.min(plan.y1, b.y1 + m) });
+  // The boxes with a zone's readings that are outlined in the zone's colour.
+  const cards: Found[] = [];
+  for (const { card } of slots) {
+    if (!card || cards.some((c) => centreIn(card, c))) continue;
+    const m = Math.ceil(2.5 * S);
+    const b = { x0: Math.max(0, card.x0 - m), y0: Math.max(0, card.y0 - m), x1: Math.min(r.W, card.x1 + m), y1: Math.min(r.H, card.y1 + m) };
+    const color = strongBorder(r, b, 2 * m);
+    if (color) cards.push({ ...card, kind: "outlined", color, inner: [255, 255, 255], under: [255, 255, 255], radius: 4, density: 0, depth: 0 });
+  }
+  const zones: { color: RGB; outline: [number, number][] }[] = own.length
+    ? own
+    : found.zones.map((z, k) => {
+        // In the pixels, the box with a zone's readings cuts its boundary, and the line round the zone has its true colour.
+        const outline = straight(r, uncovered(z.outline, cards, S));
+        // The line round a zone has the colour of the box with its readings.
+        const card = cards.find((c) => saturation(c.color) >= 60 && hueGap(c.color, z.color) <= 25 && slots.some((s) => s.zone === k && centreIn(s.box, c)));
+        const line = card?.color ?? lineOf(r, outline);
+        if (!line) return { color: z.color, outline };
+        const closed = closedBy(r, plan, line, cards, z.box);
+        const exact = closed ? straight(r, uncovered(closed, cards, S)) : null;
+        const part = exact ? areaOf(exact) / Math.max(1, area(z.box)) : 0;
+        return { color: line, outline: exact && part > 0.4 && part < 4 ? exact : outline };
+      });
+  // A small room can be covered by the box with its readings: its zone is what the line of that box's colour closes.
+  if (!own.length)
+    for (const c of cards) {
+      if (saturation(c.color) < 60) continue;
+      if (zones.some((z) => hueGap(z.color, c.color) <= 8)) continue;
+      const outline = closedBy(r, window(c, 120 * S), c.color, cards);
+      if (outline) zones.push({ color: c.color, outline: straight(r, uncovered(outline, [c], S)) });
+    }
+  // Two parts of one zone, told apart in the pixels, have one line around them both: they are one.
+  if (!own.length)
+    for (let k = zones.length - 1; k >= 0; k--) {
+      const twin = zones.findIndex((o, j) => j !== k && hueGap(o.color, zones[k].color) <= 8 && areaOf(o.outline) >= areaOf(zones[k].outline) && insideOutline(o.outline, ...middleOf(zones[k].outline)));
+      if (twin < 0) continue;
+      for (const s of slots) s.zone = s.zone === k ? (twin > k ? twin - 1 : twin) : s.zone > k ? s.zone - 1 : s.zone;
+      zones.splice(k, 1);
+    }
+  ownSlots(slots, zones, [...boxes, ...cards], names);
   const inSlot = (l: PxBox) => slots.some((s) => centreIn(l, s.box));
   const candidates = names.filter((l) => !inSlot(l));
-  const mid = (l: PxBox): [number, number] => [(l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2];
   const zoneOfLine = (l: PxBox) => zones.findIndex((z) => insideOutline(z.outline, ...mid(l)));
   const nameOf = new Map<number, Line>();
   const used = new Set<Line>();
@@ -901,10 +877,15 @@ async function planAreas(r: Raster, plan: PxBox, allLines: Line[], raw: Word[], 
     const same = zoneAreas.filter((o) => o.name && o.name.toLowerCase() === a.name.toLowerCase());
     if (same.length > 1 && same[0] !== a) a.name = clip(`${a.name} ${same.indexOf(a) + 1}`);
   }
-  // Zones with no name are numbered after the named ones.
+  // A zone with no name takes the one that the legend gives its colour; else they are numbered after the named ones.
   let n = 0;
   for (const a of zoneAreas) {
     if (a.name) continue;
+    const said = legendName(key0, a.z.color, zoneAreas.map((o) => o.name));
+    if (said) {
+      a.name = said;
+      continue;
+    }
     do n++;
     while (zoneAreas.some((o) => o.name.toLowerCase() === `zone ${n}`));
     a.name = `Zone ${n}`;

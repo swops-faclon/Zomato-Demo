@@ -25,7 +25,7 @@ import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, floor4Widgets, rowWidget, vrvWi
 import { elementTime, popupReady, type ElementSettingsView } from "@/services/dashboard/elementConfig";
 import { designVrvUnit, floor4VrvUnits, popupUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
 import { designAreaZoneConfig, floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
-import { areaHumidityWidget, areaWidget, type DesignUnitKind } from "@/services/dashboard/design";
+import { areaHumidityWidget, areaWidget, itemName, type DesignUnitKind } from "@/services/dashboard/design";
 import { yogaSlug } from "@/services/dashboard/yoga";
 import { comparisonPeriod, presetPeriod, type Period } from "@/services/dashboard/period";
 import type { TimeSelection } from "@/components/dashboard/TimePicker";
@@ -103,7 +103,9 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   // Where the plan of a design floor is across the page: the row of its zones and EDIT FLOOR LAYOUT is over it.
   const [planPlace, setPlanPlace] = useState<{ left: number; width: number } | null>(null);
   const keepPlanPlace = useCallback((next: { left: number; width: number } | null) => setPlanPlace((old) => (old?.left === next?.left && old?.width === next?.width ? old : next)), []);
-  const designLegend = (design?.areas ?? []).flatMap((a) => (a.zone ? [{ label: a.name, color: zoneAccent(a.zone.color) }] : []));
+  // A design that draws its plan in a card with its own legend of the zones has both there: no second row above it.
+  const ownLegend = !!design?.planCard && !!design.legend?.zones;
+  const designLegend = (ownLegend ? [] : design?.areas ?? []).flatMap((a) => (a.zone ? [{ label: a.name, color: zoneAccent(a.zone.color) }] : []));
   // EDIT FLOOR LAYOUT of a design floor: where the 5th floor has it, at the right of the zones' names.
   const zoneEdit =
     floor && live && mayEdit && designPlan ? (
@@ -316,7 +318,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const closeSource = useCallback(() => setOpenSource(null), []);
   // A row of the energy table, or a meter of a design's energy card (one feed).
   const designMeter = design?.sections.flatMap((s) => (s.kind === "energy" ? s.items : [])).find((i) => i.id === openSource);
-  const sourceRow = designMeter ?? layout.energy.rows.find((r) => r.id === openSource);
+  const sourceRow = (designMeter ? { ...designMeter, label: itemName(designMeter) } : undefined) ?? layout.energy.rows.find((r) => r.id === openSource);
   const [trendOpen, setTrendOpen] = useState<{ title: string; parts: [id: string, label: string, unit: string][] } | null>(null);
   const closeTrend = useCallback(() => setTrendOpen(null), []);
   const trendLines = useMemo<TrendLine[]>(
@@ -390,7 +392,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const openRow = (rowId: string) => {
     if (customPopup([rowId, rowWidget(rowId, "eb"), rowWidget(rowId, "dg")])) return;
     const meter = design?.sections.flatMap((s) => (s.kind === "energy" ? s.items : [])).find((i) => i.id === rowId);
-    if (meter && ofCluster(rowId)) return setTrendOpen({ title: meter.label, parts: [[rowId, meter.label, "kWh"]] });
+    if (meter && ofCluster(rowId)) return setTrendOpen({ title: itemName(meter), parts: [[rowId, itemName(meter), "kWh"]] });
     if (ofCluster(rowWidget(rowId, "eb"), rowWidget(rowId, "dg"))) return setTrendOpen({ title: layout.energy.rows.find((r) => r.id === rowId)?.label ?? rowId, parts: [[rowWidget(rowId, "eb"), "EB", "kWh"], [rowWidget(rowId, "dg"), "DG", "kWh"]] });
     // The same pop-up as the 5th floor's source table; each row remembers its own chart settings.
     setEnergyPrefs((all) => (all[rowId] ? all : { ...all, [rowId]: defaultEnergyPrefs(Date.now()) }));
@@ -426,7 +428,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const vrvIndex = layout.vrv.findIndex((u) => u.id === openVrvUnit);
   // A VRV tile of a design's units card: its own reading is the room temperature.
   const designVrv = design && openVrvUnit ? design.sections.flatMap((s) => s.items).find((i) => i.id === openVrvUnit) : undefined;
-  const vrvShown: VrvUnit | null = designVrv ? designVrvUnit(designVrv.id, designVrv.label, mapping[designVrv.id] ? values : {}, ahus.vrv) : vrvIndex >= 0 ? vrvUnits[vrvIndex] : null;
+  const vrvShown: VrvUnit | null = designVrv ? designVrvUnit(designVrv.id, itemName(designVrv), mapping[designVrv.id] ? values : {}, ahus.vrv) : vrvIndex >= 0 ? vrvUnits[vrvIndex] : null;
   // The OFF history of a Yoga location of a design (with pop-up settings), as the 5th floor's Yoga card opens it.
   const [openYogaHistory, setOpenYogaHistory] = useState<string | null>(null);
   const [yogaPrefs, setYogaPrefs] = useState<Record<string, YogaOffPrefs>>({});
@@ -518,15 +520,15 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
             </div>
           ) : null}
           <Panel testId="design-floor-panel" className="flex-1 !p-5">
-            {designLegend.length || zoneEdit ? (
+            {designLegend.length || (zoneEdit && !design.planCard) ? (
               // As on the 5th floor: over the floor plan, the zones' names at its left and EDIT FLOOR LAYOUT at its
               // right (not over the cards beside the plan).
               <div data-testid="design-plan-bar" style={planPlace ? { marginLeft: planPlace.left, width: planPlace.width } : undefined} className="mb-3 flex max-w-full shrink-0 flex-wrap items-start justify-between gap-3 self-start [&>ul]:mb-0 [&>ul]:min-w-0 [&>ul]:shrink">
                 {designLegend.length ? <ZoneLegend zones={designLegend} testId="design-zones-legend" /> : <span />}
-                {zoneEdit}
+                {design.planCard ? null : zoneEdit}
               </div>
             ) : null}
-            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => { if (parts.length !== 1 || !customPopup([parts[0][0]])) setTrendOpen({ title, parts }); }} popups={designPopups} onPlanPlace={keepPlanPlace} />
+            <DesignedFloor design={design} image={image} name={info.name} mapping={mapping} values={values} loading={loading} live={live} yoga={ahus.yoga} earlierLabel={earlier.label} onOpen={(title, parts) => { if (parts.length !== 1 || !customPopup([parts[0][0]])) setTrendOpen({ title, parts }); }} popups={designPopups} onPlanPlace={keepPlanPlace} planTool={design.planCard ? zoneEdit : null} />
           </Panel>
         </>
       ) : (

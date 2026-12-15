@@ -1,4 +1,4 @@
-import type { FloorDesign } from "./design";
+import { itemName, type DesignSection, type FloorDesign } from "./design";
 
 /**
  * The types of equipment the locations page counts (AHU, CSU, VRV, …), named from what each floor keeps: the
@@ -47,7 +47,7 @@ export function designKinds(design: FloorDesign): EquipmentKinds {
   const kinds: EquipmentKinds = {};
   for (const s of design.sections) {
     if (s.kind === "energy") {
-      if (!WATER.test(s.title)) addKind(kinds, "Energy meter", s.items.length);
+      if (!WATER.test(s.title)) addKind(kinds, "Energy meter", metersOf(s));
     } else if (s.kind === "fields") {
       // A BTU meter reads a flow too; any other card of water readings (Flow Rate, Totaliser) is water, whatever
       // its title ("AHU No.3": the water meter at an AHU).
@@ -63,6 +63,17 @@ export function designKinds(design: FloorDesign): EquipmentKinds {
     }
   }
   return kinds;
+}
+
+/**
+ * The meters of an energy card: every tile, but in a card that has its own totals (a table of meters, one figure) the
+ * rows of the table, once each, and never a total.
+ */
+function metersOf(s: DesignSection): number {
+  if (!s.noTotal) return s.items.length;
+  const rows = new Set(s.items.flatMap((i) => (i.group ? [i.group] : [])));
+  const names = rows.size ? [...rows] : s.items.length > 1 ? s.items.map(itemName) : [];
+  return names.filter((n) => !/\btotal\b/i.test(n)).length;
 }
 
 /** Adds `count` items of `kind`. */

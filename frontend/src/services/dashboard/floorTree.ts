@@ -7,7 +7,7 @@
  * with no other step, because nothing of it is kept a second time. Every zone, equipment and parameter is known by the
  * id it has on the dashboard, never by its name.
  */
-import { areaHumidityWidget, areaWidget, designUnitKind } from "./design";
+import { areaHumidityWidget, areaWidget, designUnitKind, itemName, type DesignItem, type DesignSection } from "./design";
 import { FLOOR4_PLAN_VIEW as VIEW, rowWidget, vrvWidget, yogaWidget, zoneWidget, type Floor4Layout, type Floor4Mapping, type Floor4Source } from "./floor4";
 import { insidePoints, areaOf, MODEL_W, type FloorModel, type ModelPlace, type Pt } from "./floorModel";
 import { zoneAccent } from "./zoneColors";
@@ -46,6 +46,8 @@ export interface TreeCard {
   title: string;
   kind: "energy" | "units" | "fields";
   equipment: string[];
+  /** An energy card with its own totals among its elements: they are not added up again. */
+  noTotal?: true;
 }
 export interface FloorTree {
   zones: TreeZone[];
@@ -62,13 +64,17 @@ export function floorTree(layout: Floor4Layout, mapping: Floor4Mapping = {}): Fl
     const cards: TreeCard[] = [];
     for (const s of design.sections) {
       const of = { card: s.id, cardTitle: s.title };
-      // A card of readings is one piece of equipment; a tile of any other card is one for itself.
+      // A card of readings is one piece of equipment, or one for each unit it names (FM 1, FM 2); a row of an energy
+      // table is one meter with a reading for each column; a tile of any other card is one for itself.
+      const groups = s.kind === "units" ? [] : groupsOf(s);
       const mine: TreeEquipment[] =
-        s.kind === "fields"
+        groups.length
+          ? groups.map((g) => ({ id: g.items[0].id, label: g.name, kind: s.kind === "energy" ? ("meter" as const) : /btu|flow|water/i.test(s.title) ? ("btu" as const) : ("other" as const), ...of, parameters: g.items.map((i) => (s.kind === "energy" ? parameter(i.id, g.named ? i.label : "Energy used", "kWh") : parameter(i.id, i.label))) }))
+          : s.kind === "fields"
           ? [{ id: s.id, label: s.title, kind: /btu|flow|water/i.test(s.title) ? "btu" : "other", ...of, parameters: s.items.map((i) => parameter(i.id, i.label)) }]
-          : s.items.map((i) => ({ id: i.id, label: i.label, kind: s.kind === "energy" ? ("meter" as const) : (designUnitKind(s, i) ?? ("other" as const)), ...of, parameters: [s.kind === "energy" ? parameter(i.id, "Energy used", "kWh") : parameter(i.id, READING[designUnitKind(s, i) ?? "other"])] }));
+          : s.items.map((i) => ({ id: i.id, label: itemName(i), kind: s.kind === "energy" ? ("meter" as const) : (designUnitKind(s, i) ?? ("other" as const)), ...of, parameters: [s.kind === "energy" ? parameter(i.id, "Energy used", "kWh") : parameter(i.id, READING[designUnitKind(s, i) ?? "other"])] }));
       equipment.push(...mine);
-      cards.push({ id: s.id, title: s.title, kind: s.kind, equipment: mine.map((e) => e.id) });
+      cards.push({ id: s.id, title: s.title, kind: s.kind, equipment: mine.map((e) => e.id), ...(s.noTotal ? { noTotal: true as const } : {}) });
     }
     return {
       zones: design.areas.map((a) => ({ id: a.id, name: a.name, color: zoneAccent(a.zone?.color ?? "#2BB8B0"), outline: a.zone?.outline ?? [], at: [a.box.x + a.box.w / 2, a.box.y + a.box.h / 2], parameters: [parameter(areaWidget(a.id), "Temperature", "°C"), parameter(areaHumidityWidget(a.id), "Humidity", "%")] })),
@@ -92,6 +98,18 @@ export function floorTree(layout: Floor4Layout, mapping: Floor4Mapping = {}): Fl
   };
 }
 const READING: Record<string, string> = { ahu: "Run status", csu: "Run status", ups: "Run status", vrv: "Room temperature", yoga: "Reading", other: "Reading" };
+
+/** The places of a card that has groups (the rows of its table, the units over its readings), by group; a place with none is for itself. No group: none. */
+function groupsOf(s: DesignSection): { name: string; named: boolean; items: DesignItem[] }[] {
+  if (!s.items.some((i) => i.group)) return [];
+  const out: { name: string; named: boolean; items: DesignItem[] }[] = [];
+  for (const i of s.items) {
+    const same = i.group ? out.find((g) => g.named && g.name === i.group) : undefined;
+    if (same) same.items.push(i);
+    else out.push({ name: i.group ?? i.label, named: !!i.group, items: [i] });
+  }
+  return out;
+}
 
 /** How the dashboard's plan lies on the model: the plan of a design fills its box; a standard layout's picture is drawn whole in its view. */
 export interface PlanMap {

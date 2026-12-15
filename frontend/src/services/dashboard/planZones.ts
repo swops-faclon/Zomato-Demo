@@ -39,6 +39,8 @@ export interface PlanSlot {
   textX: number;
   /** The zone it stands on (index in zones), or -1. */
   zone: number;
+  /** The whole white box it is in: one box can hold a name and both readings. */
+  card?: PxBox;
 }
 /** A word or line of text read on the plan, as the reader gives it. */
 export interface PlanText {
@@ -414,7 +416,12 @@ export function findPlanZones(px: PlanPixels, region: PxBox, texts: PlanText[] =
   });
   // A box whose zone gave no boundary stands on no zone.
   for (const s of slots) if (s.zone >= zones.length) s.zone = -1;
-  return { zones, slots: slots.map(({ kind, box, textX, zone }) => ({ kind, box, textX, zone })) };
+  const card = (b: PxBox): PxBox => {
+    const [cx0, cy0] = g.back(b.x0, b.y0);
+    const [cx1, cy1] = g.back(b.x1 + 1, b.y1 + 1);
+    return { x0: cx0, y0: cy0, x1: cx1, y1: cy1 };
+  };
+  return { zones, slots: slots.map(({ kind, box, textX, zone, g: whole }) => ({ kind, box, textX, zone, card: card(whole) })) };
 }
 
 /** Grows (true) or shrinks (false) a grid of cells by one cell. */

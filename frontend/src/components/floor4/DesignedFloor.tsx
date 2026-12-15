@@ -1,129 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { RunStatusBadge } from "@/components/dashboard/AhuCsuCard";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import { formatNumber } from "@/components/dashboard/format";
 import { ICONS } from "@/components/dashboard/icons";
-import { StatusSummary } from "@/components/dashboard/StatusSummary";
-import { areaHumidityWidget, areaWidget, designUnitKind, isStatusUnit, type DesignArea, type DesignItem, type DesignReading, type DesignSection, type DesignStatus, type DesignUnitKind, type FloorDesign } from "@/services/dashboard/design";
+import { areaHumidityWidget, areaWidget, type DesignArea, type DesignReading, type DesignStatus, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Mapping, Floor4Values } from "@/services/dashboard/floor4";
-import { runState, upsState, type RunState } from "@/services/dashboard/runStatus";
 import type { YogaLocation } from "@/services/dashboard/types";
 import { temperatureStatus } from "@/services/dashboard/zone";
 import { zoneAccent } from "@/services/dashboard/zoneColors";
-
-/** A trend pop-up: its title and the elements it draws (id, name, unit). */
-export type OpenTrend = (title: string, parts: [id: string, label: string, unit: string][]) => void;
-
-/** The 5th floor's pop-ups, opened by the page: a name on the plan (zone), a tile of an energy card (meter), a unit. */
-export interface DesignPopups {
-  onArea: (id: string) => void;
-  onMeter: (id: string) => void;
-  /** Opens the unit's own pop-up; false when it has none, and its trend opens. */
-  onUnit: (id: string, kind: DesignUnitKind) => boolean;
-}
+import { DesignedCard, type DesignPopups, type OpenTrend, type Shown } from "./DesignedCard";
+import { along, boxAt, even, fitTo, fitWhole, pinned, type Box, type Fit } from "./designFit";
 
 const STATUS_COLOR: Record<DesignStatus, string> = { cold: "#2950DA", normal: "#00A251", hot: "#D92D20" };
 const STATUS_NAME: Record<DesignStatus, string> = { cold: "Cool", normal: "Normal", hot: "Hot" };
 const NOT_MAPPED = "#B8C0CC";
 /** The icons of a reading box the page draws, as on the 5th floor's zone boxes. */
 const READING_ICON = { temperature: { icon: ICONS.thermo, fill: "#D92D20" }, humidity: { icon: ICONS.droplet, fill: "#305EFF" } } as const;
-/** Where a line of text starts: the design gives the top of its letters, the page the top of the line. */
-const textTop = (y: number, size: number) => y - size * 0.17;
-
-/**
- * How the design is laid on the page along one direction (across or down): the floor plan's span keeps the drawing's
- * own scale, the spans before and after it (the cards beside, above or under the plan) take the rest of the room.
- */
-interface Axis {
-  /** Where the plan starts and ends along this direction, in the design's pixels. */
-  a: number;
-  b: number;
-  /** Page pixels per design pixel inside the plan's span, and outside it. */
-  inside: number;
-  outside: number;
-}
-/**
- * The design on the page: `k` is the drawing's scale, the same across and down (the plan, its zones, every text,
- * icon and badge are drawn at it, so nothing is stretched); the boxes (cards, tiles, the legend) are placed and sized
- * by `x` and `y`, which also share out the room the drawing does not take, so the design fills its space.
- */
-interface Fit {
-  k: number;
-  x: Axis;
-  y: Axis;
-  /** The size the design takes on the page, and where it starts across (in the middle when it cannot fill). */
-  w: number;
-  h: number;
-  left: number;
-}
-const along = (ax: Axis, v: number) => (v <= ax.a ? v * ax.outside : v <= ax.b ? ax.a * ax.outside + (v - ax.a) * ax.inside : ax.a * ax.outside + (ax.b - ax.a) * ax.inside + (v - ax.b) * ax.outside);
-const even = (k: number): Axis => ({ a: 0, b: 0, inside: k, outside: k });
-/** A part of the page that is not the plan is not stretched to fill when it is this small a share of the design: the design is centred instead. */
-const SPARE_MIN = 0.1;
-
-/**
- * The design fitted to a space of `width` × `height`. Wide screen: it fills the space, width and height; the plan keeps
- * its proportions at the largest scale that fits, and the cards beside it (across) or above and under it (down) are made
- * wider or taller to take the rest. Narrow screen: one scale, the width of the space, and the page scrolls.
- */
-function fitTo(width: number, height: number, frame: { w: number; h: number }, plan: { x: number; y: number; w: number; h: number } | null | undefined, wide: boolean): Fit | null {
-  const sx = width / frame.w;
-  const sy = height / frame.h;
-  if (!(sx > 0 && sy > 0 && Number.isFinite(sx) && Number.isFinite(sy))) return null;
-  const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
-  const span = (lo: number, len: number, total: number) => ({ a: clamp(lo, total), b: clamp(lo + len, total) });
-  let k = sx;
-  let x = even(sx);
-  let y = even(sx);
-  if (wide && !plan) {
-    // No plan: only boxes, which can take any proportions; their texts are drawn at one scale.
-    k = Math.min(sx, sy);
-    x = even(sx);
-    y = even(sy);
-  } else if (wide && plan) {
-    const across = sx >= sy;
-    k = Math.min(sx, sy);
-    const s = across ? span(plan.x, plan.w, frame.w) : span(plan.y, plan.h, frame.h);
-    const total = across ? frame.w : frame.h;
-    const spare = total - (s.b - s.a);
-    const outside = spare >= total * SPARE_MIN ? ((across ? width : height) - (s.b - s.a) * k) / spare : k;
-    const fill = { ...s, inside: k, outside: Math.max(k, outside) };
-    x = across ? fill : even(k);
-    y = across ? even(k) : fill;
-  }
-  const w = along(x, frame.w);
-  const h = along(y, frame.h);
-  return { k, x, y, w, h, left: Math.max(0, (width - w) / 2) };
-}
-
-type Box = { x: number; y: number; w: number; h: number };
-type Place = { left?: number; right?: number; top?: number; bottom?: number };
-/** A box of the design (from the top left of its parent, which starts at `ox`, `oy` in the design) on the page. */
-function boxAt(fit: Fit, ox: number, oy: number, b: Box): CSSProperties {
-  const X = (v: number) => along(fit.x, v);
-  const Y = (v: number) => along(fit.y, v);
-  return { position: "absolute", left: X(ox + b.x) - X(ox), top: Y(oy + b.y) - Y(oy), width: X(ox + b.x + b.w) - X(ox + b.x), height: Y(oy + b.y + b.h) - Y(oy + b.y) };
-}
-/**
- * Something drawn at the drawing's own scale (a text, an icon, a badge) in a box of the design (`parent`, in the design):
- * placed from the side of the box it is placed from in the design, and, with its height `h`, kept in the same place down.
- * Its own sizes stay the design's; it is scaled as one, so it is never stretched.
- */
-function pinned(fit: Fit, parent: Box, p: Place, h?: number): CSSProperties {
-  const X = (v: number) => along(fit.x, v);
-  const Y = (v: number) => along(fit.y, v);
-  const across: CSSProperties = p.right !== undefined ? { right: X(parent.x + parent.w) - X(parent.x + parent.w - p.right) } : { left: X(parent.x + (p.left ?? 0)) - X(parent.x) };
-  const down: CSSProperties =
-    p.bottom !== undefined
-      ? { bottom: Y(parent.y + parent.h) - Y(parent.y + parent.h - p.bottom) }
-      : h !== undefined
-        ? { top: Y(parent.y + (p.top ?? 0) + h / 2) - Y(parent.y) - (h * fit.k) / 2 }
-        : { top: Y(parent.y + (p.top ?? 0)) - Y(parent.y) };
-  return { position: "absolute", ...across, ...down, transform: `scale(${fit.k})`, transformOrigin: `${p.right !== undefined ? "right" : "left"} ${p.bottom !== undefined ? "bottom" : "top"}` };
-}
-
 /**
  * A floor's page drawn from its uploaded design (design.ts): every card, tile, the plan, its legend and
  * the names on it in the design's own places and colours. On a wide screen it fills the space of the page, width and
@@ -149,6 +42,7 @@ export function DesignedFloor({
   onOpen,
   popups,
   onPlanPlace,
+  planTool,
 }: {
   design: FloorDesign;
   image: string | null;
@@ -166,6 +60,8 @@ export function DesignedFloor({
   popups: DesignPopups;
   /** Where the floor plan is across the page (from the left of this drawing, and its width, in pixels): the zones' row above it lines up with it. */
   onPlanPlace?: (place: { left: number; width: number } | null) => void;
+  /** A button of the floor plan, shown in its card when the design draws one around it (at the right of the legend's row). */
+  planTool?: ReactNode;
 }) {
   const space = useRef<HTMLDivElement>(null);
   // How the design is laid on the page (fitTo); null until the space is measured.
@@ -174,6 +70,8 @@ export function DesignedFloor({
   const plan = design.plan;
   const [planX, planY, planW, planH] = plan ? [plan.x, plan.y, plan.w, plan.h] : [0, 0, 0, 0];
   const hasPlan = !!plan;
+  // A design whose plan has a card of its own is drawn whole, in its own proportions (fitWhole).
+  const { planCard, legend } = design;
   useEffect(() => {
     const el = space.current;
     if (!el) return;
@@ -181,18 +79,18 @@ export function DesignedFloor({
       const width = el.clientWidth;
       const height = el.clientHeight;
       const wide = window.matchMedia("(min-width: 1024px)").matches && height > 120;
-      const next = fitTo(width, height, { w: frame.w, h: frame.h }, hasPlan ? { x: planX, y: planY, w: planW, h: planH } : null, wide) ?? { k: 1, x: even(1), y: even(1), w: frame.w, h: frame.h, left: 0 };
+      const next = (wide && planCard && plan ? fitWhole(width, height, frame, planCard.box, plan, legend?.box ?? null) : null) ?? fitTo(width, height, { w: frame.w, h: frame.h }, hasPlan ? { x: planX, y: planY, w: planW, h: planH } : null, wide) ?? { k: 1, x: even(1), y: even(1), w: frame.w, h: frame.h, left: 0 };
       setMeasured((now) => (now && JSON.stringify(now) === JSON.stringify(next) ? now : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [frame.w, frame.h, hasPlan, planX, planY, planW, planH]);
+  }, [frame, hasPlan, plan, planCard, legend, planX, planY, planW, planH]);
   const fit: Fit = measured ?? { k: 1, x: even(1), y: even(1), w: frame.w, h: frame.h, left: 0 };
   useEffect(() => {
     if (!onPlanPlace) return;
-    onPlanPlace(measured && plan ? { left: Math.round(measured.left + along(measured.x, plan.x)), width: Math.round(plan.w * measured.k) } : null);
+    onPlanPlace(measured && plan ? { left: Math.round(measured.left + (measured.plan?.left ?? along(measured.x, plan.x))), width: Math.round(plan.w * (measured.plan?.k ?? measured.k)) } : null);
   }, [measured, plan, onPlanPlace]);
   // The plan, its zones, names and reading boxes are drawn as one at the drawing's scale, from the plan's place on the page.
   const planBox: Box = plan ?? { x: 0, y: 0, w: frame.w, h: frame.h };
@@ -237,7 +135,8 @@ export function DesignedFloor({
         style={{ position: "relative", width: fit.w, height: fit.h, background: frame.fill, visibility: measured === null ? "hidden" : "visible" }}
         className="shrink-0 overflow-hidden"
       >
-        <div data-testid="design-plan-layer" style={{ position: "absolute", left: along(fit.x, planBox.x), top: along(fit.y, planBox.y), width: planBox.w, height: planBox.h, transform: `scale(${fit.k})`, transformOrigin: "top left" }}>
+        {planCard ? <div data-testid="design-plan-card" style={{ ...boxAt(fit, 0, 0, planCard.box), background: planCard.fill ?? undefined, border: planCard.border ? `1px solid ${planCard.border}` : undefined, borderRadius: planCard.radius * fit.k }} /> : null}
+        <div data-testid="design-plan-layer" data-scale={fit.plan?.k ?? fit.k} style={{ position: "absolute", left: fit.plan?.left ?? along(fit.x, planBox.x), top: fit.plan?.top ?? along(fit.y, planBox.y), width: planBox.w, height: planBox.h, transform: `scale(${fit.plan?.k ?? fit.k})`, transformOrigin: "top left" }}>
           {/* The design's own coordinates, from its top left; it takes no room, so it is never in the way of the cards. */}
           <div style={{ position: "absolute", left: -planBox.x, top: -planBox.y, width: 0, height: 0 }}>
           {design.plan ? (
@@ -304,7 +203,7 @@ export function DesignedFloor({
                 onMouseLeave={a.zone ? () => setHover((h) => (h === a.id ? null : h)) : undefined}
                 style={{ position: "absolute", left: a.box.x - 18, top: a.box.y - 4, width: a.box.w + 22, height: a.box.h + 8, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
               >
-                <span aria-hidden style={{ position: "absolute", left: 2, top: 4 + line / 2 - 5, width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #fff" }} />
+                {planCard && a.slots ? null : <span aria-hidden style={{ position: "absolute", left: 2, top: 4 + line / 2 - 5, width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: "0 0 0 2px #fff" }} />}
                 {a.showName ? (
                   // A zone whose name is not on the picture: the page writes it.
                   <span data-testid={`design-area-name-${a.id}`} style={{ position: "absolute", left: 18, top: 4, height: a.box.h, display: "flex", alignItems: "center", fontSize: Math.max(10, Math.min(16, a.box.h * 0.85)), fontWeight: 700, whiteSpace: "nowrap", color: a.zone ? zoneAccent(a.zone.color) : "#344054" }}>{a.name}</span>
@@ -364,7 +263,7 @@ export function DesignedFloor({
         </div>
         {design.legend ? (
           <div data-testid="design-legend" style={{ ...boxAt(fit, 0, 0, design.legend.box), background: design.legend.fill, border: design.legend.border ? `1px solid ${design.legend.border}` : undefined, borderRadius: design.legend.radius * fit.k, overflow: "hidden" }}>
-            <div style={{ ...pinned(fit, design.legend.box, { left: 0, top: 0 }, design.legend.box.h), height: design.legend.box.h, display: "flex", alignItems: "center", gap: 12, padding: "0 14px", fontSize: design.legend.text.size, color: design.legend.text.color, whiteSpace: "nowrap" }}>
+            <div style={{ ...pinned(fit, design.legend.box, { left: 0, top: 0 }, design.legend.box.h), height: design.legend.box.h, display: "flex", alignItems: "center", gap: 12, padding: "0 14px", fontSize: design.legend.text.size, fontWeight: design.legend.text.weight, color: design.legend.text.color, whiteSpace: "nowrap" }}>
               <span>{design.legend.title}:</span>
               {design.legend.items.map((i) => (
                 <span key={i.label} data-testid="design-legend-item" data-status={i.status ?? ""} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -377,130 +276,14 @@ export function DesignedFloor({
             </div>
           </div>
         ) : null}
+        {planTool && planCard ? (
+          // On the legend's row, at the right of the plan's card, as on the 5th floor.
+          <div data-testid="design-plan-tool" style={{ position: "absolute", right: fit.w - along(fit.x, planCard.box.x + planCard.box.w) + 14, top: legend && legend.box.y < planBox.y ? along(fit.y, legend.box.y + legend.box.h / 2) : along(fit.y, planCard.box.y) + 24, transform: "translateY(-50%)" }}>{planTool}</div>
+        ) : null}
         {design.sections.map((s) => (
-          <Card key={s.id} fit={fit} section={s} shown={shown} values={values} mapping={mapping} live={live} yoga={yoga} earlierLabel={earlierLabel} onOpen={onOpen} popups={popups} />
+          <DesignedCard key={s.id} fit={fit} section={s} shown={shown} values={values} mapping={mapping} live={live} yoga={yoga} earlierLabel={earlierLabel} onOpen={onOpen} popups={popups} />
         ))}
       </div>
     </div>
-  );
-}
-
-type Shown = (id: string, unit?: string, digits?: number) => { text: string; tone: "empty" | "value" | "image"; title: string; /** Image mode: the image to show now (null: none). */ image?: string | null };
-
-/** A figure in a tooltip, the way the tiles write it. */
-const figure = (n: number) => formatNumber(n, Math.abs(n) >= 1000 ? 0 : 2);
-/** An energy figure compared with the earlier period, as the 5th floor's cards compare theirs: the earlier figure and the change. */
-function compared(now: number | null, before: number | null | undefined, earlierLabel: string): string {
-  if (now === null || before === null || before === undefined) return "";
-  const change = before === 0 ? "" : ` (${now >= before ? "▲" : "▼"} ${formatNumber((Math.abs(now - before) / Math.abs(before)) * 100, 1)}%)`;
-  return ` · ${earlierLabel}: ${figure(before)} kWh${change}`;
-}
-
-/**
- * The ON / OFF state of a unit's tile, by the 5th floor's rules: an AHU or a CSU is ON at 1 and OFF at 0 (else N/A),
- * a UPS is ON from 1 up and OFF otherwise. undefined: the tile has no state to show (not such a unit, not mapped, not read yet).
- */
-function stateOf(kind: DesignUnitKind | null, id: string, mapping: Floor4Mapping, values: Floor4Values): RunState | null | undefined {
-  if (!isStatusUnit(kind) || !mapping[id] || !values[id] || values[id].image !== undefined) return undefined;
-  return kind === "ups" ? upsState(values[id].value) : runState(values[id].value);
-}
-
-function Card({ fit, section: s, shown, values, mapping, live, yoga, earlierLabel, onOpen, popups }: { fit: Fit; section: DesignSection; shown: Shown; values: Floor4Values; mapping: Floor4Mapping; live: boolean; yoga: Record<string, YogaLocation>; earlierLabel: string; onOpen: OpenTrend; popups: DesignPopups }) {
-  const energy = s.kind === "energy";
-  const unit = energy ? "kWh" : "";
-  // An energy card's header shows its meters added up, and the earlier period's when every one of them has it.
-  const counted = s.items.filter((i) => mapping[i.id] && typeof values[i.id]?.value === "number");
-  const total = counted.length ? counted.reduce((a, i) => a + (values[i.id].value as number), 0) : null;
-  const earlierTotal = counted.length && counted.every((i) => typeof values[i.id].previous === "number") ? counted.reduce((a, i) => a + (values[i.id].previous as number), 0) : null;
-  const kinds = s.items.map((i) => designUnitKind(s, i));
-  const states = s.items.map((i, n) => stateOf(kinds[n], i.id, mapping, values));
-  // The header counts the AHUs, CSUs and UPSs that are mapped and read, as the 5th floor's status cards do.
-  const counts = states.filter((st): st is RunState | null => st !== undefined);
-  const icon = s.head.icon;
-  const tall = s.head.h >= s.head.titleY + s.head.text.size * 2.8;
-  const totalSize = tall ? Math.min(26, Math.max(18, s.head.h * 0.28)) : Math.max(14, s.head.text.size);
-  const totalPlace: Place = tall
-    ? { left: s.head.titleX, top: s.head.titleY + s.head.text.size * 1.55 }
-    : { right: icon ? s.box.w - icon.box.x + 10 : 14, top: s.head.h / 2 - totalSize * 0.6 };
-  // The card's icon stays at the side of the header it is drawn at.
-  const iconPlace: Place | null = icon ? { ...(icon.box.x + icon.box.w / 2 > s.box.w / 2 ? { right: s.box.w - icon.box.x - icon.box.w } : { left: icon.box.x }), top: icon.box.y } : null;
-  return (
-    <section data-testid={`design-card-${s.id}`} data-title={s.title} data-kind={s.kind} data-items={s.items.length} aria-label={s.title} style={{ ...boxAt(fit, 0, 0, s.box), background: s.fill, border: s.border ? `1px solid ${s.border}` : undefined, borderRadius: s.radius * fit.k, overflow: "hidden" }}>
-      <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: along(fit.y, s.box.y + s.head.h) - along(fit.y, s.box.y), background: s.head.fill ?? undefined }}>
-        <h3 style={{ ...pinned(fit, s.box, { left: s.head.titleX, top: textTop(s.head.titleY, s.head.text.size) }, s.head.text.size * 1.2), margin: 0, fontSize: s.head.text.size, lineHeight: 1.2, fontWeight: 500, color: s.head.text.color, whiteSpace: "nowrap" }}>{s.title}</h3>
-        {energy ? (
-          <button
-            type="button"
-            data-testid={`design-total-${s.id}`}
-            title={`${s.title}: the meters of the card added up, over the time range${compared(total, earlierTotal, earlierLabel)}`}
-            data-previous={earlierTotal ?? ""}
-            onClick={() => onOpen(`${s.title} · Total`, s.items.map((i): [string, string, string] => [i.id, i.label, "kWh"]))}
-            style={{ ...pinned(fit, s.box, totalPlace, totalSize * 1.2), background: "transparent", border: 0, padding: 0, cursor: "pointer", fontSize: totalSize, lineHeight: 1.2, fontWeight: 600, color: total === null ? "#A0A7B4" : "#2B2B2B", whiteSpace: "nowrap" }}
-          >
-            {total === null ? "—" : `${formatNumber(total, total >= 1000 ? 0 : 2)} kWh`}
-          </button>
-        ) : null}
-        {live && counts.length ? (
-          <span style={{ ...pinned(fit, s.box, { right: icon ? s.box.w - icon.box.x + 10 : 14, top: textTop(s.head.titleY, s.head.text.size) + s.head.text.size * 0.6 - 10 }, 20), display: "flex" }}>
-            <StatusSummary testId={`design-summary-${s.id}`} states={counts} />
-          </span>
-        ) : null}
-        {icon && iconPlace ? (
-          // eslint-disable-next-line @next/next/no-img-element -- the card's icon as the design draws it (a small data: picture)
-          <img src={icon.src} alt="" aria-hidden draggable={false} style={{ ...pinned(fit, s.box, iconPlace, icon.box.h), width: icon.box.w, height: icon.box.h }} />
-        ) : null}
-      </div>
-      {s.items.map((item, n) => {
-        const kind = kinds[n];
-        const trend = () => onOpen(s.kind === "fields" ? `${s.title} · ${item.label}` : item.label, [[item.id, item.label, unit]]);
-        const v = values[item.id];
-        let value: ReturnType<Shown> = shown(item.id, unit);
-        // A Yoga location with pop-up settings shows its purifiers ON and OFF, as the 5th floor's Yoga card.
-        const place = kind === "yoga" ? yoga[item.id] : undefined;
-        if (place && live) {
-          const whole = place.missing === 0 && place.on !== null && place.off !== null;
-          value = { text: whole ? `${place.on} ON · ${place.off} OFF` : "N/A", tone: "value", title: whole ? `${item.label}: ${place.on} ON, ${place.off} OFF of ${place.purifiers.length}` : `${item.label}: ${place.missing} purifier(s) with no recent reading, so the counts are not shown` };
-        } else if (energy && value.tone === "value") {
-          value = { ...value, title: `${item.label}: ${value.text}${compared(v?.value ?? null, v?.previous, earlierLabel)}` };
-        }
-        // A unit with its own pop-up opens it; one without opens its trend.
-        const open = energy ? () => popups.onMeter(item.id) : kind ? () => { if (!popups.onUnit(item.id, kind)) trend(); } : trend;
-        return <Tile key={item.id} fit={fit} section={s} item={item} value={value} state={states[n]} live={live} previous={energy ? v?.previous : undefined} onOpen={open} />;
-      })}
-    </section>
-  );
-}
-
-function Tile({ fit, section: s, item, value, state, live, previous, onOpen }: { fit: Fit; section: DesignSection; item: DesignItem; value: ReturnType<Shown>; /** An AHU's, CSU's or UPS's ON / OFF (null: N/A); undefined: the tile shows its reading. */ state: RunState | null | undefined; live: boolean; /** An energy meter's figure for the earlier period. */ previous: number | null | undefined; onOpen: () => void }) {
-  const { box, text } = item;
-  // A name written in the middle of its tile has its value at the right; a name at the top has its value under it.
-  const centred = Math.abs(item.labelY + text.size * 0.36 - box.h / 2) < box.h * 0.22;
-  const size = centred ? Math.max(14, text.size) : Math.min(Math.max(text.size * 1.6, 18), box.h * 0.32);
-  const at: Place = centred ? { right: Math.max(10, item.labelX), top: box.h / 2 - size * 0.6 } : { left: item.labelX, bottom: Math.max(8, Math.min(item.labelY, box.h * 0.2)) };
-  const whole = s.box.w === box.w && s.box.h === box.h && box.x === 0 && box.y === 0;
-  // The tile in the design, from its top left.
-  const tile: Box = { x: s.box.x + box.x, y: s.box.y + box.y, w: box.w, h: box.h };
-  // A unit that is OFF is lit amber with an outline, as on the 5th floor.
-  const off = live && state === "off";
-  // Image mode: the image takes the part of the tile its value has (at the right of a name in the middle, else under the name).
-  const under = whole ? s.head.h + 4 : item.labelY + text.size * 1.35;
-  const pictureBox: Box = centred && !whole ? { x: box.w * 0.5, y: box.h * 0.12, w: box.w * 0.5 - Math.max(10, item.labelX), h: box.h * 0.76 } : { x: whole ? s.head.titleX : item.labelX, y: under, w: box.w - 2 * (whole ? s.head.titleX : item.labelX), h: Math.max(8, box.h - under - 8) };
-  return (
-    <button
-      type="button"
-      data-testid={`design-item-${item.id}`}
-      data-label={item.label}
-      data-mapped={value.tone !== "empty" || value.text === "…" || state !== undefined}
-      data-status={state === undefined ? "" : (state ?? "unavailable")}
-      data-previous={previous ?? ""}
-      onClick={onOpen}
-      title={value.tone === "image" ? `${item.label}: ${value.title}` : state !== undefined ? `${item.label}: ${state ? state.toUpperCase() : "N/A"}` : value.title || `${item.label}: ${value.text}`}
-      style={{ ...boxAt(fit, s.box.x, s.box.y, box), background: off ? "#FFFBEB" : whole ? "transparent" : s.tile.fill, boxShadow: off ? "inset 0 0 0 1px #FCD34D" : undefined, border: !whole && s.tile.border ? `1px solid ${s.tile.border}` : 0, borderRadius: s.tile.radius * fit.k, padding: 0, cursor: "pointer", textAlign: "left" }}
-    >
-      {whole ? null : <span style={{ ...pinned(fit, tile, { left: item.labelX, top: textTop(item.labelY, text.size) }, text.size * 1.2), fontSize: text.size, lineHeight: 1.2, color: text.color, whiteSpace: "nowrap" }}>{item.label}</span>}
-      <ElementPicture image={value.image} label={item.label} style={{ ...boxAt(fit, tile.x, tile.y, pictureBox), objectPosition: centred && !whole ? "right center" : "left center" }}>
-      <span data-testid={`design-value-${item.id}`} style={{ ...pinned(fit, tile, whole ? { left: s.head.titleX, top: s.head.h + 4 } : at, (whole ? 24 : size) * 1.2), fontSize: whole ? 24 : size, lineHeight: 1.2, fontWeight: 600, color: value.tone === "value" ? "#2B2B2B" : "#A0A7B4", whiteSpace: "nowrap", ...(state !== undefined ? { display: "flex", alignItems: "center" } : {}) }}>{state !== undefined ? <RunStatusBadge status={state} /> : value.text}</span>
-      </ElementPicture>
-    </button>
   );
 }

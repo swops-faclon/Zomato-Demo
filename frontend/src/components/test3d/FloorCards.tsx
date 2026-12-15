@@ -25,7 +25,7 @@ export function DesignCards({ tree, items, values, mapping, loading, live, onSys
         const mine = items.filter((i) => i.system === cardSystem(card.id));
         if (!mine.length) return null;
         const mapped = mine.filter((i) => i.mapped);
-        const sum = card.kind === "energy" ? total(mine, values, mapping) : null;
+        const sum = card.kind === "energy" && !card.noTotal ? total(mine, values, mapping) : null;
         const counted = mine.filter((i) => i.equip && STATUS.has(i.equip) && i.mapped);
         const fault = counted.filter((i) => i.tone === "bad").length;
         const note = !mapped.length ? "Not mapped" : loading ? "Loading" : live ? "Live" : "No data";
@@ -43,8 +43,10 @@ export function DesignCards({ tree, items, values, mapping, loading, live, onSys
             ) : null}
             <div className="t3-dcard-rows">
               {mine.flatMap((i) => {
-                // A card of readings is one piece of equipment with a row for each of its readings.
-                const rows: [string, string, string][] = (i.elements?.length ?? 0) > 1 && i.equip !== "vrv" ? tree.equipment.find((e) => e.id === i.ref)!.parameters.map((p) => [p.id, p.name, i.info?.find(([name]) => name === p.name)?.[1] ?? ""]) : [[i.key, i.name, [i.value, i.state].filter(Boolean).join(" · ")]];
+                // A card of readings is one piece of equipment with a row for each of its readings; with more than one
+                // in the card (FM 1, FM 2, the rows of a table), each row says whose reading it is.
+                const of = mine.length > 1 ? `${i.name} · ` : "";
+                const rows: [string, string, string][] = (i.elements?.length ?? 0) > 1 && i.equip !== "vrv" ? tree.equipment.find((e) => e.id === i.ref)!.parameters.map((p) => [p.id, `${of}${p.name}`, i.info?.find(([name]) => name === p.name)?.[1] ?? ""]) : [[i.key, i.name, [i.value, i.state].filter(Boolean).join(" · ")]];
                 // An element in Image mode (EDIT) shows its image in place of a value, as on the dashboard.
                 const picture = (key: string) => values[key === i.key ? (i.elements?.[0] ?? "") : key]?.image;
                 return rows.map(([key, name, text]) => (

@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
-import type { FloorDesign } from "../services/dashboard/design";
+import sharp from "sharp";
+import { designWidgets, itemName, type FloorDesign } from "../services/dashboard/design";
 import type { Floor4Layout } from "../services/dashboard/floor4";
 import type { FloorRecord } from "../services/dashboard/floors";
+import { WHOLE_ELEMENTS, WHOLE_ZONES, wholeDesignSvg } from "./fixtures/wholeDesign";
 
 // A floor added with the picture of its dashboard design: the picture is read on the server (designReader.ts) and
 // the floor's page is drawn from it, in the design's places, with nothing of the standard layout. The test server
@@ -572,5 +574,149 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
   expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(3);
 
   expect((await page.request.delete(`/api/floors/${eight.id}`)).ok()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("signed in: a whole dashboard design (headline cards, a table, units with their own lines, light tiles, a plan in its own card) is read and drawn as it is designed; every element has its own name, and the same is read from a PNG of it", async ({ page, baseURL }) => {
+  test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
+  test.setTimeout(480_000);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
+  const json = async <T,>(url: string) => (await (await page.request.get(url)).json()).data as T;
+  const floors = async () => (await json<{ floors: FloorRecord[] }>("/api/floors")).floors;
+  for (const f of (await floors()).filter((f) => f.name === "9th Floor")) expect((await page.request.delete(`/api/floors/${f.id}`)).ok()).toBe(true);
+  const svg = wholeDesignSvg();
+  const added = await page.request.post("/api/floors", { multipart: { name: "9th Floor", number: "9", image: { name: "whole.svg", mimeType: "image/svg+xml", buffer: svg } } });
+  expect(added.ok(), await added.text()).toBe(true);
+  const floor = (await floors()).find((f) => f.name === "9th Floor")!;
+  const api = `/api/floors/${floor.id}`;
+
+  /** The names of the elements of the cards, and the zones with their legend, as they are read. */
+  const said = (d: FloorDesign) => ({
+    elements: designWidgets(d).map((w) => w.name).filter((n) => !/ · (Temperature|Humidity)$/.test(n)),
+    zones: d.areas.map((a) => [a.name, a.zone?.color, a.zone?.outline.length, Object.keys(a.slots ?? {}).sort().join()]),
+    legend: d.legend?.items.map((i) => [i.label, i.area === d.areas.find((a) => a.name === i.label)?.id]),
+    notes: d.notes,
+  });
+  const readings = "humidity,temperature";
+  const expected = {
+    elements: WHOLE_ELEMENTS,
+    // The legend's order; the Lab is whole, also where the box with its readings covers it.
+    zones: [["Studio", "#1A76F9", 6, readings], ["Lab", "#EC6701", 4, readings], ["Gallery", "#A820D9", 4, readings], ["Dining", "#00A251", 6, readings]],
+    legend: WHOLE_ZONES.map((z) => [z, true]),
+    notes: [],
+  };
+  const { design } = await json<{ design: FloorDesign }>(`${api}/design`);
+  expect(said(design)).toEqual(expected);
+  const section = (title: string) => design.sections.find((s) => s.title === title)!;
+  expect(design.sections.map((s) => [s.title, s.kind, !!s.wash, !!s.head.icon, !!s.noTotal])).toEqual([
+    ["Site Consumption", "energy", true, true, true],
+    ["Peak Load (Now)", "units", true, true, false],
+    ["Mean Temperature", "units", true, true, false],
+    ["Total Energy Use", "energy", false, false, true],
+    ["AHU Status", "units", false, false, false],
+    ["VRV Status", "units", false, false, false],
+    ["Water Meter Status", "fields", false, false, false],
+    ["Smoke Alarm", "units", false, false, false],
+  ]);
+  expect(section("AHU Status").tile.fill).toBe("#F3F4F5");
+  expect(design.planCard?.box).toMatchObject({ x: 0, w: 1120 });
+  const lab = design.areas.find((a) => a.name === "Lab")!.zone!.outline;
+  expect([Math.min(...lab.map((p) => p[0])), Math.max(...lab.map((p) => p[0])), Math.min(...lab.map((p) => p[1])), Math.max(...lab.map((p) => p[1]))].map(Math.round)).toEqual([190, 270, 450, 510]);
+
+  // The page: every box has its place and its share of the page, as designed; the plan and the texts are not stretched.
+  await page.goto(`/gurgaon?floor=${floor.id}`);
+  const drawn = page.getByTestId("designed-floor");
+  await expect(drawn).toBeVisible({ timeout: 60_000 });
+  for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize(size);
+    await expect
+      .poll(() =>
+        page.evaluate((d) => {
+          const root = document.querySelector<HTMLElement>('[data-testid="designed-floor"]')!.getBoundingClientRect();
+          const of = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.getBoundingClientRect();
+          const [sx, sy] = [root.width / d.frame.w, root.height / d.frame.h];
+          const off = [{ id: "design-plan-card", box: d.planCard!.box }, ...d.sections.map((s) => ({ id: `design-card-${s.id}`, box: s.box }))].filter(({ id, box }) => {
+            const r = of(id);
+            return Math.abs(r.left - root.left - box.x * sx) > 1.5 || Math.abs(r.top - root.top - box.y * sy) > 1.5 || Math.abs(r.width - box.w * sx) > 1.5 || Math.abs(r.height - box.h * sy) > 1.5;
+          });
+          const plan = of("design-plan");
+          const card = of("design-plan-card");
+          const legend = of("design-legend");
+          // No text of a card over another, nor out of its card.
+          const over: string[] = [];
+          for (const s of d.sections) {
+            const box = of(`design-card-${s.id}`);
+            const texts = [...document.querySelectorAll<HTMLElement>(`[data-testid="design-card-${s.id}"] h3, [data-testid="design-card-${s.id}"] [data-testid="design-note"], [data-testid="design-card-${s.id}"] [data-testid^="design-item-"] span`)].filter((e) => e.textContent && !e.querySelector("span")).map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }));
+            texts.forEach((a, i) => {
+              if (a.r.left < box.left - 1 || a.r.right > box.right + 1 || a.r.top < box.top - 1 || a.r.bottom > box.bottom + 1) over.push(`${s.title}: ${a.t} is out of its card`);
+              // The lines of two texts may touch, their letters not.
+              for (const b of texts.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - a.r.height * 0.3 && b.r.top < a.r.bottom - b.r.height * 0.3) over.push(`${s.title}: ${a.t} / ${b.t}`);
+            });
+          }
+          return {
+            off: off.map((o) => o.id),
+            plan: Math.abs(plan.width / plan.height - d.plan!.w / d.plan!.h) < 0.01,
+            inCard: plan.left >= card.left && plan.right <= card.right && plan.top >= legend.bottom - 1 && plan.bottom <= card.bottom,
+            over,
+            scroll: document.documentElement.scrollWidth <= window.innerWidth,
+          };
+        }, design),
+      )
+      .toEqual({ off: [], plan: true, inCard: true, over: [], scroll: true });
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  // Every place of the design is on the page, with a dash while it is not mapped; the table's cells are named by their row and column.
+  await expect(page.locator('[data-testid^="design-item-"]')).toHaveCount(WHOLE_ELEMENTS.length);
+  for (const s of design.sections) for (const i of s.items) {
+    await expect(page.getByTestId(`design-item-${i.id}`)).toHaveAttribute("data-label", itemName(i));
+    await expect(page.getByTestId(`design-value-${i.id}`)).toHaveText("—");
+  }
+  // One legend (the design's own), no sum in a card that has its own totals, and EDIT FLOOR LAYOUT in the plan's card.
+  await expect(page.getByTestId("design-zones-legend")).toHaveCount(0);
+  await expect(page.getByTestId("design-legend-item")).toHaveText(WHOLE_ZONES);
+  await expect(page.locator('[data-testid^="design-total-"]')).toHaveCount(0);
+  await expect(page.getByTestId("design-plan-tool").getByTestId("f4-design-zones")).toHaveText("EDIT FLOOR LAYOUT");
+
+  // EDIT lists every element by its whole name.
+  await page.getByTestId("f4-edit").click();
+  const edit = page.getByTestId("f4-edit-panel");
+  await expect(edit).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+  for (const name of [...WHOLE_ELEMENTS, "Lab · Temperature", "Dining · Humidity"]) await expect(edit).toContainText(name);
+  await page.getByTestId("f4-edit-close").click();
+
+  // EDIT DESIGN: a row of the table and a unit are renamed: the places under them take the name and keep their ids.
+  const energy = section("Total Energy Use");
+  const row = energy.notes!.find((n) => n.text === "Feeder 2")!;
+  const vrv = section("VRV Status").items.find((i) => i.label === "VRV 1")!;
+  await page.getByTestId("f4-design").click();
+  await page.getByTestId(`design-edit-note-${row.id}`).fill("Feeder 2 (Kitchen)");
+  await page.getByTestId(`design-edit-item-${vrv.id}`).fill("VRV North");
+  await page.getByTestId("design-edit-save").click();
+  await expect(page.getByTestId("design-edit")).toHaveCount(0);
+  const edited = (await json<{ design: FloorDesign }>(`${api}/design`)).design;
+  const ids = (d: FloorDesign) => d.sections.flatMap((s) => s.items.map((i) => i.id));
+  expect(ids(edited)).toEqual(ids(design));
+  expect(said(edited).elements).toEqual(WHOLE_ELEMENTS.map((n) => n.replace("Feeder 2", "Feeder 2 (Kitchen)").replace("VRV 1", "VRV North")));
+
+  // The same design read again: every element keeps its id, so its mapping. Then as a PNG: the same elements and zones.
+  const again = async (name: string, mimeType: string, buffer: Buffer) => {
+    const res = await page.request.post(`${api}/design`, { multipart: { file: { name, mimeType, buffer } }, timeout: 120_000 });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await json<{ design: FloorDesign }>(`${api}/design`)).design;
+  };
+  const back = await again("whole.svg", "image/svg+xml", svg);
+  expect(said(back)).toEqual(expected);
+  const kept = (d: FloorDesign, title: string) => Object.fromEntries(d.sections.find((s) => s.title === title)!.items.map((i) => [itemName(i), i.id]));
+  for (const title of ["Water Meter Status", "AHU Status", "Smoke Alarm"]) expect(kept(back, title)).toEqual(kept(design, title));
+  expect(back.areas.map((a) => a.id)).toEqual(design.areas.map((a) => a.id));
+  const png = await again("whole.png", "image/png", await sharp(svg).flatten({ background: "#ffffff" }).png().toBuffer());
+  expect(said(png)).toEqual(expected);
+  expect(kept(png, "Water Meter Status")).toEqual(kept(design, "Water Meter Status"));
+
+  expect((await page.request.delete(`/api/floors/${floor.id}`)).ok()).toBe(true);
   expect(errors).toEqual([]);
 });

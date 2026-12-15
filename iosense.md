@@ -1400,3 +1400,12 @@ IOsense calls (read only; no cluster is made or changed):
 - **Page:** an Image element shows its image in the place of its value, fitted and never stretched. A press on a zone or a meter that is mapped to a cluster opens the trend of its readings.
 - **Direct mapping has no Cluster Operator switch any more.** What was saved with it (several devices and sensors) is still read, and is kept until the device or sensor of the row is picked again. The areas of a pop-up have their own inputs and Operations, as before.
 - **Test:** `frontend/src/tests/clusterMapping.spec.ts`.
+
+## A whole dashboard design read as it is drawn (2026-12-15)
+
+- **No new IOsense function.** The picture is read on this server; nothing is sent to IOsense. Only this app's own layout and mapping files are written.
+- **An SVG is read from its shapes** (`designShapes.ts`, `designVector.ts`): cards, tiles, table lines, texts with their colours and weights, icons and the zones the plan paints. **A PNG or JPG is read from its pixels** (`designTiles.ts`, `designPixels.ts`); the same layout gives the same names, zones and colours in both. Texts are read by Tesseract on this server (`designWords.ts`).
+- **What is read** (`designCards.ts`, `designReader.ts`): headline cards with one figure; tables (one element per row and column, for example "Total Energy Consumption · EME 1 · EB (kWh)"); units with lines of their own ("VRV Status · VRV 1 · Unit 1"); two-figure tiles ("FM 1 · Flow Rate", "FM 1 · Totaliser"); the plan in a card of its own (`planCard`); every painted zone with its outline, colour, name and its temperature and humidity boxes; a legend that names the zones, in its order.
+- **Elements** keep their IDs by name when the picture is uploaded again, so their mappings stay. An element that is no longer in the picture goes, with its own mapping only.
+- **Page** (`DesignedFloor.tsx`, `DesignedCard.tsx`, `designFit.ts`): a design with a plan card fills the space; texts, icons and the plan keep their proportions. **3D page:** a table row is one meter with its readings; totals are not counted again (`noTotal`).
+- **Tests:** `floorDesign.spec.ts` (drawn fixture `tests/fixtures/wholeDesign.ts`), `floorModel3d.spec.ts`.

@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { itemName } from "./design";
 import { DesignReadError, readDesign } from "./designReader";
 import { POPUP_AREAS_MAX, POPUP_LABEL_MAX, type PopupArea } from "./elementConfig";
 import { newAreaId } from "./elementStore";
@@ -34,7 +35,7 @@ export async function readPopupLayout(bytes: Buffer, svg: boolean): Promise<{ si
       }
       for (const i of s.items) {
         const whole = i.box.x === 0 && i.box.y === 0 && i.box.w === s.box.w && i.box.h === s.box.h;
-        add(whole ? s.title : i.label, { x: s.box.x + i.box.x, y: s.box.y + i.box.y, w: i.box.w, h: i.box.h }, whole ? s.fill : s.tile.fill);
+        add(whole ? s.title : itemName(i), { x: s.box.x + i.box.x, y: s.box.y + i.box.y, w: i.box.w, h: i.box.h }, whole ? s.fill : (i.look?.fill ?? s.tile.fill));
       }
     }
     for (const a of design.areas) {

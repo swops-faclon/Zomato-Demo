@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
-import { DESIGN_KINDS, DESIGN_LABEL_MAX, type DesignKind, type FloorDesign } from "@/services/dashboard/design";
+import { DESIGN_KINDS, DESIGN_LABEL_MAX, itemName, type DesignKind, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Layout, Floor4Mapping } from "@/services/dashboard/floor4";
 
 const TYPES = /\.(png|jpe?g|svg)$/i;
@@ -11,11 +11,11 @@ const field = "w-full rounded border border-[#CBD5E2] bg-white px-2.5 py-1.5 tex
 const small = "shrink-0 cursor-pointer rounded border border-[#CBD5E2] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]";
 
 interface Draft {
-  sections: { id: string; title: string; kind: DesignKind; items: { id: string; label: string }[] }[];
+  sections: { id: string; title: string; kind: DesignKind; items: { id: string; label: string; group?: string; bare?: true }[]; notes: { id: string; text: string }[] }[];
   areas: { id: string; name: string }[];
 }
 const draftOf = (design: FloorDesign | null): Draft => ({
-  sections: (design?.sections ?? []).map((s) => ({ id: s.id, title: s.title, kind: s.kind, items: s.items.map((i) => ({ id: i.id, label: i.label })) })),
+  sections: (design?.sections ?? []).map((s) => ({ id: s.id, title: s.title, kind: s.kind, items: s.items.map((i) => ({ id: i.id, label: i.label, ...(i.group ? { group: i.group } : {}), ...(i.bare ? { bare: i.bare } : {}) })), notes: (s.notes ?? []).map((n) => ({ id: n.id, text: n.text })) })),
   areas: (design?.areas ?? []).map((a) => ({ id: a.id, name: a.name })),
 });
 
@@ -150,11 +150,23 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
                     <select aria-label="What the tiles are" data-testid={`design-edit-kind-${s.id}`} value={s.kind} onChange={(e) => setSection(s.id, { kind: e.target.value as DesignKind })} className={`${field} mt-2 text-[12.5px]`}>
                       {DESIGN_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
                     </select>
+                    {s.notes.length ? (
+                      // The headings of a table or a unit: the places under one are called by it.
+                      <div className="mt-2 rounded bg-[#F7F9FF] p-2" data-testid={`design-edit-notes-${s.id}`}>
+                        <span className="mb-1.5 block text-[12px] text-[#40566D]">Headings (a place under a heading takes its name)</span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {s.notes.map((n) => (
+                            <input key={n.id} aria-label="Heading" data-testid={`design-edit-note-${n.id}`} value={n.text} maxLength={DESIGN_LABEL_MAX} onChange={(e) => setSection(s.id, { notes: s.notes.map((x) => (x.id === n.id ? { ...x, text: e.target.value } : x)) })} className={field} />
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                     <ul className="mt-2 flex flex-col gap-1.5">
                       {s.items.map((i) => (
                         <li key={i.id} className="flex items-center gap-2">
-                          <input aria-label="Tile name" data-testid={`design-edit-item-${i.id}`} value={i.label} maxLength={DESIGN_LABEL_MAX} onChange={(e) => setSection(s.id, { items: s.items.map((x) => (x.id === i.id ? { ...x, label: e.target.value } : x)) })} className={field} />
-                          <button type="button" aria-label={`Remove ${i.label}`} onClick={() => setSection(s.id, { items: s.items.filter((x) => x.id !== i.id) })} className={small}>✕</button>
+                          {i.group && !i.bare ? <span className="shrink-0 text-[12.5px] text-[#40566D]">{i.group} ·</span> : null}
+                          {i.bare ? <span data-testid={`design-edit-item-${i.id}`} className="min-w-0 flex-1 truncate px-1 text-[13px]">{itemName(i)}</span> : <input aria-label="Tile name" data-testid={`design-edit-item-${i.id}`} value={i.label} maxLength={DESIGN_LABEL_MAX} onChange={(e) => setSection(s.id, { items: s.items.map((x) => (x.id === i.id ? { ...x, label: e.target.value } : x)) })} className={field} />}
+                          <button type="button" aria-label={`Remove ${itemName(i)}`} onClick={() => setSection(s.id, { items: s.items.filter((x) => x.id !== i.id) })} className={small}>✕</button>
                         </li>
                       ))}
                     </ul>

@@ -21,6 +21,34 @@ export interface DesignBox {
 export interface DesignText {
   size: number;
   color: string;
+  /** How bold it is (500, 600, 700); none: as the page writes its cards. */
+  weight?: number;
+}
+
+/** Where a value is written in its tile: the middle of its line, the side it starts from, and its size. */
+export interface DesignValue {
+  x: number;
+  y: number;
+  size: number;
+  align: "left" | "right";
+}
+
+/** A box or a line drawn in a card, or the look of one tile. */
+export interface DesignLook {
+  fill: string | null;
+  border: string | null;
+  radius: number;
+}
+
+/** A text of a card that is no tile's own: the heading of a table's column or row, or the name of a unit over its readings. */
+export interface DesignNote {
+  id: string;
+  text: string;
+  /** The side it is written from, and the middle of its line, from the card's top left corner. */
+  x: number;
+  y: number;
+  align: "left" | "right";
+  style: DesignText;
 }
 
 /**
@@ -44,7 +72,18 @@ export interface DesignItem {
   labelX: number;
   labelY: number;
   text: DesignText;
+  /** What it belongs to in its card: the row of a table ("EME 1") or the unit over it ("FM 1"). Its full name has it. */
+  group?: string;
+  /** Its label is written as the heading of its column, not in the tile. */
+  bare?: true;
+  /** Its own look, when it is not the look of the card's tiles. */
+  look?: DesignLook;
+  /** Where its value is written; none: where the page puts it. */
+  value?: DesignValue;
 }
+
+/** The whole name of a tile in its card: "EME 1 · EB (kWh)", "FM 2 · Flow Rate", "AHU 1". */
+export const itemName = (i: Pick<DesignItem, "label" | "group">) => (i.group ? `${i.group} · ${i.label}` : i.label);
 
 export interface DesignIcon {
   box: DesignBox;
@@ -74,6 +113,15 @@ export interface DesignSection {
   };
   tile: { fill: string; border: string | null; radius: number };
   items: DesignItem[];
+  /** The card's own colours when they run into each other (a gradient): a small picture (data: address) drawn over the whole card. */
+  wash?: string;
+  /** What the card draws behind its tiles: the boxes and lines of a table, its headings, its other icons. */
+  panels?: (DesignLook & { box: DesignBox })[];
+  rules?: { box: DesignBox; color: string }[];
+  notes?: DesignNote[];
+  icons?: DesignIcon[];
+  /** An energy card that has its own totals among its tiles (or is one figure): no sum is written in its header. */
+  noTotal?: true;
 }
 
 /** What a colour of the plan's legend stands for: the temperature status of an area (zone.ts), when its name says so. */
@@ -82,6 +130,8 @@ export interface DesignLegendItem {
   label: string;
   color: string;
   status: DesignStatus | null;
+  /** The zone of the plan it names. */
+  area?: string;
 }
 export interface DesignLegend {
   title: string;
@@ -91,6 +141,8 @@ export interface DesignLegend {
   border: string | null;
   radius: number;
   items: DesignLegendItem[];
+  /** It names the zones of the plan. */
+  zones?: true;
 }
 
 /** The readings of an area that the plan can have a box for. */
@@ -141,6 +193,8 @@ export interface FloorDesign {
   frame: { w: number; h: number; fill: string };
   /** Where the floor plan is drawn on the dashboard (the floor's picture is this part of the design); none: no plan. */
   plan: DesignBox | null;
+  /** The card that holds the floor plan, when the design draws one around it. */
+  planCard?: DesignLook & { box: DesignBox };
   legend: DesignLegend | null;
   areas: DesignArea[];
   sections: DesignSection[];
@@ -150,8 +204,29 @@ export interface FloorDesign {
 
 export const DESIGN_LABEL_MAX = 60;
 export const DESIGN_SECTION_MAX = 24;
-export const DESIGN_ITEM_MAX = 24;
+/** The most places for a value in one card (the cells of a table are places). */
+export const DESIGN_ITEM_MAX = 60;
 export const DESIGN_AREA_MAX = 60;
+
+/**
+ * The legend of a plan after its zones were changed in the editors: a zone that was renamed has its new name, one taken
+ * away is left out, a new one is added in its colour. A legend that does not name the zones stays as it is.
+ */
+export function legendAfter(design: FloorDesign, areas: DesignArea[]): DesignLegend | null {
+  const { legend } = design;
+  if (!legend?.zones) return legend;
+  const items = legend.items.flatMap((i): DesignLegendItem[] => {
+    if (!i.area) return [i];
+    const now = areas.find((a) => a.id === i.area);
+    if (!now?.zone) return [];
+    const before = design.areas.find((a) => a.id === i.area);
+    return [{ ...i, color: now.zone.color, label: before && before.name !== now.name ? now.name : i.label }];
+  });
+  for (const a of areas) if (a.zone && !items.some((i) => i.area === a.id)) items.push({ label: a.name, color: a.zone.color, status: null, area: a.id });
+  const letters = (list: DesignLegendItem[]) => list.reduce((n, i) => n + i.label.length * legend.text.size * 0.56 + 31, 0);
+  const w = Math.max(60, Math.min(design.frame.w - legend.box.x, legend.box.w + letters(items) - letters(legend.items)));
+  return { ...legend, items, box: { ...legend.box, w: Math.round(w * 10) / 10 } };
+}
 
 /** The id of an area's temperature reading. */
 export const areaWidget = (area: string) => `${area}-temperature`;
@@ -171,9 +246,9 @@ const UNIT_WORDS: [RegExp, DesignUnitKind][] = [
   [/\bvr[vf](?![a-z])|\bfcu(?![a-z])|\bsplit\b|indoor unit/i, "vrv"],
   [/\byoga\b|purifier/i, "yoga"],
 ];
-export function designUnitKind(section: Pick<DesignSection, "kind" | "title">, item: Pick<DesignItem, "label">): DesignUnitKind | null {
+export function designUnitKind(section: Pick<DesignSection, "kind" | "title">, item: Pick<DesignItem, "label" | "group">): DesignUnitKind | null {
   if (section.kind !== "units") return null;
-  for (const text of [item.label, section.title]) {
+  for (const text of [item.label, item.group ?? "", section.title]) {
     const hit = UNIT_WORDS.find(([re]) => re.test(text));
     if (hit) return hit[1];
   }
@@ -202,7 +277,8 @@ export function designWidgets(design: FloorDesign): { id: string; name: string; 
     ...design.sections.flatMap((s) =>
       s.items.map((i) => ({
         id: i.id,
-        name: named(`${s.title} · ${i.label}`),
+        // A card that is one figure is called by its title alone.
+        name: named(i.value && s.items.length === 1 && i.label === s.title ? s.title : `${s.title} · ${itemName(i)}`),
         // An AHU, CSU or UPS tile shows its run status (1 ON, 0 OFF), as the 5th floor's status cards.
         type: s.kind === "fields" ? ("Widget" as const) : isStatusUnit(designUnitKind(s, i)) ? ("Status" as const) : ("Card" as const),
         ...(s.kind === "energy" ? { periodEnergy: true as const } : {}),

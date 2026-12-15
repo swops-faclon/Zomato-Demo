@@ -6,7 +6,7 @@
  */
 import { controlMode, deltaT, type AhuParameter } from "./ahu";
 import { csuMode, tripState } from "./csu";
-import { designUnitKind, type DesignUnitKind } from "./design";
+import { designUnitKind, itemName, type DesignUnitKind } from "./design";
 import { vrvWidget, type Floor4Layout, type Floor4Values } from "./floor4";
 import { runState } from "./runStatus";
 import type { RunStatusItem, VrvUnit, YogaLocation } from "./types";
@@ -99,7 +99,7 @@ export function popupUnits(layout: Floor4Layout): PopupUnit[] {
       s.items.flatMap((i): PopupUnit[] => {
         const kind = designUnitKind(s, i);
         const kinds = kind ? DESIGN_POPUP[kind] : undefined;
-        return kinds ? [{ id: i.id, label: i.label, kinds, row: i.id }] : [];
+        return kinds ? [{ id: i.id, label: itemName(i), kinds, row: i.id }] : [];
       }),
     );
   }

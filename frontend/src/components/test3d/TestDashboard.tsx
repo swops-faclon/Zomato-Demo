@@ -46,6 +46,7 @@ import type { FloorModel } from "@/services/dashboard/floorModel";
 import { ElementPopupView } from "@/components/floor4/ElementPopupView";
 import { Floor4TrendDetail, type TrendLine } from "@/components/floor4/Floor4TrendDetail";
 import { designAreaZoneConfig, floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
+import { itemName } from "@/services/dashboard/design";
 import { JourneyUI } from "./journey/JourneyUI";
 import { inLobby, ROLE_LABEL, useJourney } from "./journey/useJourney";
 import "./journey/journey.css";
@@ -718,9 +719,10 @@ export function TestDashboard({
       if (own) setPopup({ type: "custom4", id: own });
       // As on the dashboard: the pop-ups of a zone and of a meter read devices and sensors, so with a cluster in place
       // of one, the trend of every mapped reading is opened.
-      else if ((target.kind === "zone" || target.kind === "meter") && target.elements?.some((e) => f4.mapping[e]?.mode === "cluster")) {
+      // So does a row of an energy table of a design: one meter with a reading for each column.
+      else if (((target.kind === "zone" || target.kind === "meter") && target.elements?.some((e) => f4.mapping[e]?.mode === "cluster")) || (design && target.equip === "meter" && (target.elements?.length ?? 0) > 1)) {
         const all = [...(tree?.zones ?? []), ...(tree?.equipment ?? [])].flatMap((x) => x.parameters);
-        trend(target.name, target.elements.flatMap((e): [string, string, string][] => {
+        trend(target.name, (target.elements ?? []).flatMap((e): [string, string, string][] => {
           const p = all.find((x) => x.id === e);
           return p ? [[p.id, target.elements!.length === 1 ? target.name : p.name, p.unit]] : [];
         }));
@@ -824,7 +826,7 @@ export function TestDashboard({
   const mapped4 = useMemo(() => Object.fromEntries(Object.entries(f4.values).filter(([id]) => f4.mapping[id])), [f4]);
   const vrv4Index = popup?.type === "vrv4" ? f4.layout.vrv.findIndex((u) => u.id === popup.id) : -1;
   const designItem = popup?.type === "vrv4" || popup?.type === "meter4" ? design?.sections.flatMap((s) => s.items).find((i) => i.id === popup.id) : undefined;
-  const vrv4 = designItem && popup?.type === "vrv4" ? designVrvUnit(designItem.id, designItem.label, mapped4, f4.equipment.vrv) : vrv4Index >= 0 ? floor4VrvUnits(f4.layout, mapped4, f4.equipment.vrv)[vrv4Index] : undefined;
+  const vrv4 = designItem && popup?.type === "vrv4" ? designVrvUnit(designItem.id, itemName(designItem), mapped4, f4.equipment.vrv) : vrv4Index >= 0 ? floor4VrvUnits(f4.layout, mapped4, f4.equipment.vrv)[vrv4Index] : undefined;
   const ahu4 = popup?.type === "ahu4" ? popupUnits(f4.layout).find((u) => u.id === popup.id && f4.equipment.equipment[u.id]) : undefined;
   const meter4 = popup?.type === "meter4" ? (designItem ?? f4.layout.energy.rows.find((r) => r.id === popup.id)) : undefined;
   const yoga4 = popup?.type === "yoga4" ? f4.equipment.yoga[popup.id] : undefined;

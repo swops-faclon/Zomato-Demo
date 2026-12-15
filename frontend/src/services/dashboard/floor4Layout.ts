@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { floorOfKey } from "./floors";
-import { DESIGN_AREA_MAX, DESIGN_KINDS, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, type DesignArea, type DesignBox, type DesignSlot, type DesignZone, type FloorDesign } from "./design";
+import { DESIGN_AREA_MAX, DESIGN_KINDS, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, legendAfter, type DesignArea, type DesignBox, type DesignSlot, type DesignZone, type FloorDesign } from "./design";
 import { applyFloor4Custom, floor4Custom, floor4EquipmentList, FLOOR4_CATEGORY_MAX, FLOOR4_EXTRA_MAX, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Extra, type Floor4Item, type Floor4Layout, type Floor4Place, type Floor4Zone } from "./floor4";
 
 /**
@@ -193,7 +193,7 @@ function designOf(raw: unknown): FloorDesign | null {
   if (!d.sections.every((s) => typeof s.id === "string" && typeof s.title === "string" && box(s.box) && Array.isArray(s.items) && s.items.every((i) => typeof i.id === "string" && typeof i.label === "string" && box(i.box)))) return null;
   if (!d.areas.every((a) => typeof a.id === "string" && typeof a.name === "string" && box(a.box))) return null;
   // A zone or a reading box that is not in its shape is left out; the name stays.
-  return { ...d, areas: d.areas.map((a) => areaShape(a, d.frame, false) ?? { id: a.id, name: a.name, box: a.box }) };
+  return { ...d, planCard: d.plan && box(d.planCard?.box) ? d.planCard : undefined, areas: d.areas.map((a) => areaShape(a, d.frame, false) ?? { id: a.id, name: a.name, box: a.box }) };
 }
 
 const DESIGN_COLOR = /^#[0-9a-f]{6}$/i;
@@ -407,8 +407,9 @@ export function saveFloorDesign(session: { organisation?: string }, design: Floo
 /**
  * Changes a floor's design as its user checked it: the names of its cards, tiles and plan names, what
  * each card's tiles are, and which of them stay. Places and colours stay as the design draws them.
- * `sent` is { sections: [{ id, title, kind, items: [{ id, label }] }], areas: [{ id, name }] }: what is
- * left out is taken away.
+ * `sent` is { sections: [{ id, title, kind, items: [{ id, label }], notes: [{ id, text }] }], areas: [{ id, name }] }:
+ * a card, tile or name that is left out is taken away. `notes` are the headings of a table or a unit: the places under
+ * a heading that is changed (or a tile that is the unit of others) take its new name, and keep their id and mapping.
  */
 export function editFloorDesign(session: { organisation?: string }, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the design cannot be saved. Sign in again with a new SSO token.");
@@ -423,7 +424,7 @@ export function editFloorDesign(session: { organisation?: string }, sent: unknow
     return name;
   };
   const byId = <T,>(list: unknown[]) => new Map(list.filter((e): e is T & { id: string } => typeof e === "object" && e !== null && typeof (e as { id?: unknown }).id === "string").map((e) => [e.id, e]));
-  const sentSections = byId<{ title?: unknown; kind?: unknown; items?: unknown }>(body.sections);
+  const sentSections = byId<{ title?: unknown; kind?: unknown; items?: unknown; notes?: unknown }>(body.sections);
   const sentAreas = byId<{ name?: unknown }>(body.areas);
   const sections = design.sections.flatMap((s) => {
     const e = sentSections.get(s.id);
@@ -431,11 +432,21 @@ export function editFloorDesign(session: { organisation?: string }, sent: unknow
     const title = named(e.title, "card");
     const kind = DESIGN_KINDS.find((k) => k.kind === e.kind)?.kind ?? s.kind;
     const sentItems = byId<{ label?: unknown }>(Array.isArray(e.items) ? e.items : []);
-    const items = s.items.flatMap((i) => (sentItems.has(i.id) ? [{ ...i, label: named(sentItems.get(i.id)?.label, "tile") }] : []));
-    return [{ ...s, title, kind, items }];
+    const sentNotes = byId<{ text?: unknown }>(Array.isArray(e.notes) ? e.notes : []);
+    const notes = s.notes?.map((n) => (sentNotes.has(n.id) ? { ...n, text: named(sentNotes.get(n.id)?.text, "heading") } : n));
+    // What a heading or a unit was called, and its new name.
+    const renamed = new Map<string, string>();
+    s.notes?.forEach((n, k) => notes![k].text !== n.text && renamed.set(n.text, notes![k].text));
+    const items = s.items.flatMap((i) => {
+      if (!sentItems.has(i.id)) return [];
+      const next = named(sentItems.get(i.id)?.label, "tile");
+      if (!i.bare && !i.group && next !== i.label && s.items.some((o) => o.group === i.label)) renamed.set(i.label, next);
+      return [{ ...i, label: i.bare ? i.label : next }];
+    }).map((i) => ({ ...i, ...(i.group && renamed.has(i.group) ? { group: renamed.get(i.group) } : {}), ...(i.bare && renamed.has(i.label) ? { label: renamed.get(i.label) as string } : {}) }));
+    return [{ ...s, title, kind, items, ...(notes ? { notes } : {}) }];
   });
   const areas = design.areas.flatMap((a) => (sentAreas.has(a.id) ? [{ ...a, name: named(sentAreas.get(a.id)?.name, "name on the plan") }] : []));
-  writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, sections, areas } }));
+  writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, sections, areas, legend: legendAfter(design, areas) } }));
   return readFloor4Layout(session.organisation);
 }
 
@@ -463,7 +474,7 @@ export function saveDesignZones(session: { organisation?: string }, sent: unknow
     used.add(id);
     return areaShape({ id, name, box: e.box as DesignBox, zone: e.zone, slots: e.slots, showName: e.showName === true }, design.frame, true) as DesignArea;
   });
-  writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, areas } }));
+  writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, areas, legend: legendAfter(design, areas) } }));
   return readFloor4Layout(session.organisation);
 }
 
