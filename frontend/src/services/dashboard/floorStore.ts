@@ -9,7 +9,7 @@ import { forgetFloor4Mapping } from "./floor4Mapping";
 import { forgetFloorSettings } from "./floorSettingsStore";
 import { FLOOR_ID, FLOOR_NAME_MAX, floorKey, type FloorRecord } from "./floors";
 import { findLocationFor, readLocations } from "./locationStore";
-import { floorsOf, HOME_LOCATION, locationIn, locationOf } from "./locations";
+import { floorNameTaken, floorsOf, HOME_LOCATION, locationIn, locationOf, type LocationInfo } from "./locations";
 
 /**
  * The list of the floors an organisation added. Kept on the server (data/, out of git), apart for
@@ -20,9 +20,6 @@ import { floorsOf, HOME_LOCATION, locationIn, locationOf } from "./locations";
 const file = () => process.env.FLOORS_FILE || path.join(process.cwd(), "data", "floors.json");
 
 export class FloorError extends Error {}
-
-/** The names of the built-in pages: an added floor cannot take one of them. */
-const BUILT_IN_NAMES = ["4th floor", "5th floor"];
 
 function readAll(): Record<string, FloorRecord[]> {
   const target = file();
@@ -72,12 +69,12 @@ export const readLocationFloors = (organisation: string | undefined, location: s
 
 export const findFloor = (organisation: string | undefined, id: unknown): FloorRecord | undefined => (typeof id === "string" && FLOOR_ID.test(id) ? readFloors(organisation).find((f) => f.id === id) : undefined);
 
-/** A name as typed: one line of plain text, checked against the names in use. */
-function nameOf(raw: unknown, others: FloorRecord[]): string {
+/** A name as typed: one line of plain text, checked against the names in use in the floor's own location. */
+function nameOf(raw: unknown, location: Pick<LocationInfo, "builtIn">, others: FloorRecord[]): string {
   const name = typeof raw === "string" ? raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim() : "";
   if (!name) throw new FloorError("Give the floor a name.");
   if (name.length > FLOOR_NAME_MAX) throw new FloorError(`A floor name can have at most ${FLOOR_NAME_MAX} characters.`);
-  if (BUILT_IN_NAMES.includes(name.toLowerCase()) || others.some((f) => f.name.toLowerCase() === name.toLowerCase())) throw new FloorError(`There is a floor named “${name}” already. Give this floor another name.`);
+  if (floorNameTaken(name, location, others)) throw new FloorError(`There is a floor named “${name}” already. Give this floor another name.`);
   return name;
 }
 
@@ -93,7 +90,7 @@ function newFloor(organisation: string, sent: { name?: unknown; number?: unknown
   const every = readFloors(organisation);
   // A floor's name and level are its own within its location; another location has its own.
   const floors = floorsOf(every, location.id);
-  const name = nameOf(sent.name, floors);
+  const name = nameOf(sent.name, location, floors);
   const number = Number(sent.number);
   if (!location.levels.includes(number)) throw new FloorError(`Choose the floor’s level in the building: ${location.levels.join(", ")}.`);
   if (floors.some((f) => f.number === number)) throw new FloorError(`Level ${number} of the building has a floor already (“${floors.find((f) => f.number === number)!.name}”). Choose another level.`);
@@ -142,7 +139,7 @@ export function renameFloor(session: { organisation?: string }, id: unknown, sen
   const floors = readFloors(organisation);
   const floor = floors.find((f) => f.id === id);
   if (!floor) throw new FloorError("This floor is not in your list of floors.");
-  const renamed = { ...floor, name: nameOf(sent, floorsOf(floors, locationOf(floor)).filter((f) => f.id !== floor.id)) };
+  const renamed = { ...floor, name: nameOf(sent, { builtIn: locationOf(floor) === HOME_LOCATION }, floorsOf(floors, locationOf(floor)).filter((f) => f.id !== floor.id)) };
   write(organisation, floors.map((f) => (f.id === floor.id ? renamed : f)));
   return renamed;
 }

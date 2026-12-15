@@ -135,6 +135,58 @@ test("the locations page lists Gurgaon, Mumbai and Bangalore, and the old floor 
   await expect(page.getByTestId("dashboard")).toHaveCount(0);
 });
 
+test("A floor's name is its own within its location: another location can use it again, the same location cannot", async ({ page, context, baseURL }) => {
+  test.setTimeout(240_000);
+  await signIn(context, baseURL!);
+  await clearNewLocations(context);
+  const add = (name: string, number: number, location: string) =>
+    context.request.post("/api/floors", { multipart: { name, number: String(number), location, image: { name: "plan.png", mimeType: "image/png", buffer: planPng() } } });
+  const rename = (id: string, name: string) => context.request.patch(`/api/floors/${id}`, { data: { name } });
+  try {
+    // "4th Floor" is built in at Gurgaon only: Mumbai and Bangalore can each have one; Gurgaon cannot have a second.
+    for (const [number, location] of [[1, "mumbai"], [1, "bangalore"]] as const) {
+      const res = await add("4th Floor", number, location);
+      expect(res.ok(), await res.text()).toBeTruthy();
+    }
+    for (const [name, number, location] of [["4th floor", 6, "gurgaon"], ["5TH FLOOR", 6, "gurgaon"], [" 4TH  floor ", 2, "bangalore"]] as const) {
+      const res = await add(name, number, location);
+      expect(res.status()).toBe(400);
+      expect((await res.json()).error).toContain("already");
+    }
+    // Renaming follows the same rule.
+    expect((await add("Cafeteria", 2, "bangalore")).ok()).toBe(true);
+    const [first, second] = await floorsOf(context.request, "bangalore");
+    expect((await rename(second.id, "4th Floor")).status()).toBe(400);
+    expect((await rename(second.id, "5th Floor")).ok()).toBe(true);
+    const [mumbai] = await floorsOf(context.request, "mumbai");
+    expect((await rename(mumbai.id, "5th Floor")).ok()).toBe(true);
+    expect((await floorsOf(context.request, "bangalore")).map((f) => f.name)).toEqual([first.name, "5th Floor"]);
+
+    // Add New Floor: the empty field says what it is, not a floor's name; a name of this location is refused, one of another location is not.
+    await page.goto("/bangalore");
+    await expect(tabs(page)).toHaveText(["4th Floor", "5th Floor"]);
+    await page.getByTestId("floor-add").click();
+    await expect(page.getByTestId("floor-add-name")).toHaveAttribute("placeholder", "Floor name");
+    await expect(page.getByTestId("floor-add-name")).toHaveValue("");
+    await page.getByTestId("floor-add-name").fill("5th floor");
+    await page.getByTestId("floor-add-save").click();
+    await expect(page.getByTestId("floor-add-error")).toHaveText("There is a floor named “5th floor” already. Give this floor another name.");
+    expect((await rename(second.id, "Cafeteria")).ok()).toBe(true);
+    await page.reload();
+    await page.getByTestId("floor-add").click();
+    // "5th Floor" is now a name of Mumbai (and Gurgaon), not of Bangalore: only the picture is missing.
+    await page.getByTestId("floor-add-name").fill("5th Floor");
+    await page.getByTestId("floor-add-save").click();
+    await expect(page.getByTestId("floor-add-error")).toHaveText("Upload the picture of the floor’s layout.");
+    await page.getByTestId("floor-add-file").setInputFiles({ name: "plan.png", mimeType: "image/png", buffer: planPng() });
+    await page.getByTestId("floor-add-save").click();
+    await expect(page.getByTestId("dashboard-floor4")).toHaveAttribute("data-floor-name", "5th Floor", { timeout: 60_000 });
+    await expect(tabs(page)).toHaveText(["4th Floor", "Cafeteria", "5th Floor"]);
+  } finally {
+    await clearNewLocations(context);
+  }
+});
+
 test("Add Dashboard asks for the floor and its layout and adds that one dashboard only; each location has its own tabs and 3D building", async ({ page, context, baseURL }) => {
   test.setTimeout(240_000);
   const errors = consoleErrors(page);

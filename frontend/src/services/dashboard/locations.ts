@@ -73,3 +73,10 @@ export const BUILT_IN_FLOORS = [
   { key: "4", number: 4, name: "4th Floor" },
   { key: "5", number: 5, name: "5th Floor" },
 ];
+
+/**
+ * Whether a floor of this location has the name already (capital and small letters are the same). A name is its own
+ * within its location: another location can use it again, "4th Floor" and "5th Floor" too, which only Gurgaon has built in.
+ */
+export const floorNameTaken = (name: string, location: Pick<LocationInfo, "builtIn">, floors: Pick<FloorRecord, "name">[]): boolean =>
+  [...(location.builtIn ? BUILT_IN_FLOORS : []), ...floors].some((f) => f.name.toLowerCase() === name.toLowerCase());

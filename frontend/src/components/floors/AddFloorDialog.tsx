@@ -2,11 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FLOOR_NAME_MAX, levelInName, type FloorRecord } from "@/services/dashboard/floors";
-import { homeLocation, type LocationInfo } from "@/services/dashboard/locations";
+import { floorNameTaken, homeLocation, type LocationInfo } from "@/services/dashboard/locations";
 
 const TYPES = /\.(png|jpe?g|svg)$/i;
 const MAX = 5 * 1024 * 1024;
-const BUILT_IN_NAMES = ["4th floor", "5th floor"];
 const field = "w-full rounded border border-[#CBD5E2] bg-white px-3 py-2 text-[14px] text-[#192839] outline-none focus:border-[#2F55D4] focus:shadow-[0_0_0_3px_rgba(47,85,212,0.15)]";
 
 /**
@@ -54,7 +53,7 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
   };
 
   const typed = name.replace(/\s+/g, " ").trim();
-  const taken = BUILT_IN_NAMES.includes(typed.toLowerCase()) || floors.some((f) => f.name.toLowerCase() === typed.toLowerCase());
+  const taken = floorNameTaken(typed, location, floors);
   const problem = !typed ? "Give the floor a name." : taken ? `There is a floor named “${typed}” already. Give this floor another name.` : level === null ? "Every free level of the building has a floor already." : !file ? "Upload the picture of the floor’s layout." : "";
 
   const save = async () => {
@@ -92,7 +91,7 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
           <div className="flex min-w-0 flex-col gap-4">
             <label className="block text-[12.5px] font-semibold text-[#40566D]">
               FLOOR NAME
-              <input ref={first} type="text" value={name} maxLength={FLOOR_NAME_MAX} placeholder="6th Floor" data-testid="floor-add-name" onChange={(e) => { setName(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} className={`mt-1.5 ${field}`} />
+              <input ref={first} type="text" value={name} maxLength={FLOOR_NAME_MAX} placeholder="Floor name" data-testid="floor-add-name" onChange={(e) => { setName(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} className={`mt-1.5 ${field}`} />
             </label>
             <label className="block text-[12.5px] font-semibold text-[#40566D]">
               LEVEL IN THE BUILDING
