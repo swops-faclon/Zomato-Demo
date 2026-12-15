@@ -244,8 +244,10 @@ test("Global Time Picker, Cluster Operator, Operations and Configure Pop-up on a
     await expect(page.getByTestId("f4-global-kpi-temperature")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("f4-period-kpi-temperature")).toHaveValue("yesterday");
     await expect(page.getByTestId("f4-row-zone-zoneC-temperature")).toHaveAttribute("data-operator", "true");
-    await expect(page.getByTestId("f4-in-zone-zoneC-temperature-inputs")).toHaveAttribute("data-count", "2");
-    await expect(page.getByTestId("f4-op-zone-zoneD-temperature")).toHaveAttribute("data-operation", "max");
+    // The Cluster Operator switch is gone. What was saved with it is still said, and the row has its device and sensor only.
+    await expect(edit.getByRole("switch", { name: "Cluster Operator", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("f4-operator-summary-zone-zoneC-temperature")).toHaveText("2 inputs");
+    await expect(page.getByTestId("f4-row-zone-zoneC-temperature").locator("button[aria-haspopup=listbox]")).toHaveCount(3);
     await expect(page.getByTestId("f4-element-popup-toggle-kpi-consumption")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("f4-element-popup-setup-kpi-consumption")).toContainText("3 areas");
     await expect(page.getByTestId("f4-element-popup-toggle-kpi-demand")).toHaveAttribute("aria-checked", "false");
@@ -264,23 +266,17 @@ test("Global Time Picker, Cluster Operator, Operations and Configure Pop-up on a
     await page.getByTestId("unsaved-discard").click();
     await expect(setup).toHaveCount(0);
     await expect(edit).toBeVisible();
-    // Cluster Operator in the table: Instantaneous of the row's own sensor and one more input.
-    await page.getByTestId("f4-operator-zone-zoneB-temperature").click();
-    await expect(page.getByTestId("f4-operator-panel-zone-zoneB-temperature")).toBeVisible();
-    await page.getByTestId("f4-in-zone-zoneB-temperature-add").click();
-    await page.getByTestId("f4-in-zone-zoneB-temperature-dev-0").click();
-    await page.getByTestId("f4-in-zone-zoneB-temperature-dev-0-search").fill(TEMP_A.devID);
-    await page.getByTestId("f4-in-zone-zoneB-temperature-dev-0-list").locator(`[data-value="${TEMP_A.devID}"]`).click();
-    await page.getByTestId("f4-in-zone-zoneB-temperature-sen-0").click();
-    await page.getByTestId("f4-in-zone-zoneB-temperature-sen-0-list").locator(`[data-value="${TEMP_A.sensor}"]`).click();
-    await expect(page.getByTestId("f4-operator-summary-zone-zoneB-temperature")).toHaveText("2 inputs");
+    // A device or sensor picked for such a row is what it shows from now on: its several inputs are gone.
+    await page.getByTestId("f4-par-zone-zoneC-temperature").click();
+    await page.getByTestId("f4-par-zone-zoneC-temperature-list").locator(`[data-value="${TEMP_A.sensor}"]`).click();
+    await expect(page.getByTestId("f4-operator-summary-zone-zoneC-temperature")).toHaveCount(0);
     // Connect to Global Time Picker off for the Peak Demand card, with its own period.
     await page.getByTestId("f4-global-kpi-demand").click();
     await page.getByTestId("f4-period-kpi-demand").selectOption("previousMonth");
     await page.getByTestId("f4-save").click();
     await expect(edit).toHaveCount(0, { timeout: 60_000 });
     const after = await json<ElementSettingsView>(`${api}/elements`);
-    expect(after.settings["zone-zoneB-temperature"].operator).toEqual({ operation: "instant", inputs: [TEMP_B, TEMP_A] });
+    expect(after.settings["zone-zoneC-temperature"]).toBeUndefined();
     expect(after.settings["kpi-demand"]).toMatchObject({ global: false, period: "previousMonth" });
     // What was not changed is kept as it was.
     // (A zone's sensor is not connected by default: EDIT keeps only what differs from an element's defaults.)

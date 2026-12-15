@@ -205,9 +205,8 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   await expect(page.getByTestId("f4-clu-kpi-consumption")).toHaveText(new RegExp(cluster.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   await page.getByTestId("f4-cluop-kpi-consumption").click();
   await page.getByTestId("f4-cluop-kpi-consumption-list").locator('[data-value="average"]').click();
-  await expect(page.getByTestId("f4-clupar-kpi-consumption")).toBeEnabled({ timeout: 60_000 });
   await page.getByTestId("f4-clupar-kpi-consumption").click();
-  await page.getByTestId("f4-clupar-kpi-consumption-list").locator("[data-value]").first().click();
+  await page.getByTestId("f4-clupar-kpi-consumption-list").locator('[data-value="mean"]').click();
   await expect(page.getByTestId("f4-row-kpi-consumption")).toHaveAttribute("data-mapped", "true");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-edit-picked.png` });
   await page.getByTestId("f4-save").click();

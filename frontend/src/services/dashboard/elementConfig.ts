@@ -5,9 +5,9 @@
  * - Connect to Global Time Picker: the element reads over the period picked on the page, or over its own.
  * - Cluster Operator: the element's value is worked out from one or more inputs (devices and sensors) by one of the
  *   Operations: Instantaneous, Average, Consumption, MIN, MAX.
- * - Enable Cluster / Image Mapping: in place of a device and sensor, the element shows a parameter of one of the
- *   account's clusters, worked out by a Cluster Operator (Instantaneous, Average, Sum, Minimum, Maximum), or it shows an
- *   image, which conditions on readings change.
+ * - Enable Cluster / Image Mapping: in place of a device and sensor, the element shows one of the account's clusters: the
+ *   Operator Parameter works out each device of it (Sum, Mean, Median, …), and the Cluster Operator combines them
+ *   (Instantaneous, Average, Sum, Minimum, Maximum). Or it shows an image, which conditions on readings change.
  * - Configure Pop-up: a press on the element opens a pop-up drawn on a dashboard layout image, with values
  *   in the image's areas.
  * An element with no saved setting works as before; its defaults (elementDefaults) are what it does today.
@@ -26,17 +26,29 @@ export const OPERATIONS: { id: Operation; label: string; hint: string }[] = [
   { id: "max", label: "MAX", hint: "The highest valid reading over the time period, with its time." },
 ];
 export const isOperation = (v: unknown): v is Operation => OPERATIONS.some((o) => o.id === v);
-/** The operations of a cluster's parameter. Sum of energy is the energy used, added up over the cluster's meters. */
+/** The Operator Parameters: how the readings of one device of a cluster become one figure over the time period. */
+export type ParameterOperator = "sum" | "mean" | "median" | "mode" | "max" | "min" | "consumption" | "first" | "last";
+export const PARAMETER_OPERATORS: { id: ParameterOperator; label: string }[] = [
+  { id: "sum", label: "Sum" },
+  { id: "mean", label: "Mean" },
+  { id: "median", label: "Median" },
+  { id: "mode", label: "Mode" },
+  { id: "max", label: "Max" },
+  { id: "min", label: "Min" },
+  { id: "consumption", label: "Consumption" },
+  { id: "first", label: "First Data Point" },
+  { id: "last", label: "Last Data Point" },
+];
+export const isParameterOperator = (v: unknown): v is ParameterOperator => PARAMETER_OPERATORS.some((o) => o.id === v);
+/** The Cluster Operators: how the figures of the cluster's devices, each made by the Operator Parameter, become one. */
 export const CLUSTER_OPERATORS: { id: Operation; label: string; hint: string }[] = [
   { id: "instant", label: "Instantaneous", hint: "The latest reading of the cluster: its devices added up (power, energy, flow), or their average for levels such as temperature or humidity." },
-  { id: "average", label: "Average", hint: "The mean of the cluster's readings over the time period." },
-  { id: "sum", label: "Sum", hint: "The cluster's devices added up over the time period: the energy used for energy meters, the mean of each device for power, current or flow." },
-  { id: "min", label: "Minimum", hint: "The lowest reading of the cluster over the time period." },
-  { id: "max", label: "Maximum", hint: "The highest reading of the cluster over the time period." },
+  { id: "average", label: "Average", hint: "The mean of the figures of the cluster's devices." },
+  { id: "sum", label: "Sum", hint: "The figures of the cluster's devices added up." },
+  { id: "min", label: "Minimum", hint: "The lowest figure of the cluster's devices." },
+  { id: "max", label: "Maximum", hint: "The highest figure of the cluster's devices." },
 ];
 export const isClusterOperator = (v: unknown): v is Operation => CLUSTER_OPERATORS.some((o) => o.id === v);
-/** The Operator Parameter that stands for every parameter of the cluster (as a cluster card reads it). */
-export const ALL_PARAMETERS = "*";
 /** Operations that read over a time period (Instantaneous is always the latest reading). */
 export const overPeriod = (op: Operation) => op !== "instant";
 
@@ -53,16 +65,19 @@ export interface ElementInput {
 export interface ElementOperator {
   inputs: ElementInput[];
   operation: Operation;
-  /** Cluster mode: the Operator Parameter, as a sensor of the cluster's members, or ALL_PARAMETERS. */
-  parameter?: string;
+  /** Cluster mode: the Operator Parameter. `operation` is then the Cluster Operator. */
+  parameter?: ParameterOperator;
 }
-/** A cluster as EDIT shows it, with its Operator Parameters. */
+/** A cluster as EDIT shows it. */
 export interface ClusterView {
   id: string;
   name: string;
-  parameters: { sensor: string; name: string; unit: string; /** How many of the cluster's devices have it. */ members: number }[];
-  /** Whether its parameters are of one kind, so that all of them can be worked out together. */
-  all: boolean;
+  /** How many devices it has. */
+  devices: number;
+  /** The units of its readings: more than one, and they are not worked out together. */
+  units: string[];
+  /** Its readings are of energy meters that count up. */
+  counts: boolean;
 }
 
 /** How a reading is compared with a condition's value. */
@@ -227,5 +242,26 @@ export const isLevelUnit = (unit: string | undefined | null) => LEVEL_UNITS.has(
 /** Units of energy: the sum of such readings over a time is the energy used in it, not the registers added up. */
 const ENERGY_UNITS = new Set(["wh", "kwh", "mwh", "gwh", "kvah", "vah", "mvah", "kvarh", "varh", "mvarh", "j", "kj", "mj", "gj", "btu", "kbtu", "mbtu", "mmbtu", "trh", "tonh", "tr-h", "kcal", "mcal"]);
 export const isEnergyUnit = (unit: string | undefined | null) => ENERGY_UNITS.has(unitKey(unit));
-/** Why Sum cannot be used for a parameter of this unit; "" when it can. */
-export const sumProblem = (unit: string | undefined | null): string => (isLevelUnit(unit) ? `Readings in ${(unit ?? "").trim()} are not added up: pick Average, Minimum or Maximum.` : "");
+
+/** Units of power, current and flow: a reading says how much at that moment, not how much was used. */
+const RATE_UNITS = new Set(["w", "kw", "mw", "va", "kva", "mva", "var", "kvar", "mvar", "a", "ma", "ka", "tr", "btu/h", "btu/hr", "kcal/h", "m3/h", "m3/hr", "m3/s", "l/s", "l/m", "lpm", "lps", "lph", "l/h", "cfm", "gpm", "m/s"]);
+
+/** What is wrong with a row's cluster, Operator Parameter or Cluster Operator, and which of the three to change. */
+export interface ClusterProblem {
+  field: "cluster" | "parameter" | "operator";
+  text: string;
+}
+/**
+ * Why a cluster with these units cannot be worked out by the picked pair; null when it can. One rule for EDIT, the
+ * figures and the trend. Instantaneous is the latest reading of each device, whatever the Operator Parameter is.
+ */
+export function clusterProblem(parameter: ParameterOperator | "" | undefined, operation: Operation | "", { units, counts }: Pick<ClusterView, "units" | "counts">): ClusterProblem | null {
+  if (units.length > 1) return { field: "cluster", text: `The readings of this cluster have different units (${units.join(", ")}), so they are not worked out together. Select another cluster.` };
+  if (operation === "instant") return null;
+  const unit = units[0] ?? "";
+  if (parameter === "sum" && isLevelUnit(unit)) return { field: "parameter", text: `Readings in ${unit} are not added up: pick Mean, Median, Mode, Max or Min as the Operator Parameter.` };
+  if (parameter === "sum" && counts) return { field: "parameter", text: "These meters count up, so their readings are not added up: pick Consumption as the Operator Parameter." };
+  if (parameter === "consumption" && (isLevelUnit(unit) || RATE_UNITS.has(unitKey(unit)))) return { field: "parameter", text: `Readings in ${unit} have no consumption: pick another Operator Parameter.` };
+  if (operation === "sum" && isLevelUnit(unit)) return { field: "operator", text: `Readings in ${unit} are not added up: pick Average, Minimum or Maximum.` };
+  return null;
+}

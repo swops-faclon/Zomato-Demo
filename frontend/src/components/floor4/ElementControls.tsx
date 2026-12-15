@@ -23,17 +23,12 @@ export const deviceChoicesOf = (options: DeviceOptions | null): Choice[] =>
 export const sensorChoicesOf = (options: DeviceOptions | null, devID: string): Choice[] =>
   (options?.devices.find((d) => d.devID === devID)?.sensors ?? []).map((s) => ({ value: s.sensorId, label: s.sensorName === s.sensorId ? s.sensorId : s.sensorName, hint: s.sensorName === s.sensorId ? undefined : s.sensorId }));
 
-/**
- * The inputs of a Cluster Operator: one device and sensor each, added or taken away. `first` is shown above them and
- * cannot be taken away (an element's own device and sensor).
- */
-export function InputRows({ testId, inputs, onChange, options, max, first }: { testId: string; inputs: ElementInput[]; onChange: (inputs: ElementInput[]) => void; options: DeviceOptions | null; max: number; first?: React.ReactNode }) {
+/** The inputs of an area of a pop-up: one device and sensor each, added or taken away. */
+export function InputRows({ testId, inputs, onChange, options, max }: { testId: string; inputs: ElementInput[]; onChange: (inputs: ElementInput[]) => void; options: DeviceOptions | null; max: number }) {
   const devices = deviceChoicesOf(options);
   const set = (i: number, change: Partial<ElementInput>) => onChange(inputs.map((x, j) => (j === i ? { ...x, ...change } : x)));
-  const count = inputs.length + (first ? 1 : 0);
   return (
-    <div data-testid={`${testId}-inputs`} data-count={count} className="flex flex-col gap-1.5">
-      {first}
+    <div data-testid={`${testId}-inputs`} data-count={inputs.length} className="flex flex-col gap-1.5">
       {inputs.map((x, i) => (
         <div key={i} data-testid={`${testId}-input-${i}`} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
           <SearchSelect testId={`${testId}-dev-${i}`} placeholder="Select Device" choices={devices} value={x.devID} onChange={(devID) => set(i, { devID, sensor: "" })} disabled={!options} />
@@ -41,7 +36,7 @@ export function InputRows({ testId, inputs, onChange, options, max, first }: { t
           <button type="button" aria-label="Take this input away" data-testid={`${testId}-remove-${i}`} onClick={() => onChange(inputs.filter((_, j) => j !== i))} className="cursor-pointer rounded px-1.5 py-0.5 text-[13px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
         </div>
       ))}
-      {count < max ? (
+      {inputs.length < max ? (
         <button type="button" data-testid={`${testId}-add`} disabled={!options} onClick={() => onChange([...inputs, { devID: "", sensor: "" }])} className="self-start cursor-pointer rounded border border-dashed border-[#9DB0D8] bg-white px-2 py-0.5 text-[11.5px] font-semibold text-[#2F55D4] hover:bg-[#F3F6FD] disabled:cursor-not-allowed disabled:opacity-50">
           + Add input
         </button>

@@ -2,10 +2,12 @@ import "server-only";
 import { getLastDataPoints, getWidgetData } from "@/services/iosense";
 import { SITE_TIMEZONE } from "./config";
 import { PeriodError } from "./data";
+import { combine, countsUp } from "./clusterFigures";
 import { clusterInputs } from "./clusterMembers";
-import { isEnergyUnit, isLevelUnit, unitKey, type ElementOperator } from "./elementConfig";
+import { clusterProblem, isEnergyUnit, isLevelUnit, unitKey, type ElementOperator, type Operation, type ParameterOperator } from "./elementConfig";
 import { readElementSettings } from "./elementStore";
 import { meterKinds, rawTotals } from "./operations";
+import { modeOf, sumOf, tallies } from "./readings";
 import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { MappingError, readFloor4Mapping } from "./floor4Mapping";
@@ -52,6 +54,11 @@ const numberOf = (raw: unknown) => {
 /** An element that shows energy used: a meter of it with no unit in IOsense is an energy meter. */
 const energyOf = (w: Floor4Widget) => floor4Daily(w) || w.cluster?.read === "consumption";
 
+/** How each input of a line is read in a stretch when its operator has no Operator Parameter (device inputs). */
+const READ_OF: Record<Operation, ParameterOperator> = { instant: "mean", average: "mean", consumption: "consumption", sum: "consumption", min: "min", max: "max" };
+/** The figure IOsense itself gives for a stretch; Sum and Mode are worked out from the readings (readings.ts). */
+const WIDGET_OF: Record<ParameterOperator, string> = { mean: "mean", median: "median", min: "min", max: "max", first: "firstDP", last: "lastDP", consumption: "consumption", sum: "mean", mode: "mean" };
+
 /** The most lines of one pop-up: every BTU meter of the Total HVAC box. */
 export const FLOOR4_TREND_MAX = 8;
 
@@ -74,10 +81,10 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
     const operator = settings[id]?.operator;
     if (operator?.inputs.length) operated.push({ widget, operator });
     else if (operator?.parameter !== undefined && mapping[id]?.mode === "cluster") {
-      // A parameter of a cluster: the same line, of the cluster's members that carry it.
-      const members = await clusterInputs(session.token, mapping[id], operator.parameter);
+      // A cluster with an Operator Parameter: the same line, of the cluster's members.
+      const members = await clusterInputs(session.token, mapping[id]);
       if ("problem" in members) throw new MappingError(`${widget.name}: ${members.problem}`);
-      operated.push({ widget, operator: { inputs: members.inputs, operation: operator.operation } });
+      operated.push({ widget, operator: { ...operator, inputs: members.inputs } });
     }
     // An element of the pop-up that is not mapped has no line.
     else if (mapping[id]) lines.push({ widget, source: mapping[id] });
@@ -109,39 +116,48 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
       for (const [key, series] of Object.entries(data.data[periodicity] ?? {})) put(key, widget.id, numberOf(series[0]?.data));
     }),
   ]);
-  // A Cluster Operator: its inputs read per stretch by its operation, then added up (energy, power), averaged (levels, Average),
-  // or the lowest / highest of them (MIN, MAX). Inputs of different units have no line.
+  // A Cluster Operator: its inputs read per stretch by its operation (a cluster: by its Operator Parameter), then added up
+  // (energy, power), averaged (levels, Average), or the lowest / highest of them (MIN, MAX). Inputs of different units have no line.
   const unitOfInputs = (o: { operator: ElementOperator }) => {
     const units = [...new Set(o.operator.inputs.map((x) => unitKey(inputsLatest.find((p) => p.devID === x.devID && p.sensor === x.sensor)?.unit)).filter(Boolean))];
     return { units, unit: inputsLatest.find((p) => o.operator.inputs.some((x) => x.devID === p.devID && x.sensor === p.sensor) && unitKey(p.unit))?.unit ?? "" };
   };
-  // Sum of energy is the energy used in each stretch; of anything else, the mean of each input added up.
-  const operationOf = (o: (typeof operated)[number]) => (o.operator.operation === "sum" && (isEnergyUnit(unitOfInputs(o).unit) || (!unitOfInputs(o).unit && energyOf(o.widget))) ? "consumption" : o.operator.operation);
+  /** How each input is read in a stretch. Instantaneous has no period: its line is the mean of each stretch. */
+  const readOf = ({ operation, parameter }: ElementOperator) => (operation === "instant" ? READ_OF.instant : (parameter ?? READ_OF[operation]));
   await Promise.all(
     operated.map(async (o) => {
       const { units, unit } = unitOfInputs(o);
       if (units.length > 1) return;
-      const op = operationOf(o);
-      if (op === "sum" && isLevelUnit(unit)) return;
-      const operator = op === "consumption" ? "consumption" : op === "min" ? "min" : op === "max" ? "max" : "mean";
-      // Consumption of an interval meter is its readings added up in each stretch (IOsense's own "sum" is not that sum).
       const now = Date.now();
-      const interval = op === "consumption" ? (await meterKinds(session.token, o.operator.inputs, now)).map((kind) => kind === "interval") : o.operator.inputs.map(() => false);
-      const data = await getWidgetData(session.token, { ...base, config: o.operator.inputs.map((x, i) => ({ type: "device" as const, devID: x.devID, sensor: x.sensor, operator: interval[i] ? "mean" : operator, key: `i${i}` })) });
+      const { operation, parameter } = o.operator;
+      const read = readOf(o.operator);
+      const energy = isEnergyUnit(unit) || (!unit && energyOf(o.widget));
+      // What has no figure has no line.
+      if (parameter && clusterProblem(parameter, operation, { units, counts: await countsUp(session.token, o.operator.inputs, read, energy, now) })) return;
+      // Consumption of an interval meter is its readings added up in each stretch (IOsense's own "sum" is not that sum).
+      const interval = read === "consumption" ? (await meterKinds(session.token, o.operator.inputs, now)).map((kind) => kind === "interval") : o.operator.inputs.map(() => false);
+      const own = read === "sum" || read === "mode";
+      const data = await getWidgetData(session.token, { ...base, config: o.operator.inputs.map((x, i) => ({ type: "device" as const, devID: x.devID, sensor: x.sensor, operator: interval[i] ? "mean" : WIDGET_OF[read], key: `i${i}` })) });
       const stretches = Object.entries(data.data[periodicity] ?? {});
       const ranges = stretches.map(([key]) => {
         const [startTime, endTime] = key.split("-").map(Number);
         return { startTime, endTime };
       });
-      const sums = await Promise.all(o.operator.inputs.map((x, i) => (interval[i] ? rawTotals(session.token, x, ranges, now) : null)));
+      const sums = await Promise.all(
+        o.operator.inputs.map(async (x, i) => {
+          if (interval[i]) return rawTotals(session.token, x, ranges, now);
+          if (!own) return null;
+          // (IOsense gives a stretch's end in whole seconds.)
+          return (await tallies(session.token, x, ranges.map((r) => ({ startTime: r.startTime, endTime: Math.floor(r.endTime / 1000) * 1000 + 999 })), now)).map((t) => (read === "sum" ? sumOf(t) : modeOf(t).value));
+        }),
+      );
       for (const [n, [key, series]] of stretches.entries()) {
-        const values = o.operator.inputs.map((x, i) => (interval[i] ? (sums[i]?.[n] ?? null) : numberOf(series.find((p) => p.devID === x.devID && p.sensor === x.sensor)?.data))).filter((v): v is number => v !== null);
+        const values = o.operator.inputs.map((x, i) => (sums[i] ? (sums[i]?.[n] ?? null) : numberOf(series.find((p) => p.devID === x.devID && p.sensor === x.sensor)?.data))).filter((v): v is number => v !== null);
         if (!values.length) {
           put(key, o.widget.id, null);
           continue;
         }
-        const total = values.reduce((a, b) => a + b, 0);
-        put(key, o.widget.id, op === "min" ? Math.min(...values) : op === "max" ? Math.max(...values) : op === "average" || (op === "instant" && isLevelUnit(unit)) ? total / values.length : total);
+        put(key, o.widget.id, combine(values, operation === "instant" ? (isLevelUnit(unit) ? "average" : "sum") : operation === "consumption" ? "sum" : operation));
       }
     }),
   );
@@ -154,7 +170,7 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
         const point = source.mode === "sensor" ? latest.find((p) => p.devID === source.devID && p.sensor === source.sensor) : undefined;
         return { id: widget.id, name: widget.name, kind: source.mode === "sensor" ? (floor4Daily(widget) ? "consumption" : "mean") : widget.cluster?.read === "average" ? "average" : "consumption", unit: point?.unit ?? "" };
       }),
-      ...operated.map((o): Floor4TrendSeries => ({ id: o.widget.id, name: o.widget.name, kind: operationOf(o) === "consumption" ? "consumption" : o.operator.operation === "average" ? "average" : "mean", unit: unitOfInputs(o).unit })),
+      ...operated.map((o): Floor4TrendSeries => ({ id: o.widget.id, name: o.widget.name, kind: readOf(o.operator) === "consumption" ? "consumption" : o.operator.operation === "average" ? "average" : "mean", unit: unitOfInputs(o).unit })),
     ],
     latest: Object.fromEntries(
       lines.flatMap(({ widget, source }): [string, ZoneReading][] => {

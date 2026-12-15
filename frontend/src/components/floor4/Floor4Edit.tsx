@@ -11,8 +11,8 @@ import { Floor4Info } from "./Floor4Info";
 import { Floor4ImageEdit } from "./Floor4ImageEdit";
 import { draftOf, mappingSetting, rowStatus, sourceOfDraft, type ClusterState, type ClusterStates, type Draft } from "./mappingDraft";
 import { ClusterFields, DirectFields, ImageFields } from "./MappingFields";
-import { elementDefaults, elementEffective, isOperation, OPERATOR_INPUTS_MAX, OWN_PRESETS, overPeriod, type ClusterView, type ElementInput, type ElementPopup, type ElementSettings, type ElementSettingsView, type Operation, type OwnPreset } from "@/services/dashboard/elementConfig";
-import { InputRows, OperationsBlock, Switch } from "./ElementControls";
+import { elementDefaults, elementEffective, OWN_PRESETS, overPeriod, type ClusterView, type ElementOperator, type ElementPopup, type ElementSettings, type ElementSettingsView, type OwnPreset } from "@/services/dashboard/elementConfig";
+import { Switch } from "./ElementControls";
 import { ElementPopupEdit } from "./ElementPopupEdit";
 
 interface Options {
@@ -20,26 +20,24 @@ interface Options {
   clusters: { id: string; name: string }[];
 }
 
-/** An element's time, and the Cluster Operator of its own inputs (direct mapping), while the table is open. `extra`: the inputs after the element's own device and sensor. */
+/**
+ * An element's time and pop-up while the table is open. `inputs`: several devices and sensors that were saved for a
+ * direct mapping by the Cluster Operator switch this table had before: kept as they are until the row's mapping is changed.
+ */
 interface Setting {
   global: boolean;
   period: OwnPreset;
-  operator: boolean;
-  operation: Operation;
-  extra: ElementInput[];
+  inputs: ElementOperator | null;
   popup: boolean;
 }
 
 /** The settings of the rows as saved, with each element's defaults filled in. */
-const settingsOf = (widgets: Floor4Widget[], saved: ElementSettings, floorPreset: OwnPreset, savedMapping: Floor4Mapping): Record<string, Setting> =>
+const settingsOf = (widgets: Floor4Widget[], saved: ElementSettings, floorPreset: OwnPreset): Record<string, Setting> =>
   Object.fromEntries(
     widgets.map((w) => {
       const e = elementEffective(w, saved[w.id], floorPreset);
-      const own = savedMapping[w.id];
-      // The inputs after the element's own device and sensor (which stays its mapping).
-      const inputs = saved[w.id]?.operator?.inputs ?? [];
-      const extra = inputs.filter((x) => !(own?.mode === "sensor" && own.devID === x.devID && own.sensor === x.sensor));
-      return [w.id, { global: e.global, period: e.period, operator: inputs.length > 0, operation: isOperation(e.operation) ? e.operation : e.defaults.operation, extra, popup: !!saved[w.id]?.popup?.on }];
+      const operator = saved[w.id]?.operator;
+      return [w.id, { global: e.global, period: e.period, inputs: operator?.inputs.length ? operator : null, popup: !!saved[w.id]?.popup?.on }];
     }),
   );
 
@@ -54,7 +52,7 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   return json.data as T;
 }
 
-/** One of the account's clusters with its parameters; "missing" when the account has no such cluster. */
+/** One of the account's clusters; "missing" when the account has no such cluster. */
 async function readCluster(api: string, id: string, signal?: AbortSignal): Promise<ClusterState> {
   try {
     const res = await fetch(`${api}/cluster?${new URLSearchParams({ id })}`, { cache: "no-store", signal });
@@ -69,12 +67,12 @@ async function readCluster(api: string, id: string, signal?: AbortSignal): Promi
 
 const TONES = { good: "bg-[#E8F7EE] text-[#15803D]", wait: "bg-[#FEF3C7] text-[#92400E]", bad: "bg-[#FEE4E2] text-[#B42318]" };
 /** What to do about a row that is not finished, by its status. */
-const ASK: Record<string, string> = { "Cluster missing": "Select another cluster", "Parameter missing": "Select another parameter" };
+const ASK: Record<string, string> = { "Cluster missing": "Select another cluster" };
 
 /**
  * The EDIT table of the 4th floor: one row for every data-driven element of the floor's layout
- * (floor4Widgets), with what it shows: a device and sensor, or, with Enable Cluster / Image Mapping on, a parameter of
- * a cluster or an image. The devices, sensors and clusters are read from the signed-in user's IOsense account. Saving
+ * (floor4Widgets), with what it shows: a device and sensor, or, with Enable Cluster / Image Mapping on, a
+ * cluster or an image. The devices, sensors and clusters are read from the signed-in user's IOsense account. Saving
  * writes this app's own mapping only; nothing is sent to a device, and no cluster is made.
  */
 export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage, onSaved, onEquipment, onElements, onClose }: { /** What the window opens with: the floor's information, or the data mapping. */ start?: "info" | "mapping"; layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; /** The settings of the elements were saved (time, Cluster Operator, Configure Pop-up). */ onElements?: (view: ElementSettingsView) => void; onClose: () => void }) {
@@ -89,17 +87,17 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
   const popupUnit = popups.find((u) => u.id === popup);
   const [options, setOptions] = useState<Options | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => draftsOf(widgets, mapping, {}));
-  // The clusters the rows use, with their parameters.
+  // The clusters the rows use.
   const [clusters, setClusters] = useState<ClusterStates>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("");
-  // The settings of the elements: Connect to Global Time Picker, their own time period, Cluster Operator, Configure Pop-up.
+  // The settings of the elements: Connect to Global Time Picker, their own time period, Configure Pop-up.
   const [view, setView] = useState<ElementSettingsView | null>(null);
   const [settings, setSettings] = useState<Record<string, Setting>>({});
   const [savedMapping, setSavedMapping] = useState<Floor4Mapping | null>(null);
   // The rows as they are saved now: something is changed here when the table shows anything else.
-  const kept = useMemo(() => (view && savedMapping ? { drafts: draftsOf(widgets, savedMapping, view.settings), settings: settingsOf(widgets, view.settings, view.floorPreset, savedMapping) } : null), [widgets, view, savedMapping]);
+  const kept = useMemo(() => (view && savedMapping ? { drafts: draftsOf(widgets, savedMapping, view.settings), settings: settingsOf(widgets, view.settings, view.floorPreset) } : null), [widgets, view, savedMapping]);
   // The element whose pop-up layout image is being set up.
   const [popupEdit, setPopupEdit] = useState<string | null>(null);
 
@@ -112,8 +110,8 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
         setDrafts(draftsOf(widgets, saved, elements.settings));
         setView(elements);
         setSavedMapping(saved);
-        setSettings(settingsOf(widgets, elements.settings, elements.floorPreset, saved));
-        // The saved clusters are read again: their parameters, and whether the account still has them.
+        setSettings(settingsOf(widgets, elements.settings, elements.floorPreset));
+        // The saved clusters are read again: what they hold, and whether the account still has them.
         for (const id of new Set(Object.values(saved).flatMap((s) => (s.mode === "cluster" ? [s.clusterID] : [])))) {
           setClusters((all) => ({ ...all, [id]: { state: "reading" } }));
           void readCluster(api, id, controller.signal).then((state) => {
@@ -128,10 +126,10 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
   }, [widgets, api]);
 
   const set = (id: string, change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => setDrafts((all) => ({ ...all, [id]: { ...all[id], ...(typeof change === "function" ? change(all[id]) : change) } }));
-  // Another cluster: its parameters are read, and the picked parameter, which was of the cluster before, is emptied.
+  // Another cluster: what it holds is read. The Operator Parameter and the Cluster Operator stay as they are picked.
   const pickCluster = useCallback(
     (id: string, clusterID: string) => {
-      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID, ...(clusterID === all[id].clusterID ? {} : { parameter: "" }) } }));
+      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID } }));
       if (!clusterID) return;
       setClusters((all) => (all[clusterID]?.state === "ready" ? all : { ...all, [clusterID]: { state: "reading" } }));
       void readCluster(api, clusterID).then((state) => setClusters((all) => ({ ...all, [clusterID]: state })));
@@ -139,11 +137,13 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     [api],
   );
   const setSetting = (id: string, change: Partial<Setting>) => setSettings((all) => ({ ...all, [id]: { ...all[id], ...change } }));
-  const extraDone = (x: ElementInput) => !!x.devID && !!x.sensor;
-  const complete = (d: Draft) => !!d.devID && !!d.sensor;
-  /** Whether the row's own inputs are worked out by an operation (direct mapping only). */
-  const operatorOn = (id: string) => !drafts[id].on && !!settings[id]?.operator;
-  const operated = (id: string) => operatorOn(id) && settings[id].extra.some(extraDone);
+  /** The several devices and sensors a direct mapping was saved with before, while the row is not changed. */
+  const inputsOf = (id: string) => (drafts[id].on ? null : (settings[id]?.inputs ?? null));
+  // The row's own device or sensor is picked: that is what it shows from now on.
+  const setDirect = (id: string, change: Partial<Draft>) => {
+    set(id, change);
+    setSetting(id, { inputs: null });
+  };
 
   const save = async () => {
     // Rows that were begun and not finished are named, by what each of them needs.
@@ -154,16 +154,6 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     }
     if (Object.keys(open).length) {
       setError(Object.entries(open).map(([what, names]) => `${what} for: ${names.join(", ")}.`).join(" "));
-      return;
-    }
-    // A Cluster Operator works out its inputs: it needs at least one, each with a device and a sensor.
-    const unfinished = widgets.filter((w) => {
-      if (!operatorOn(w.id)) return false;
-      const { extra } = settings[w.id];
-      return extra.some((x) => !extraDone(x)) || (!complete(drafts[w.id]) && extra.length === 0);
-    });
-    if (unfinished.length) {
-      setError(`Cluster Operator: pick a device and a sensor for every input of: ${unfinished.map((w) => w.name).join(", ")}.`);
       return;
     }
     const next: Floor4Mapping = {};
@@ -179,15 +169,14 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
         const elements = Object.fromEntries(
           widgets.map((w) => {
             const st = settings[w.id];
-            const d = drafts[w.id];
             const base = elementDefaults(w, view.floorPreset);
-            const own = complete(d) ? [{ devID: d.devID, sensor: d.sensor }] : [];
+            const inputs = inputsOf(w.id);
             return [
               w.id,
               {
                 ...(st.global !== base.global ? { global: st.global } : {}),
                 ...(!st.global && st.period !== base.period ? { period: st.period } : {}),
-                ...(operatorOn(w.id) ? { operator: { operation: st.operation, inputs: [...own, ...st.extra] } } : mappingSetting(d)),
+                ...(inputs ? { operator: inputs } : mappingSetting(drafts[w.id])),
                 popup: st.popup,
               },
             ];
@@ -207,8 +196,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
 
   const words = filter.toLowerCase().trim();
   const rows = words ? widgets.filter((w) => `${w.name} ${w.type} ${w.id}`.toLowerCase().includes(words)) : widgets;
-  const statusOf = (id: string) => (operated(id) && !rowStatus(drafts[id], clusters).open ? ({ text: "Mapped", tone: "good", open: false } as const) : rowStatus(drafts[id], clusters));
-  const inputCount = (id: string) => (complete(drafts[id]) ? 1 : 0) + settings[id].extra.filter(extraDone).length;
+  const statusOf = (id: string) => (inputsOf(id) ? ({ text: "Mapped", tone: "good", open: false } as const) : rowStatus(drafts[id], clusters));
   const mappedCount = widgets.filter((w) => statusOf(w.id).tone === "good").length;
 
   return (
@@ -253,13 +241,13 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
                 const d = drafts[w.id];
                 const st = settings[w.id];
                 const row = statusOf(w.id);
-                const operator = operatorOn(w.id);
+                const inputs = inputsOf(w.id);
                 const base = view ? elementDefaults(w, view.floorPreset) : null;
                 // The element's own time period matters when what it shows is read over a period.
-                const timed = !!st && !(d.on && d.kind === "image") && overPeriod((operator ? st.operation : d.on ? d.operation : "") || (base?.operation ?? "instant"));
+                const timed = !!st && !(d.on && d.kind === "image") && overPeriod((inputs ? inputs.operation : d.on ? d.operation : "") || (base?.operation ?? "instant"));
                 const popup: ElementPopup | undefined = view?.settings[w.id]?.popup;
                 return (
-                  <tr key={w.id} data-testid={`f4-row-${w.id}`} data-widget={w.id} data-type={w.type} data-mapped={row.tone === "good"} data-mode={d.on ? d.kind : "direct"} data-global={st?.global ?? ""} data-operator={st ? operator : ""} className="border-t border-[#EEF0F2] align-top">
+                  <tr key={w.id} data-testid={`f4-row-${w.id}`} data-widget={w.id} data-type={w.type} data-mapped={row.tone === "good"} data-mode={d.on ? d.kind : "direct"} data-global={st?.global ?? ""} data-operator={st ? !!inputs : ""} className="border-t border-[#EEF0F2] align-top">
                     <td className="px-5 py-3">
                       <b className="block break-words font-semibold">{w.name}</b>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -322,30 +310,19 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
                       ) : (
                         <p className="mt-1.5 text-[12px] text-[#646465]">Off: direct mapping</p>
                       )}
-                      {st && !d.on ? (
-                        <div className="mt-2">
-                          <Switch testId={`f4-operator-${w.id}`} label="Cluster Operator" title="On: the element's figure is worked out from one or more devices and sensors by the operation you pick. Off: it works as before." checked={st.operator} onChange={(on) => setSetting(w.id, { operator: on })} />
-                        </div>
-                      ) : null}
                     </td>
                     <td className="px-3 py-3">
                       {d.on && d.kind === "image" ? (
                         <ImageFields id={w.id} api={api} d={d} options={options} onChange={(change) => set(w.id, change)} onError={setError} />
                       ) : d.on ? (
                         <ClusterFields id={w.id} d={d} clusters={options?.clusters ?? null} state={clusters[d.clusterID]} onCluster={(clusterID) => pickCluster(w.id, clusterID)} onChange={(change) => set(w.id, change)} />
-                      ) : operator ? (
-                        // Cluster Operator: the element's own device and sensor, then its other inputs, and the operation.
-                        <div data-testid={`f4-operator-panel-${w.id}`}>
-                          <InputRows testId={`f4-in-${w.id}`} inputs={st.extra} onChange={(extra) => setSetting(w.id, { extra })} options={options} max={OPERATOR_INPUTS_MAX} first={<DirectFields id={w.id} d={d} options={options} onChange={(change) => set(w.id, change)} />} />
-                          <OperationsBlock testId={`f4-op-${w.id}`} value={st.operation} onChange={(operation) => setSetting(w.id, { operation })} />
-                        </div>
                       ) : (
-                        <DirectFields id={w.id} d={d} options={options} onChange={(change) => set(w.id, change)} />
+                        <DirectFields id={w.id} d={d} options={options} onChange={(change) => setDirect(w.id, change)} />
                       )}
                     </td>
                     <td className="px-3 py-3 pr-5">
                       <span data-testid={`f4-status-${w.id}`} data-tone={row.tone} className={`inline-block rounded-full px-2.5 py-1 text-[12px] font-semibold leading-tight ${TONES[row.tone]}`}>{row.text}</span>
-                      {operator ? <small data-testid={`f4-operator-summary-${w.id}`} className="mt-1 block whitespace-nowrap text-[11px] text-[#646465]">{inputCount(w.id)} input{inputCount(w.id) === 1 ? "" : "s"}</small> : null}
+                      {inputs ? <small data-testid={`f4-operator-summary-${w.id}`} className="mt-1 block whitespace-nowrap text-[11px] text-[#646465]">{inputs.inputs.length} input{inputs.inputs.length === 1 ? "" : "s"}</small> : null}
                     </td>
                   </tr>
                 );

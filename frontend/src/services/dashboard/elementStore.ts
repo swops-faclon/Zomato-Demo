@@ -7,13 +7,13 @@ import { FLOOR4_IMAGE_MAX, planImageKind, PLAN_IMAGE_KINDS, readFloor4Layout } f
 import { floorOfKey } from "./floors";
 import { readFloorSettings } from "./floorSettingsStore";
 import {
-  ALL_PARAMETERS,
   CONDITION_VALUE_MAX,
   IMAGE_CONDITIONS_MAX,
   isClusterOperator,
   isComparison,
   isOperation,
   isOwnPreset,
+  isParameterOperator,
   OPERATOR_INPUTS_MAX,
   ownPresetOf,
   POPUP_AREAS_MAX,
@@ -84,10 +84,10 @@ function cleanOperator(raw: unknown): ElementOperator | null {
   if (typeof raw !== "object" || raw === null) return null;
   const sent = raw as { inputs?: unknown; operation?: unknown; parameter?: unknown };
   const inputs = cleanInputs(sent.inputs ?? []);
-  // A parameter of the element's cluster: one of the cluster's operators, and no device or sensor.
+  // A cluster: an Operator Parameter and a Cluster Operator, and no device or sensor.
   if (sent.parameter !== undefined && sent.parameter !== null) {
     const { parameter } = sent;
-    return inputs?.length === 0 && isClusterOperator(sent.operation) && (parameter === ALL_PARAMETERS || isId(parameter)) ? { inputs: [], operation: sent.operation, parameter: parameter as string } : null;
+    return inputs?.length === 0 && isClusterOperator(sent.operation) && isParameterOperator(parameter) ? { inputs: [], operation: sent.operation, parameter } : null;
   }
   if (!inputs || !isOperation(sent.operation)) return null;
   return { inputs, operation: sent.operation };
@@ -211,7 +211,7 @@ export function saveElementSettings(session: { organisation?: string }, sent: un
     }
     if (r.operator !== undefined && r.operator !== null) {
       const operator = cleanOperator(r.operator);
-      if (!operator) throw new ElementError("A Cluster Operator needs an operation, and inputs of a device and a sensor each (at most 20) or a parameter of the cluster.");
+      if (!operator) throw new ElementError("A Cluster Operator needs an operation, and inputs of a device and a sensor each (at most 20) or an Operator Parameter of the cluster.");
       kept.operator = operator;
     }
     if (r.image !== undefined && r.image !== null) {

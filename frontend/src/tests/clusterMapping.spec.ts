@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ClusterView, ElementSettingsView } from "../services/dashboard/elementConfig";
+import { PARAMETER_OPERATORS, type ClusterView, type ElementSettingsView } from "../services/dashboard/elementConfig";
 import { FLOOR4_LAYOUT, type Floor4Mapping, type Floor4Values } from "../services/dashboard/floor4";
 import type { FloorRecord } from "../services/dashboard/floors";
 import { presetPeriod } from "../services/dashboard/period";
 
-// Enable Cluster / Image Mapping in EDIT: a cluster of the account with its Cluster Operator and Operator Parameter, or
-// an image with conditions. Run on an added floor that starts from the standard layout, with the account's own clusters
+// Enable Cluster / Image Mapping in EDIT: a cluster of the account with its Operator Parameter (Sum, Mean, Median, …) and
+// Cluster Operator, or an image with conditions. Run on an added floor that starts from the standard layout, with the account's own clusters
 // and readings. Nothing is recorded: no screenshot and no video.
 
 const sessionCookie = process.env.E2E_SESSION_COOKIE;
@@ -50,7 +50,7 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     const period = presetPeriod("today", Date.now());
     const values = () => json<Floor4Values>(`${api}/values?start=${period.startTime}&end=${period.endTime}`);
 
-    // The account's own clusters: one of energy meters and one of temperature sensors, found by their parameters.
+    // The account's own clusters: two of energy meters and one of temperature sensors, found by the units of their readings.
     const { clusters } = await json<{ clusters: { id: string; name: string }[] }>(`${api}/options`);
     expect(clusters.length).toBeGreaterThan(0);
     // (Only clusters that have readings today: a cluster can be of meters that send nothing.)
@@ -65,8 +65,9 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
       if (energy.length > 1 && warm.length) break;
       const view = await json<ClusterView>(`${api}/cluster?id=${c.id}`);
       expect(view.id).toBe(c.id);
-      if (view.parameters.length !== 1) continue;
-      const { unit } = view.parameters[0];
+      expect(view.devices).toBeGreaterThan(0);
+      if (view.units.length !== 1) continue;
+      const [unit] = view.units;
       if (unit === "kWh" && energy.length < 2 && (await reads("kpi-consumption", c.id))) energy.push(view);
       else if (unit === "°C" && !warm.length && (await reads("kpi-temperature", c.id))) warm.push(view);
     }
@@ -116,8 +117,12 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at("f4-cluster-kpi-consumption")).toHaveAttribute("aria-checked", "true");
     await expect(at("f4-clu-kpi-consumption")).toHaveAttribute("data-value", E.id);
     await expect(at("f4-cluop-kpi-consumption")).toHaveAttribute("data-value", "sum");
-    await expect(at("f4-clupar-kpi-consumption")).toHaveAttribute("data-value", E.parameters[0].sensor, { timeout: 60_000 });
+    await expect(at("f4-clupar-kpi-consumption")).toHaveAttribute("data-value", "consumption");
     await expect(at("f4-cluop-kpi-temperature")).toHaveAttribute("data-value", "average");
+    await expect(at("f4-clupar-kpi-temperature")).toHaveAttribute("data-value", "mean");
+    // Direct mapping has no Cluster Operator switch; the other switches of a row are there.
+    await expect(edit.locator('[data-testid^="f4-operator-"]')).toHaveCount(0);
+    expect(await at("f4-row-zone-zoneA-temperature").getByRole("switch").evaluateAll((all) => all.map((s) => s.getAttribute("aria-label")))).toEqual(["Connect to Global Time Picker", "Configure Pop-up", "Zone A · Temperature: Enable Cluster / Image Mapping"]);
 
     // Cluster: Cluster, Operator Parameter, Cluster Operator, in this order, and no device or sensor.
     const zone = "zone-zoneA-temperature";
@@ -129,11 +134,10 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at(`f4-cluop-${zone}`)).toBeDisabled();
     await choose(`f4-clu-${zone}`, T.id);
     await expect(at(`f4-status-${zone}`)).toHaveText("Select a parameter");
-    // Only the parameters of the picked cluster are listed; another cluster empties the picked one.
-    await expect(at(`f4-clupar-${zone}`)).toBeEnabled({ timeout: 60_000 });
+    // The Operator Parameters are the nine functions, in their order, and no sensor.
     await at(`f4-clupar-${zone}`).click();
-    await expect(at(`f4-clupar-${zone}-list`).locator("[data-value]")).toHaveCount(T.parameters.length);
-    await at(`f4-clupar-${zone}-list`).locator(`[data-value="${T.parameters[0].sensor}"]`).click();
+    await expect(at(`f4-clupar-${zone}-list`).getByRole("option")).toHaveText(["Sum", "Mean", "Median", "Mode", "Max", "Min", "Consumption", "First Data Point", "Last Data Point"]);
+    await at(`f4-clupar-${zone}-list`).locator('[data-value="mean"]').click();
     await expect(at(`f4-status-${zone}`)).toHaveText("Select an operator");
     // An unfinished row is named, and nothing is saved.
     await at("f4-save").click();
@@ -142,12 +146,22 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at(`f4-cluop-${zone}-list`).getByRole("option")).toHaveText(["Instantaneous", "Average", "Sum", "Minimum", "Maximum"]);
     await at(`f4-cluop-${zone}-list`).locator('[data-value="average"]').click();
     await expect(at(`f4-status-${zone}`)).toHaveText("Mapped");
-    await expect(at(`f4-cluster-shows-${zone}`)).toContainText(`Average of ${T.parameters[0].name} from ${T.name.trim()}`);
+    await expect(at(`f4-cluster-shows-${zone}`)).toContainText(`Average of Mean from ${T.name.trim()} (${T.devices} device${T.devices === 1 ? "" : "s"}, °C)`);
+    // The functions are the same for every cluster: another cluster keeps the picked one.
     await choose(`f4-clu-${zone}`, E.id);
-    await expect(at(`f4-clupar-${zone}`)).toHaveAttribute("data-value", "");
+    await expect(at(`f4-clupar-${zone}`)).toHaveAttribute("data-value", "mean");
     await choose(`f4-clu-${zone}`, T.id);
-    await expect(at(`f4-clupar-${zone}`)).toBeEnabled({ timeout: 60_000 });
-    await choose(`f4-clupar-${zone}`, T.parameters[0].sensor);
+    await expect(at(`f4-status-${zone}`)).toHaveText("Mapped");
+    // Temperatures have no sum and no consumption.
+    for (const [parameter, why] of [["sum", "not added up"], ["consumption", "have no consumption"]]) {
+      await choose(`f4-clupar-${zone}`, parameter);
+      await expect(at(`f4-cluster-warning-${zone}`)).toContainText(why);
+      await expect(at(`f4-status-${zone}`)).toHaveText("Change the parameter");
+    }
+    // Instantaneous is the latest reading, whatever the Operator Parameter is.
+    await choose(`f4-cluop-${zone}`, "instant");
+    await expect(at(`f4-cluster-shows-${zone}`)).toContainText("the latest reading, so the Operator Parameter does not change it");
+    await choose(`f4-clupar-${zone}`, "mean");
     // Temperatures are not added up.
     await choose(`f4-cluop-${zone}`, "sum");
     await expect(at(`f4-cluster-warning-${zone}`)).toContainText("not added up");
@@ -155,19 +169,18 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at("f4-edit-error")).toContainText("Change the operator for: Zone A · Temperature.");
     await choose(`f4-cluop-${zone}`, "average");
 
-    const map = async (id: string, cluster: ClusterView, operation: string) => {
+    const map = async (id: string, cluster: ClusterView, parameter: string, operation: string) => {
       await at(`f4-cluster-${id}`).click();
       await choose(`f4-clu-${id}`, cluster.id);
-      await expect(at(`f4-clupar-${id}`)).toBeEnabled({ timeout: 60_000 });
       await choose(`f4-cluop-${id}`, operation);
-      await choose(`f4-clupar-${id}`, cluster.parameters[0].sensor);
+      await choose(`f4-clupar-${id}`, parameter);
       await expect(at(`f4-status-${id}`)).toHaveText("Mapped");
     };
-    await map(METER, E, "sum");
-    await map(ROW, E2, "sum");
-    await map("zone-zoneB-temperature", T, "min");
-    await map("zone-zoneC-temperature", T, "max");
-    await map("zone-zoneD-temperature", T, "instant");
+    await map(METER, E, "consumption", "sum");
+    await map(ROW, E2, "consumption", "sum");
+    await map("zone-zoneB-temperature", T, "min", "min");
+    await map("zone-zoneC-temperature", T, "max", "max");
+    await map("zone-zoneD-temperature", T, "last", "instant");
     // The zones read over today, the page's period in this test.
     for (const id of [zone, "zone-zoneB-temperature", "zone-zoneC-temperature"]) await at(`f4-period-${id}`).selectOption("today");
 
@@ -200,7 +213,7 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     expect(mapping["zone-zoneF-temperature"]).toEqual(before["zone-zoneF-temperature"]);
     expect(mapping[AHU]).toBeUndefined();
     const { settings } = await json<ElementSettingsView>(`${api}/elements`);
-    expect(settings[zone]).toEqual({ period: "today", operator: { inputs: [], operation: "average", parameter: T.parameters[0].sensor } });
+    expect(settings[zone]).toEqual({ period: "today", operator: { inputs: [], operation: "average", parameter: "mean" } });
     // The clusters that were not touched are kept as they were.
     expect(settings["kpi-consumption"]).toBeUndefined();
     expect(settings[AHU]).toEqual({ image: { image: fallback, conditions: [{ ...TEMP, operator: ">", value: "-50", image: met }] } });
@@ -222,6 +235,36 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     expect(high).toBeGreaterThanOrEqual(now[zone].value as number);
     expect(typeof now["zone-zoneD-temperature"].value).toBe("number");
     expect(now[AHU]).toMatchObject({ value: null });
+
+    // Every Operator Parameter, saved and read: in the order it must have, and the same as from the readings themselves.
+    const saved = (await json<ElementSettingsView>(`${api}/elements`)).settings;
+    const figures: Record<string, number | null> = {};
+    for (const { id } of PARAMETER_OPERATORS) {
+      expect((await page.request.put(`${api}/elements`, { data: { elements: { ...saved, [zone]: { period: "yesterday", operator: { inputs: [], operation: "average", parameter: id } } } } })).ok()).toBe(true);
+      const v = (await values())[zone];
+      figures[id] = v.value;
+      // The trend of the element is worked out in the same way: what has no figure has no line.
+      const day = presetPeriod("yesterday", Date.now());
+      const { points } = await json<{ points: { values: Record<string, number | null> }[] }>(`${api}/trend?ids=${zone}&start=${day.startTime}&end=${day.endTime}`);
+      const line = points.flatMap((p) => (typeof p.values[zone] === "number" ? [p.values[zone] as number] : []));
+      if (id === "sum" || id === "consumption") {
+        expect(v.note).toContain("Operator Parameter");
+        expect(line).toEqual([]);
+      } else {
+        expect(line.length, id).toBeGreaterThan(0);
+        expect(Math.min(...line), id).toBeGreaterThan(-40);
+        expect(Math.max(...line), id).toBeLessThan(80);
+      }
+    }
+    expect(figures.sum).toBeNull();
+    expect(figures.consumption).toBeNull();
+    for (const id of ["mean", "median", "mode", "first", "last"]) {
+      expect(figures[id], id).toBeGreaterThanOrEqual(figures.min as number);
+      expect(figures[id], id).toBeLessThanOrEqual(figures.max as number);
+    }
+    // What is not one of the nine is refused: a sensor is no Operator Parameter.
+    expect((await page.request.put(`${api}/elements`, { data: { elements: { [zone]: { operator: { inputs: [], operation: "average", parameter: "TEMP" } } } } })).status()).toBe(400);
+    expect((await page.request.put(`${api}/elements`, { data: { elements: saved } })).ok()).toBe(true);
     expect(now[AHU].image).toContain(met!);
 
     // The page shows them, and the image in the place of the AHU's value, not stretched.
@@ -247,7 +290,7 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await openEdit();
     await expect(at(`f4-clu-${zone}`)).toHaveAttribute("data-value", T.id);
     await expect(at(`f4-cluop-${zone}`)).toHaveAttribute("data-value", "average");
-    await expect(at(`f4-clupar-${zone}`)).toHaveAttribute("data-value", T.parameters[0].sensor);
+    await expect(at(`f4-clupar-${zone}`)).toHaveAttribute("data-value", "mean");
     await expect(at(`f4-status-${zone}`)).toHaveText("Mapped", { timeout: 60_000 });
     await expect(at(`f4-mode-image-${AHU}`)).toHaveAttribute("aria-checked", "true");
     await expect(at(`f4-condition-value-${AHU}-0`)).toHaveValue("-50");

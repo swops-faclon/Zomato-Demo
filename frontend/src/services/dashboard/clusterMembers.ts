@@ -1,7 +1,8 @@
 import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { searchClusters, listClusters, type ClusterEntry } from "@/services/iosense/clusters";
-import { ALL_PARAMETERS, unitKey, type ClusterView, type ElementInput } from "./elementConfig";
+import { isEnergyUnit, unitKey, type ClusterView, type ElementInput } from "./elementConfig";
+import { meterKinds } from "./operations";
 
 /**
  * The clusters of the signed-in account with their members (devices and sensors), for an element mapped to a cluster.
@@ -66,37 +67,20 @@ export async function accountCluster(token: string, id: string, name?: string, f
 
 export type ClusterInputs = { inputs: ElementInput[] } | { problem: string };
 
-/** The devices and sensors of a cluster that carry a parameter (or all of them), or why there are none, in plain words. */
-export async function clusterInputs(token: string, source: { clusterID: string; name?: string }, parameter: string): Promise<ClusterInputs> {
+/** The devices and sensors of a cluster, or why there are none, in plain words. */
+export async function clusterInputs(token: string, source: { clusterID: string; name?: string }): Promise<ClusterInputs> {
   const cluster = await accountCluster(token, source.clusterID, source.name);
   if (!cluster) return { problem: "The saved cluster is no longer in this account. Select another cluster in EDIT." };
-  const inputs = parameter === ALL_PARAMETERS ? cluster.members : cluster.members.filter((m) => m.sensor === parameter);
-  if (!inputs.length) return { problem: "The saved parameter is no longer in this cluster. Select another parameter in EDIT." };
-  return { inputs };
+  if (!cluster.members.length) return { problem: "This cluster has no devices in IOsense." };
+  return { inputs: cluster.members };
 }
 
-/**
- * What EDIT offers for a cluster: its parameters (the sensors of its members, once each), with their real names, how
- * many of its devices have them and their unit. `nameOf` gives the name of a device's sensor.
- */
-export async function clusterView(token: string, id: string, name: string | undefined, nameOf: (devID: string, sensor: string) => string | undefined): Promise<ClusterView | null> {
+/** What EDIT says about a cluster: its devices, the units of their readings, and whether its energy meters count up. */
+export async function clusterView(token: string, id: string, name: string | undefined): Promise<ClusterView | null> {
   const cluster = await accountCluster(token, id, name, true);
   if (!cluster) return null;
   const latest = cluster.members.length ? await getLastDataPoints(token, cluster.members) : [];
-  const unitOf = new Map(latest.map((p) => [`${p.devID}/${p.sensor}`, p.unit]));
-  const parameters = [...new Set(cluster.members.map((m) => m.sensor))].map((sensor) => {
-    const members = cluster.members.filter((m) => m.sensor === sensor);
-    // The devices of a cluster can name one sensor differently: the name most of them give it.
-    const names = new Map<string, number>();
-    for (const m of members) {
-      const called = nameOf(m.devID, sensor)?.trim();
-      if (called && /[\p{L}\p{N}]/u.test(called)) names.set(called, (names.get(called) ?? 0) + 1);
-    }
-    const called = [...names].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sensor;
-    const units = [...new Map(members.flatMap((m) => { const u = unitOf.get(`${m.devID}/${sensor}`); return unitKey(u) ? [[unitKey(u), (u as string).trim()] as const] : []; })).values()];
-    return { sensor, name: called, unit: units[0] ?? "", members: members.length };
-  });
-  const units = [...new Set(parameters.map((p) => unitKey(p.unit)).filter(Boolean))];
-  // Readings of different units are never combined, so "all" is offered only for parameters of one kind.
-  return { id: cluster.id, name: cluster.name, parameters, all: parameters.length > 1 && units.length <= 1 };
+  const units = [...new Map(latest.flatMap((p) => (unitKey(p.unit) ? [[unitKey(p.unit), (p.unit as string).trim()] as const] : []))).values()];
+  const counts = units.length === 1 && isEnergyUnit(units[0]) && (await meterKinds(token, cluster.members, Date.now())).includes("cumulative");
+  return { id: cluster.id, name: cluster.name, devices: new Set(cluster.members.map((m) => m.devID)).size, units, counts };
 }

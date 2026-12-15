@@ -1,9 +1,9 @@
 /**
  * What a row of the EDIT table holds while the table is open, and what it is saved as. An element is mapped in one of
- * three ways: a device and sensor (Enable Cluster / Image Mapping off), a parameter of a cluster, or an image.
+ * three ways: a device and sensor (Enable Cluster / Image Mapping off), a cluster, or an image.
  */
 import type { Floor4Source, Floor4Widget } from "@/services/dashboard/floor4";
-import { ALL_PARAMETERS, sumProblem, type ClusterView, type ElementOperator, type ElementSetting, type ImageCondition, type Operation } from "@/services/dashboard/elementConfig";
+import { clusterProblem, type ClusterProblem, type ClusterView, type ElementOperator, type ElementSetting, type ImageCondition, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
 
 /** A condition of an image being filled in: what is not picked yet is empty. */
 export type ConditionDraft = Omit<ImageCondition, "operator"> & { operator: ImageCondition["operator"] | "" };
@@ -15,16 +15,19 @@ export interface Draft {
   /** Direct mapping. */
   devID: string;
   sensor: string;
-  /** Cluster. `parameter`: a sensor of the cluster, or ALL_PARAMETERS. */
+  /** Cluster. `parameter`: the Operator Parameter; `operation`: the Cluster Operator. */
   clusterID: string;
   operation: Operation | "";
-  parameter: string;
+  parameter: ParameterOperator | "";
   /** Image. */
   image: string | null;
   conditions: ConditionDraft[];
   /** The cluster as it was saved, with the operator it is shown with and the one that is kept while nothing of it is changed. */
-  saved: { clusterID: string; name: string; operation: Operation | ""; parameter: string; operator: ElementOperator | undefined } | null;
+  saved: { clusterID: string; name: string; operation: Operation | ""; parameter: ParameterOperator | ""; operator: ElementOperator | undefined } | null;
 }
+
+/** The Operator Parameter of a cluster that was saved with none: the one that gives the figure its card shows. */
+const PARAMETER_OF: Record<Operation, ParameterOperator> = { instant: "last", average: "mean", consumption: "consumption", sum: "consumption", min: "min", max: "max" };
 
 export function draftOf(w: Floor4Widget, source: Floor4Source | undefined, setting: ElementSetting | undefined): Draft {
   const empty: Draft = { on: false, kind: "cluster", devID: "", sensor: "", clusterID: "", operation: "", parameter: "", image: null, conditions: [], saved: null };
@@ -35,7 +38,7 @@ export function draftOf(w: Floor4Widget, source: Floor4Source | undefined, setti
   // A cluster saved with no operator of its own is read as its card reads it: energy added up, or the average.
   const own = operator?.operation ?? w.cluster?.read ?? "";
   const operation: Draft["operation"] = own === "consumption" ? "sum" : own;
-  const parameter = operator?.parameter ?? (operation ? ALL_PARAMETERS : "");
+  const parameter = operator?.parameter ?? (own ? PARAMETER_OF[own] : "");
   return { ...empty, on: true, clusterID: source.clusterID, operation, parameter, saved: { clusterID: source.clusterID, name: source.name ?? "", operation, parameter, operator } };
 }
 
@@ -45,13 +48,6 @@ export type ClusterStates = Record<string, ClusterState>;
 
 /** Whether the row's cluster is as it was saved. */
 export const clusterUnchanged = (d: Draft) => !!d.saved && d.saved.clusterID === d.clusterID && d.saved.operation === d.operation && d.saved.parameter === d.parameter;
-
-/** The parameter a row shows: "all" of a cluster that has one parameter is that parameter. */
-export function parameterOf(d: Draft, view: ClusterView | undefined) {
-  if (!view) return undefined;
-  if (d.parameter === ALL_PARAMETERS) return view.parameters.length === 1 ? view.parameters[0] : undefined;
-  return view.parameters.find((p) => p.sensor === d.parameter);
-}
 
 export const conditionDone = (c: ConditionDraft): c is ImageCondition => !!c.devID && !!c.sensor && !!c.operator && !!c.value.trim() && !!c.image;
 
@@ -76,19 +72,12 @@ export function rowStatus(d: Draft, states: ClusterStates): RowStatus {
   if (known?.state === "missing") return status("Cluster missing", "bad", !clusterUnchanged(d));
   if (!d.parameter) return status("Select a parameter", "wait", true);
   if (!d.operation) return status("Select an operator", "wait", true);
-  if (known?.state === "ready") {
-    const parameter = parameterOf(d, known.view);
-    if (!parameter && (d.parameter !== ALL_PARAMETERS || !known.view.parameters.length)) return status("Parameter missing", "bad", !clusterUnchanged(d));
-    if (d.operation === "sum" && clusterSumProblem(d, known.view)) return status("Change the operator", "wait", !clusterUnchanged(d));
-  }
-  return status("Mapped", "good");
+  const problem = problemOf(d, known?.state === "ready" ? known.view : undefined);
+  return problem ? status(`Change the ${problem.field}`, "wait", !clusterUnchanged(d)) : status("Mapped", "good");
 }
 
-/** Why Sum cannot be used for the row's parameter; "" when it can. */
-export function clusterSumProblem(d: Draft, view: ClusterView | undefined): string {
-  if (d.operation !== "sum" || !view) return "";
-  return sumProblem((parameterOf(d, view) ?? (d.parameter === ALL_PARAMETERS ? view.parameters.find((p) => p.unit) : undefined))?.unit);
-}
+/** Why the row's cluster cannot be worked out as it is picked; null when it can, or while the cluster is not read yet. */
+export const problemOf = (d: Draft, view: ClusterView | undefined): ClusterProblem | null => (view ? clusterProblem(d.parameter, d.operation, view) : null);
 
 /** What the row's element is mapped to; undefined: to nothing (or it shows an image). */
 export function sourceOfDraft(d: Draft): Floor4Source | undefined {
@@ -96,7 +85,7 @@ export function sourceOfDraft(d: Draft): Floor4Source | undefined {
   return d.kind === "cluster" && d.clusterID ? { mode: "cluster", clusterID: d.clusterID } : undefined;
 }
 
-/** The part of the element's settings that is its mapping: the cluster's operator and parameter, or the image. */
+/** The part of the element's settings that is its mapping: the cluster's Operator Parameter and Cluster Operator, or the image. */
 export function mappingSetting(d: Draft): Pick<ElementSetting, "operator" | "image"> {
   if (!d.on) return {};
   if (d.kind === "image") {

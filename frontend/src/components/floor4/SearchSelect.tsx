@@ -54,7 +54,7 @@ export function SearchSelect({ testId, placeholder, choices, value, onChange, di
   const open = () => {
     const box = button.current?.getBoundingClientRect();
     if (!box) return;
-    const height = short ? 40 + choices.length * 34 : 320;
+    const height = short ? Math.min(320, 40 + choices.length * 34) : 320;
     const below = window.innerHeight - box.bottom > height + 8;
     setQuery("");
     setAt({ left: box.left, top: below ? box.bottom + 4 : Math.max(8, box.top - height - 4), width: Math.max(box.width, short ? 120 : 300) });

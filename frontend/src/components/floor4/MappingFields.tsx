@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ALL_PARAMETERS, CLUSTER_OPERATORS, COMPARISONS, IMAGE_CONDITIONS_MAX, type ImageCondition, type Operation } from "@/services/dashboard/elementConfig";
+import { CLUSTER_OPERATORS, COMPARISONS, IMAGE_CONDITIONS_MAX, PARAMETER_OPERATORS, type ImageCondition, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
 import { deviceChoicesOf, sensorChoicesOf, type DeviceOptions } from "./ElementControls";
-import { clusterSumProblem, parameterOf, type ClusterState, type ConditionDraft, type Draft } from "./mappingDraft";
-import { SearchSelect, type Choice } from "./SearchSelect";
+import { problemOf, type ClusterState, type ConditionDraft, type Draft } from "./mappingDraft";
+import { SearchSelect } from "./SearchSelect";
 
 /** A field of the EDIT table: its name over its box. */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -40,53 +40,47 @@ export function DirectFields({ id, d, options, onChange }: { id: string; d: Draf
 }
 
 /**
- * Cluster: a cluster of the signed-in account, its parameter and the operator that works on it. The parameters are those of
- * the picked cluster; they are read again, and the picked one is emptied, when the cluster changes. A saved cluster that
- * the account no longer has is said so, and nothing is picked in its place.
+ * Cluster: a cluster of the signed-in account, the Operator Parameter that works out each device of it, and the Cluster
+ * Operator that combines the devices. A saved cluster that the account no longer has is said so, and nothing is picked
+ * in its place.
  */
 export function ClusterFields({ id, d, clusters, state, onCluster, onChange }: { id: string; d: Draft; clusters: { id: string; name: string }[] | null; state: ClusterState | undefined; onCluster: (clusterID: string) => void; onChange: (change: Partial<Draft>) => void }) {
   const missing = state?.state === "missing";
   const view = state?.state === "ready" ? state.view : undefined;
-  const shown = parameterOf(d, view);
-  const value = shown?.sensor ?? d.parameter;
-  const parameters: Choice[] = view
-    ? [
-        ...(view.all || (d.parameter === ALL_PARAMETERS && view.parameters.length > 1) ? [{ value: ALL_PARAMETERS, label: "All parameters of the cluster", hint: view.parameters.map((p) => p.sensor).join(", ") }] : []),
-        ...view.parameters.map((p) => ({ value: p.sensor, label: p.name, hint: [p.sensor, p.unit, `${p.members} device${p.members === 1 ? "" : "s"}`].filter(Boolean).join(" · ") })),
-      ]
-    : [];
   const clusterName = view?.name.trim() ?? clusters?.find((c) => c.id === d.clusterID)?.name ?? "";
   const savedName = d.saved?.clusterID === d.clusterID ? d.saved.name : "";
-  const lost = !!view && !!d.parameter && !parameters.some((p) => p.value === value);
   const operator = CLUSTER_OPERATORS.find((o) => o.id === d.operation);
-  const parameter = parameters.find((p) => p.value === value);
-  const problem = clusterSumProblem(d, view);
+  const parameter = PARAMETER_OPERATORS.find((o) => o.id === d.parameter);
+  const problem = problemOf(d, view);
+  const strong = (text: string) => <strong className="text-[#192839]">{text}</strong>;
+  const of = view ? ` (${[`${view.devices} device${view.devices === 1 ? "" : "s"}`, ...view.units].join(", ")})` : "";
   return (
     <div data-testid={`f4-cluster-panel-${id}`} data-cluster-state={d.clusterID ? (state?.state ?? "") : ""}>
       <div className={COLUMNS}>
         <Field label="Cluster">
-          <SearchSelect testId={`f4-clu-${id}`} label="Cluster" placeholder="Select Cluster" choices={(clusters ?? []).map((c) => ({ value: c.id, label: c.name }))} value={d.clusterID} missing={clusters ? `${savedName || d.clusterID} (not available)` : savedName || "Reading…"} bad={missing} onChange={onCluster} disabled={!clusters} />
+          <SearchSelect testId={`f4-clu-${id}`} label="Cluster" placeholder="Select Cluster" choices={(clusters ?? []).map((c) => ({ value: c.id, label: c.name }))} value={d.clusterID} missing={clusters ? `${savedName || d.clusterID} (not available)` : savedName || "Reading…"} bad={missing || problem?.field === "cluster"} onChange={onCluster} disabled={!clusters} />
         </Field>
         <Field label="Operator Parameter">
-          <SearchSelect testId={`f4-clupar-${id}`} label="Operator Parameter" placeholder={state?.state === "reading" ? "Reading…" : "Select Parameter"} choices={parameters} value={value} missing={view ? `${value} (not available)` : value === ALL_PARAMETERS ? "All parameters of the cluster" : value} bad={lost} onChange={(next) => onChange({ parameter: next })} disabled={!d.clusterID || missing || !view} />
-          {view && !d.parameter ? <p className="mt-1 text-[11.5px] leading-snug text-[#646465]">Lists only the parameters of the chosen cluster. It empties when the cluster changes.</p> : null}
+          <SearchSelect testId={`f4-clupar-${id}`} label="Operator Parameter" placeholder="Select Parameter" short choices={PARAMETER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.parameter} bad={problem?.field === "parameter"} onChange={(next) => onChange({ parameter: next as ParameterOperator })} disabled={!d.clusterID || missing} />
+          {d.clusterID && !missing && !d.parameter ? <p className="mt-1 text-[11.5px] leading-snug text-[#646465]">Works out each device of the cluster. The Cluster Operator then combines them.</p> : null}
         </Field>
         <Field label="Cluster Operator">
-          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={CLUSTER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} bad={!!problem} onChange={(next) => onChange({ operation: next as Operation })} disabled={!d.clusterID || missing} />
+          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={CLUSTER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={!d.clusterID || missing} />
         </Field>
       </div>
       {missing ? (
         <Warning testId={`f4-cluster-warning-${id}`}>The saved cluster is no longer in this account. Select another cluster. Nothing is chosen for you.</Warning>
       ) : state?.state === "failed" ? (
         <Warning testId={`f4-cluster-warning-${id}`}>{state.why}</Warning>
-      ) : lost ? (
-        <Warning testId={`f4-cluster-warning-${id}`}>The saved parameter is no longer in this cluster. Select another parameter. Nothing is chosen for you.</Warning>
       ) : problem ? (
-        <Warning testId={`f4-cluster-warning-${id}`}>{problem}</Warning>
+        <Warning testId={`f4-cluster-warning-${id}`}>{problem.text}</Warning>
       ) : operator && parameter && clusterName ? (
         <p data-testid={`f4-cluster-shows-${id}`} title={operator.hint} className="mt-1.5 text-[12px] text-[#40566D]">
-          Shows: <strong className="text-[#192839]">{operator.label}</strong> of <strong className="text-[#192839]">{parameter.label}</strong> from <strong className="text-[#192839]">{clusterName}</strong>
-          {shown ? ` (${shown.members} device${shown.members === 1 ? "" : "s"}${shown.unit ? `, ${shown.unit}` : ""})` : ""}
+          {operator.id === "instant" ? (
+            <>Shows: {strong(operator.label)} from {strong(clusterName)}{of}. This is the latest reading, so the Operator Parameter does not change it.</>
+          ) : (
+            <>Shows: {strong(operator.label)} of {strong(parameter.label)} from {strong(clusterName)}{of}</>
+          )}
         </p>
       ) : null}
     </div>
