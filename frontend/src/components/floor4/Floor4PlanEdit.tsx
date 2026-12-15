@@ -1,7 +1,9 @@
 "use client";
 
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { FLOOR4_AREA_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW as VIEW, FLOOR4_ZONE_BOX as BOX, FLOOR4_ZONE_COLORS, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Layout, type Floor4Mapping } from "@/services/dashboard/floor4";
 import { floor4ZoneAt, FLOOR4_LABEL_MAX, FLOOR4_CATEGORY_MAX } from "@/services/dashboard/floor4";
 import { Floor4DetectDialog, type DetectChoice } from "./Floor4DetectDialog";
@@ -51,7 +53,9 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
   const floor: PlanEditFloor | undefined = given ?? (here.record ? { name: here.name, planApi: `${here.api}/plan`, imageApi: `${here.api}/image`, firstImage: "", firstZones: [], maxZones: FLOOR4_ZONE_MAX } : undefined);
   const noFirst = !given && !!here.record;
   const maxZones = floor?.maxZones ?? FLOOR4_ZONE_MAX;
-  const [zones, setZones] = useState<Draft[]>(() => draftsOf(layout.zones));
+  // The zones and the equipment as the window opened with them.
+  const [opened] = useState(() => ({ zones: draftsOf(layout.zones), equips: equipment ? equipDraftsOf(equipment) : [] }));
+  const [zones, setZones] = useState<Draft[]>(opened.zones);
   const [selected, setSelected] = useState<string | null>(null);
   const [count, setCount] = useState(0);
   const [picture, setPicture] = useState(false);
@@ -64,7 +68,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
   const [drawing, setDrawing] = useState<string | null>(null);
   // The equipment of the floor (not for a floor that gives no whole layout).
   const [tab, setTab] = useState<"zones" | "equipment">("zones");
-  const [equips, setEquips] = useState<EquipDraft[]>(() => (equipment ? equipDraftsOf(equipment) : []));
+  const [equips, setEquips] = useState<EquipDraft[]>(opened.equips);
   const [picked, setPicked] = useState<string | null>(null);
   const [reading, setReading] = useState(autoRead && !!equipment);
   const [notice, setNotice] = useState("");
@@ -141,14 +145,6 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
     setError("");
     setNotice(`${choice.zones.length + choice.equipment.length - skipped.length} added from the picture. Check them, then press “Save floor layout”.${skipped.length ? ` Not added (no room left): ${skipped.join(", ")}.` : ""}`);
   };
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const change = (key: string, next: Partial<Draft>) => {
     setError("");
@@ -272,17 +268,19 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
     }
   };
 
+  const { close, question } = useEditPanel({ dirty: !sameDraft(opened, { zones, equips }), busy: saving, onSave: save, onClose });
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-plan-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-plan-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f4-plan-title" data-testid="f4-plan-panel" data-zones={zones.length} className="flex max-h-full w-full max-w-[1500px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
+        <header className="relative flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] py-3 pl-5 pr-[64px]">
           <div className="min-w-0">
             <h2 id="f4-plan-title" className="text-[17px] font-semibold leading-tight">Edit floor layout · {floor?.name ?? "4th Floor"}</h2>
             <p className="text-[12.5px] text-[#646465]">Change the picture, drag each zone’s box to its place, set each zone’s boundary, and add, rename or remove zones.</p>
           </div>
           {equipment ? <button type="button" data-testid="f4-plan-detect" aria-haspopup="dialog" title="Find the rooms, zones and equipment names on the picture" onClick={() => setReading(true)} className="ml-auto shrink-0 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1]">Read layout from picture</button> : null}
           <button type="button" data-testid="f4-plan-image" aria-haspopup="dialog" onClick={() => setPicture(true)} className={`${equipment ? "" : "ml-auto "}shrink-0 cursor-pointer rounded border border-[#2F55D4] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF]`}>Change image</button>
-          <button type="button" aria-label="Close" data-testid="f4-plan-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f4-plan-close" onClose={close} disabled={saving} corner />
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-auto p-5 lg:grid-cols-[1fr_340px]">
           <div className="min-w-0 self-start rounded-lg border border-[#E5E5E5] bg-white p-2 lg:sticky lg:top-0">
@@ -485,12 +483,13 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="f4-plan-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : notice ? <p role="status" data-testid="f4-plan-notice" className="min-w-0 flex-1 font-semibold text-[#15803D]">{notice}</p> : <p className="min-w-0 flex-1">A new zone gets two rows in the EDIT table: Temperature and Humidity. Removing a zone also removes its saved mapping.</p>}
-          <button type="button" data-testid="f4-plan-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="f4-plan-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f4-plan-save" disabled={saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? "Saving…" : "Save floor layout"}
           </button>
         </footer>
       </section>
+      {question}
       {reading && equipment ? <Floor4DetectDialog api={api} floorName={floor?.name ?? "4th Floor"} onApply={useDetected} onClose={() => setReading(false)} /> : null}
       {picture ? <Floor4ImageEdit image={image} floor={given} onSaved={(next) => { onImage(next); setPicture(false); }} onClose={() => setPicture(false)} /> : null}
     </div>

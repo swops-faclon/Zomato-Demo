@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { DESIGN_KINDS, DESIGN_LABEL_MAX, type DesignKind, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Layout, Floor4Mapping } from "@/services/dashboard/floor4";
 
@@ -38,13 +39,6 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
     shown.current = design;
     setDraft(draftOf(design));
   }, [design]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   const choose = (chosen: File | undefined) => {
     if (!chosen) return;
@@ -54,8 +48,12 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
     setFile(chosen);
   };
 
+  /** Reads the chosen picture into the floor's design. True when it was read. */
   const read = async () => {
-    if (!file) return setError("Choose the picture of the design first.");
+    if (!file) {
+      setError("Choose the picture of the design first.");
+      return false;
+    }
     setBusy("reading");
     setError("");
     setDone("");
@@ -70,8 +68,10 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
       setDone(d ? `Read: ${d.sections.length} card${d.sections.length === 1 ? "" : "s"}, ${d.sections.reduce((n, s) => n + s.items.length, 0)} tiles, ${d.areas.length} name${d.areas.length === 1 ? "" : "s"} on the plan${d.plan ? ", the floor plan" : ""}${d.legend ? " and its legend" : ""}. Check the names below.` : "Read.");
       setFile(null);
       onSaved(layout, json.data.mapping as Floor4Mapping, json.data.image as string | null);
+      return true;
     } catch (e) {
       setError((e as Error)?.message || "The design could not be read.");
+      return false;
     } finally {
       setBusy("");
     }
@@ -94,16 +94,26 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
 
   const setSection = (id: string, change: Partial<Draft["sections"][number]>) => setDraft((d) => ({ ...d, sections: d.sections.map((s) => (s.id === id ? { ...s, ...change } : s)) }));
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(design));
+  const { close, question } = useEditPanel({
+    dirty: changed || !!file,
+    busy: !!busy,
+    // A picture that is chosen and not read yet is read: it gives the whole design.
+    onSave: async () => {
+      if (!file) await save();
+      else if (await read()) onClose();
+    },
+    onClose,
+  });
 
   return (
-    <div data-testid="design-edit-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div data-testid="design-edit-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="design-edit-title" data-testid="design-edit" className="flex max-h-full w-full max-w-[960px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
             <h2 id="design-edit-title" className="text-[17px] font-semibold leading-tight">{design ? "Edit design" : "Upload design"} · {name}</h2>
             <p className="text-[12.5px] text-[#40566D]">The page of this floor is drawn from the picture of its dashboard design: its cards, tiles, floor plan and names on the plan, in the design’s places.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="design-edit-close" onClick={onClose} disabled={!!busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
+          <EditClose testId="design-edit-close" onClose={close} disabled={!!busy} className="ml-auto" />
         </header>
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4 text-[13.5px]">
           <div
@@ -167,7 +177,7 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
           {error ? <p role="alert" data-testid="design-edit-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Saved on the server for this floor only. The devices and sensors are mapped with EDIT.</p>}
-          <button type="button" data-testid="design-edit-cancel" onClick={onClose} disabled={!!busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">{changed ? "Cancel" : "Close"}</button>
+          <button type="button" data-testid="design-edit-cancel" onClick={close} disabled={!!busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">{changed ? "Cancel" : "Close"}</button>
           {design ? (
             <button type="button" data-testid="design-edit-save" disabled={!!busy || !changed} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
               {busy === "saving" ? "Saving…" : "Save"}
@@ -175,6 +185,7 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
           ) : null}
         </footer>
       </section>
+      {question}
     </div>
   );
 }

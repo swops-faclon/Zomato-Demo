@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FloorTabs } from "@/components/dashboard/FloorTabs";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { announceFloorChange } from "@/components/floorSync";
 import { forgetSelection } from "@/components/dashboard/useFloorSelection";
 import type { TimePickerSettings } from "@/services/dashboard/floorSettings";
@@ -42,7 +44,6 @@ function TimePickerSettingsDialog({ floor, settings, onSaved, onClose }: { floor
   const [days, setDays] = useState(String(settings.customDays));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEscape(onClose, busy);
 
   const toggle = (id: PeriodPreset) => {
     setError("");
@@ -64,16 +65,18 @@ function TimePickerSettingsDialog({ floor, settings, onSaved, onClose }: { floor
       setBusy(false);
     }
   };
+  const dirty = !sameDraft(settings, draft) || (draft.defaultPreset === "custom" && days !== String(settings.customDays));
+  const { close, question } = useEditPanel({ dirty, busy, onSave: save, onClose });
 
   return (
-    <div data-testid="time-settings-overlay" className={OVERLAY} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div data-testid="time-settings-overlay" className={OVERLAY}>
       <section role="dialog" aria-modal="true" aria-labelledby="time-settings-title" data-testid="time-settings-panel" className="flex max-h-[calc(100dvh-32px)] w-full max-w-[560px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
         <header className="flex items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
             <h2 id="time-settings-title" className="text-[17px] font-semibold leading-tight">Edit Global Time Picker · {floor.name}</h2>
             <p className="text-[12.5px] text-[#40566D]">These settings are for this floor only, on the main dashboard and on the 3D page.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="time-settings-close" onClick={onClose} disabled={busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
+          <EditClose testId="time-settings-close" onClose={close} disabled={busy} className="ml-auto" />
         </header>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-5">
           <label className="block text-[12.5px] font-semibold text-[#40566D]">
@@ -119,12 +122,13 @@ function TimePickerSettingsDialog({ floor, settings, onSaved, onClose }: { floor
         </div>
         <footer className="flex flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
           {error ? <p role="alert" data-testid="time-settings-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Saved on the server for your organisation.</p>}
-          <button type="button" data-testid="time-settings-cancel" onClick={onClose} disabled={busy} className={PLAIN}>Cancel</button>
+          <button type="button" data-testid="time-settings-cancel" onClick={close} disabled={busy} className={PLAIN}>Cancel</button>
           <button type="button" data-testid="time-settings-save" disabled={busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? "Saving…" : "Save"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

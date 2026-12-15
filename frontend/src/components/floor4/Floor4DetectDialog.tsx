@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { FLOOR4_LABEL_MAX, FLOOR4_ZONE_NAME_MAX } from "@/services/dashboard/floor4";
 import type { DetectCategory, Detected } from "@/services/dashboard/floorDetect";
 
@@ -26,6 +28,12 @@ interface Row {
   review: boolean;
 }
 
+/** The lines as they were read, before anything is corrected. */
+const rowsOf = (detected: Detected) => ({
+  zones: detected.zones.map((z): Row => ({ use: !!z.name, name: z.name, review: z.review })),
+  equipment: detected.equipment.map((e): Row & { category: DetectCategory } => ({ use: !!e.name, name: e.name, review: e.review, category: e.category })),
+});
+
 /**
  * The summary of what was read from the floor's picture: rooms and zones, and equipment by kind
  * with their counts. Each line can be corrected or left out; a line that could not be read is
@@ -42,8 +50,9 @@ export function Floor4DetectDialog({ api, floorName, onApply, onClose }: { api: 
 
   const show = useCallback((detected: Detected) => {
     setFound(detected);
-    setZones(detected.zones.map((z) => ({ use: !!z.name, name: z.name, review: z.review })));
-    setEquipment(detected.equipment.map((e) => ({ use: !!e.name, name: e.name, review: e.review, category: e.category })));
+    const rows = rowsOf(detected);
+    setZones(rows.zones);
+    setEquipment(rows.equipment);
     setState("ready");
   }, []);
 
@@ -93,6 +102,8 @@ export function Floor4DetectDialog({ api, floorName, onApply, onClose }: { api: 
     });
   };
 
+  const { close, question } = useEditPanel({ dirty: state === "ready" && !!found && !sameDraft(rowsOf(found), { zones, equipment }), onSave: apply, onClose });
+
   const chosen = zones.filter((z) => z.use && z.name.trim()).length + equipment.filter((e) => e.use && e.name.trim()).length;
   const badge = (row: Row) =>
     !row.name.trim() ? (
@@ -105,14 +116,14 @@ export function Floor4DetectDialog({ api, floorName, onApply, onClose }: { api: 
   const input = "min-w-0 flex-1 rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13.5px] outline-none focus:border-[#2F55D4]";
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-detect-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-detect-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f4-detect-title" data-testid="f4-detect-panel" data-state={state} className="flex max-h-full w-full max-w-[760px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
             <h2 id="f4-detect-title" className="text-[17px] font-semibold leading-tight">Read the layout from the picture · {floorName}</h2>
             <p className="text-[12.5px] text-[#646465]">Rooms, zones and equipment names found on the uploaded picture. Check each line before you use it.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="f4-detect-close" onClick={onClose} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f4-detect-close" onClose={close} className="ml-auto" />
         </header>
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4 text-[13.5px]">
           {state === "loading" || state === "reading" ? (
@@ -164,12 +175,13 @@ export function Floor4DetectDialog({ api, floorName, onApply, onClose }: { api: 
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           <p className="min-w-0 flex-1">Names and places only. No device ID, sensor ID or data mapping is read from the picture or changed.</p>
           {state === "ready" || state === "error" ? <button type="button" data-testid="f4-detect-again" onClick={() => void read()} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Read again</button> : null}
-          <button type="button" data-testid="f4-detect-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">{state === "ready" ? "Cancel" : "Close"}</button>
+          <button type="button" data-testid="f4-detect-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">{state === "ready" ? "Cancel" : "Close"}</button>
           {state === "ready" ? (
             <button type="button" data-testid="f4-detect-apply" disabled={!chosen} onClick={apply} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">Add {chosen} to the layout</button>
           ) : null}
         </footer>
       </section>
+      {question}
     </div>
   );
 }

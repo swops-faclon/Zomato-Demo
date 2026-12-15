@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { LOCATION_IMAGE_MAX, LOCATION_NAME_MAX, STOREYS_MAX } from "@/services/dashboard/locations";
 
 /** What the dialog needs of a location that is changed. */
@@ -56,13 +57,6 @@ function LocationDialog({ location, onClose }: { location: EditedLocation | null
   const made = useRef("");
   useEffect(() => () => URL.revokeObjectURL(made.current), []);
   useEffect(() => first.current?.focus(), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   const choose = (chosen: File | undefined) => {
     if (!chosen) return;
@@ -117,6 +111,13 @@ function LocationDialog({ location, onClose }: { location: EditedLocation | null
     }
   };
 
+  const { close, question } = useEditPanel({
+    dirty: name !== (location?.name ?? "") || storeys !== (location ? String(location.storeys) : "") || !!file || kept !== (location?.image ?? null),
+    busy,
+    onSave: save,
+    onClose,
+  });
+
   const shown = preview || kept;
   const floorsHint = !editing
     ? "All floors of the building, the ground floor counted. Each floor gets its dashboard when you add it on the location's page."
@@ -127,14 +128,14 @@ function LocationDialog({ location, onClose }: { location: EditedLocation | null
       : "All floors of the building, the ground floor counted.";
 
   return (
-    <div data-testid="location-form-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div data-testid="location-form-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="location-form-title" data-testid="location-form" data-mode={editing ? "edit" : "add"} className="flex max-h-full w-full max-w-[560px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
             <h2 id="location-form-title" className="text-[17px] font-semibold leading-tight">{editing ? `Edit ${location.name}` : "Add location"}</h2>
             <p className="text-[12.5px] text-[#40566D]">{editing ? "The location keeps its floors, dashboards and access." : "The new location starts with no floor. Add its floors on its page."}</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="location-form-close" onClick={onClose} disabled={busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
+          <EditClose testId="location-form-close" onClose={close} disabled={busy} className="ml-auto" />
         </header>
         <form className="flex min-h-0 flex-col gap-4 overflow-auto p-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <label className="block text-[12.5px] font-semibold text-[#40566D]">
@@ -188,12 +189,13 @@ function LocationDialog({ location, onClose }: { location: EditedLocation | null
         </form>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
           {error ? <p role="alert" data-testid="location-form-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Saved on the server for your organisation.</p>}
-          <button type="button" data-testid="location-form-cancel" onClick={onClose} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
+          <button type="button" data-testid="location-form-cancel" onClick={close} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
           <button type="button" data-testid="location-form-save" disabled={busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? "Saving…" : editing ? "Save changes" : "Add location"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

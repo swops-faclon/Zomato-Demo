@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { DESIGN_AREA_MAX, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, type DesignArea, type DesignBox, type DesignReading, type DesignSlot, type FloorDesign } from "@/services/dashboard/design";
 import { FLOOR4_ZONE_COLORS, type Floor4Layout, type Floor4Mapping } from "@/services/dashboard/floor4";
 import { zoneAccent } from "@/services/dashboard/zoneColors";
@@ -57,7 +59,9 @@ function draftsOf(areas: DesignArea[]): Draft[] {
  */
 export function DesignZonesEdit({ api, name, design, image: firstImage, onImage, onSaved, onClose }: { api: string; name: string; design: FloorDesign & { plan: DesignBox }; image: string | null; onImage: (image: string | null) => void; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void }) {
   const plan = design.plan;
-  const [drafts, setDrafts] = useState<Draft[]>(() => draftsOf(design.areas));
+  // The zones as the window opened with them.
+  const [opened] = useState(() => draftsOf(design.areas));
+  const [drafts, setDrafts] = useState<Draft[]>(opened);
   const [selected, setSelected] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<string | null>(null);
   const [image, setImage] = useState(firstImage);
@@ -144,18 +148,6 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
     setDrafts((all) => all.map((d) => (d.key === drawing && d.outline.length < 3 ? { ...d, outline: [] } : d)));
     setDrawing(null);
   }, [drawing]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (picture) return;
-      if (e.key === "Escape") {
-        if (drawing) finish();
-        else if (!busy) onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, busy, drawing, finish, picture]);
 
   /** A name or a box is held: it follows the pointer. */
   const grab = (e: ReactPointerEvent, d: Draft, h: Held) => {
@@ -275,12 +267,25 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
     }
   };
 
+  const { close, question } = useEditPanel({
+    dirty: !sameDraft(opened, drafts),
+    busy: !!busy,
+    onSave: save,
+    onClose,
+    // Escape ends the boundary being drawn first.
+    onEscape: () => {
+      if (!drawing) return false;
+      finish();
+      return true;
+    },
+  });
+
   const r = (px: number) => px * unit;
   const zones = drafts.filter((d) => d.outline.length >= 3 && drawing !== d.key).length;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="design-zones-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy && !drawing) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="design-zones-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="design-zones-title" data-testid="design-zones-edit" data-zones={zones} data-areas={drafts.length} className="flex max-h-full w-full max-w-[1500px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
+        <header className="relative flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] py-3 pl-5 pr-[64px]">
           <div className="min-w-0">
             <h2 id="design-zones-title" className="text-[17px] font-semibold leading-tight">Edit floor layout · {name}</h2>
             <p className="text-[12.5px] text-[#646465]">Change the picture, set each zone’s boundary, place its name and its temperature and humidity boxes, and add, rename or remove zones.</p>
@@ -289,7 +294,7 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
             {busy === "reading" ? "Reading the picture…" : "Read zones from picture"}
           </button>
           <button type="button" data-testid="design-zones-image" aria-haspopup="dialog" disabled={!!busy} onClick={() => setPicture(true)} className="shrink-0 cursor-pointer rounded border border-[#2F55D4] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-50">Change image</button>
-          <button type="button" aria-label="Close" data-testid="design-zones-close" disabled={!!busy} onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="design-zones-close" onClose={close} disabled={!!busy} corner />
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-auto p-5 lg:grid-cols-[1fr_340px]">
           <div className="min-w-0 self-start rounded-lg border border-[#E5E5E5] bg-white p-2 lg:sticky lg:top-0">
@@ -442,12 +447,13 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="design-zones-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : notice ? <p role="status" data-testid="design-zones-notice" className="min-w-0 flex-1 font-semibold text-[#15803D]">{notice}</p> : <p className="min-w-0 flex-1">Each zone has two rows in the EDIT table: Temperature and Humidity. Removing a zone also removes its saved mapping.</p>}
-          <button type="button" data-testid="design-zones-cancel" disabled={!!busy} onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="design-zones-cancel" disabled={!!busy} onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="design-zones-save" disabled={!!busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {busy === "saving" ? "Saving…" : "Save floor layout"}
           </button>
         </footer>
       </section>
+      {question}
       {picture ? (
         <Floor4ImageEdit
           image={image}

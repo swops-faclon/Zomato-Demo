@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { FLOOR_NAME_MAX, type FloorRecord } from "@/services/dashboard/floors";
 
 /**
@@ -13,14 +14,6 @@ export function FloorSettingsDialog({ floor, taken, onRenamed, onRemoved, onClos
   const [busy, setBusy] = useState(false);
   // Removing asks a second time: it cannot be undone.
   const [removing, setRemoving] = useState(false);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const send = async (init: RequestInit, fallback: string) => {
     setBusy(true);
@@ -47,16 +40,17 @@ export function FloorSettingsDialog({ floor, taken, onRenamed, onRemoved, onClos
     const done = await send({ method: "DELETE" }, "The floor could not be removed.");
     if (done) onRemoved(done.floors);
   };
+  const { close, question } = useEditPanel({ dirty: typed !== floor.name, busy, onSave: rename, onClose });
 
   return (
-    <div data-testid="floor-settings-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div data-testid="floor-settings-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="floor-settings-title" data-testid="floor-settings-panel" className="flex w-full max-w-[520px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
         <header className="flex items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
             <h2 id="floor-settings-title" className="text-[17px] font-semibold leading-tight">Floor settings · {floor.name}</h2>
             <p className="text-[12.5px] text-[#40566D]">Level {floor.number} of the building.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="floor-settings-close" onClick={onClose} disabled={busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
+          <EditClose testId="floor-settings-close" onClose={close} disabled={busy} className="ml-auto" />
         </header>
         <div className="flex flex-col gap-4 p-5">
           <label className="block text-[12.5px] font-semibold text-[#40566D]">
@@ -80,12 +74,13 @@ export function FloorSettingsDialog({ floor, taken, onRenamed, onRemoved, onClos
         </div>
         <footer className="flex flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
           {error ? <p role="alert" data-testid="floor-settings-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Saved on the server for your organisation.</p>}
-          <button type="button" data-testid="floor-settings-cancel" onClick={onClose} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
+          <button type="button" data-testid="floor-settings-cancel" onClick={close} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
           <button type="button" data-testid="floor-settings-save" disabled={busy || typed === floor.name} onClick={() => void rename()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? "Saving…" : "Save name"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

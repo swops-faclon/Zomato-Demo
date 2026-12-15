@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePanelGuard } from "@/components/editing/EditPanel";
 import { announceFloorChange } from "@/components/floorSync";
 import { DesignZonesEdit } from "@/components/floor4/DesignZonesEdit";
 import { Floor4PlanEdit } from "@/components/floor4/Floor4PlanEdit";
@@ -199,6 +200,8 @@ export function ModelEditor({ api, floor, layout, mapping, image, view, onView, 
     if (dirty && !leaving) setLeaving(true);
     else onClose();
   };
+  // The browser's Back does not take the editor away: it asks as the ✕ does.
+  usePanelGuard({ dirty, onBack: () => setLeaving(dirty && !looking) });
 
   // Keys work on the plan, not while something is typed or chosen in a box.
   useEffect(() => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useRef, useState } from "react";
 import { FLOOR4_PLAN_IMAGE } from "./plan";
@@ -27,17 +28,6 @@ export function Floor4ImageEdit({ image, onSaved, onClose, floor: given }: { ima
   // The address of the preview is given back to the browser when another file is picked or the window closes.
   const made = useRef("");
   useEffect(() => () => URL.revokeObjectURL(made.current), []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // Only this window closes; the EDIT table under it stays.
-      e.stopImmediatePropagation();
-      onClose();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
 
   const choose = (picked: File | undefined) => {
     if (!picked) return;
@@ -71,16 +61,17 @@ export function Floor4ImageEdit({ image, onSaved, onClose, floor: given }: { ima
     form.append("file", file);
     void send({ method: "POST", body: form }, "The image could not be saved.");
   };
+  const { close, question } = useEditPanel({ dirty: !!file, busy, onSave: save, onClose });
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-image-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-image-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f4-image-title" data-testid="f4-image-panel" data-own={!!image} className="flex max-h-full w-full max-w-[1060px] flex-col overflow-auto rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
-        <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
+        <header className="sticky top-0 z-[1] flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] bg-white px-5 py-3">
           <div className="min-w-0">
             <h2 id="f4-image-title" className="text-[17px] font-semibold leading-tight">Layout image · {floor?.name ?? "4th Floor"}</h2>
             <p className="text-[12.5px] text-[#646465]">The picture behind the zones of the floor plan.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="f4-image-close" onClick={onClose} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f4-image-close" onClose={close} disabled={busy} className="ml-auto" />
         </header>
         <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-[1.25fr_1fr]">
           <div className="min-w-0">
@@ -124,12 +115,13 @@ export function Floor4ImageEdit({ image, onSaved, onClose, floor: given }: { ima
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="f4-image-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">The image is saved on the server for your organisation.</p>}
-          <button type="button" data-testid="f4-image-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="f4-image-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f4-image-save" disabled={!file || busy} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? "Saving…" : "Save image"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

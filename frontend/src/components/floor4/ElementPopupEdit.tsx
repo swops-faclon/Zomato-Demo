@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { OPERATOR_INPUTS_MAX, POPUP_AREAS_MAX, POPUP_LABEL_MAX, type ElementPopup, type PopupArea } from "@/services/dashboard/elementConfig";
 import { InputRows, OperationsBlock, type DeviceOptions } from "./ElementControls";
 
@@ -37,16 +39,6 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
   const [draft, setDraft] = useState<Box | null>(null);
   const size = current?.image ? current.size : null;
 
-  // Escape closes this window only, not the EDIT table under it.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -151,16 +143,19 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
     }
   };
 
+  // The image is saved when it is uploaded; the areas are not, until Save.
+  const { close, question } = useEditPanel({ dirty: !sameDraft(areas, current?.areas ?? []), busy: busy === "saving" || busy === "removing", onSave: save, onClose });
+
   const button = "cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50";
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="pe-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="pe-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="pe-title" data-testid="pe-panel" data-areas={areas.length} data-image={!!current?.image} data-busy={busy} className="flex max-h-full w-full max-w-[1240px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0 flex-1">
             <h2 id="pe-title" className="text-[17px] font-semibold leading-tight">Configure Pop-up · {element.name}</h2>
             <p className="text-[12.5px] text-[#646465]">The pop-up that opens on a press on the element, drawn on a dashboard layout image: each area shows the data you map to it.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="pe-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="pe-close" onClose={close} disabled={busy === "saving" || busy === "removing"} />
         </header>
         <input ref={file} type="file" accept="image/png,image/jpeg,image/svg+xml" data-testid="pe-file" className="hidden" onChange={(e) => void upload(e.target.files?.[0])} />
         {!current?.image ? (
@@ -242,12 +237,13 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
               <button type="button" data-testid="pe-delete" disabled={!!busy} onClick={remove} className={button}>Remove pop-up</button>
             </>
           ) : null}
-          <button type="button" data-testid="pe-cancel" onClick={onClose} className={button}>Cancel</button>
+          <button type="button" data-testid="pe-cancel" onClick={close} className={button}>Cancel</button>
           <button type="button" data-testid="pe-save" disabled={!current?.image || !!busy} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {busy === "saving" ? "Saving…" : "Save pop-up"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

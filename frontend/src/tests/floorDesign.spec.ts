@@ -541,7 +541,11 @@ test("signed in: a design whose plan is painted in zones gets its zones, their n
   await expect(page.getByTestId("design-zones-notice")).toContainText("3 zones and 6 reading boxes were found on the plan", { timeout: 90_000 });
   await expect(editor).toHaveAttribute("data-zones", "3");
   await expect(page.getByTestId(`design-zones-row-${zoneA.id}`)).toHaveAttribute("data-slots", "temperature,humidity");
+  // A press outside does not close it; Cancel asks, as what was read is not saved.
+  await page.mouse.click(4, 4);
+  await expect(editor).toBeVisible();
   await page.getByTestId("design-zones-cancel").click();
+  await page.getByTestId("unsaved-discard").click();
   await expect(editor).toHaveCount(0);
   expect((await json<{ design: FloorDesign }>(`${api}/design`)).design.areas.length).toBe(4);
 

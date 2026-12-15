@@ -1,7 +1,9 @@
 "use client";
 
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { floor4Custom, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, type Floor4Group, type Floor4Layout, type Floor4Mapping, type KpiKind } from "@/services/dashboard/floor4";
 
 /** One element while the panel is open. `id` is empty for an element that was added here. */
@@ -25,22 +27,16 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
   const { api, name: floorName, record } = useFloor();
   // An added floor has only the equipment that is installed on it: a list (but the headline cards) can be empty.
   const least = (key: Floor4Group) => (record && key !== "kpis" ? 0 : 1);
-  const [drafts, setDrafts] = useState<Record<Floor4Group, Draft[]>>(() => {
+  // The lists as the window opened with them.
+  const [opened] = useState<Record<Floor4Group, Draft[]>>(() => {
     const custom = floor4Custom(layout);
     return Object.fromEntries(FLOOR4_GROUPS.map((g) => [g.key, custom[g.key].map((i) => ({ key: i.id, id: i.id, label: i.label, kind: i.kind ?? "average" }))])) as Record<Floor4Group, Draft[]>;
   });
+  const [drafts, setDrafts] = useState(opened);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
   const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const change = (group: Floor4Group, list: (old: Draft[]) => Draft[]) => {
     setError("");
@@ -82,6 +78,8 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
       setSaving(false);
     }
   };
+
+  const { close, question } = useEditPanel({ dirty: !sameDraft(opened, drafts), busy: saving, onSave: save, onClose });
 
   const section = (key: Floor4Group) => {
     const group = FLOOR4_GROUPS.find((g) => g.key === key)!;
@@ -127,14 +125,14 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-layout-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-layout-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f4-layout-title" data-testid="f4-layout-panel" className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
             <h2 id="f4-layout-title" className="text-[17px] font-semibold leading-tight">Edit layout · {floorName}</h2>
             <p className="text-[12.5px] text-[#646465]">Add, rename or remove the elements of each card. The page and the EDIT mapping table follow at once.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="f4-layout-close" onClick={onClose} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f4-layout-close" onClose={close} disabled={saving} className="ml-auto" />
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-5 lg:grid-cols-2">
           <div className="flex flex-col gap-3">{LEFT.map(section)}</div>
@@ -142,12 +140,13 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="f4-layout-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Removing an element also removes its saved mapping. The other elements keep theirs.</p>}
-          <button type="button" data-testid="f4-layout-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="f4-layout-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f4-layout-save" disabled={saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? "Saving…" : "Save layout"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { floor4Widgets, type Floor4Layout, type Floor4Mapping, type Floor4Widget } from "@/services/dashboard/floor4";
@@ -95,6 +97,9 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
   // The settings of the elements: Connect to Global Time Picker, their own time period, Cluster Operator, Configure Pop-up.
   const [view, setView] = useState<ElementSettingsView | null>(null);
   const [settings, setSettings] = useState<Record<string, Setting>>({});
+  const [savedMapping, setSavedMapping] = useState<Floor4Mapping | null>(null);
+  // The rows as they are saved now: something is changed here when the table shows anything else.
+  const kept = useMemo(() => (view && savedMapping ? { drafts: draftsOf(widgets, savedMapping, view.settings), settings: settingsOf(widgets, view.settings, view.floorPreset, savedMapping) } : null), [widgets, view, savedMapping]);
   // The element whose pop-up layout image is being set up.
   const [popupEdit, setPopupEdit] = useState<string | null>(null);
 
@@ -106,6 +111,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
         setOptions(nextOptions);
         setDrafts(draftsOf(widgets, saved, elements.settings));
         setView(elements);
+        setSavedMapping(saved);
         setSettings(settingsOf(widgets, elements.settings, elements.floorPreset, saved));
         // The saved clusters are read again: their parameters, and whether the account still has them.
         for (const id of new Set(Object.values(saved).flatMap((s) => (s.mode === "cluster" ? [s.clusterID] : [])))) {
@@ -120,14 +126,6 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
       });
     return () => controller.abort();
   }, [widgets, api]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const set = (id: string, change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => setDrafts((all) => ({ ...all, [id]: { ...all[id], ...(typeof change === "function" ? change(all[id]) : change) } }));
   // Another cluster: its parameters are read, and the picked parameter, which was of the cluster before, is emptied.
@@ -205,6 +203,8 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     }
   };
 
+  const { close, question } = useEditPanel({ dirty: !!kept && !sameDraft(kept, { drafts, settings }), busy: saving, onSave: save, onClose });
+
   const words = filter.toLowerCase().trim();
   const rows = words ? widgets.filter((w) => `${w.name} ${w.type} ${w.id}`.toLowerCase().includes(words)) : widgets;
   const statusOf = (id: string) => (operated(id) && !rowStatus(drafts[id], clusters).open ? ({ text: "Mapped", tone: "good", open: false } as const) : rowStatus(drafts[id], clusters));
@@ -212,9 +212,9 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
   const mappedCount = widgets.filter((w) => statusOf(w.id).tone === "good").length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-edit-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-edit-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f4-edit-title" data-testid="f4-edit-panel" data-rows={widgets.length} data-ready={!!options} className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
+        <header className="relative flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] py-3 pl-5 pr-[64px]">
           <div className="min-w-0">
             <h2 id="f4-edit-title" className="text-[17px] font-semibold leading-tight">{tab === "info" ? "Floor information" : "Edit data mapping"} · {floorName}</h2>
             <p className="text-[12.5px] text-[#646465]">{tab === "info" ? "The floor, its zones and the equipment installed on it." : `The rows are the elements of the ${floorName} layout as it is now.`}</p>
@@ -229,7 +229,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
           {tab === "info" ? <span className="ml-auto" /> : <><input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search elements…" aria-label="Search elements" data-testid="f4-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
           <button type="button" data-testid="f4-image-open" aria-haspopup="dialog" title="The picture behind the zones of the floor plan" onClick={() => setPicture(true)} className="shrink-0 cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#111827]">LAYOUT</button>
           <span data-testid="f4-edit-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{widgets.length} elements · {mappedCount} mapped</span></>}
-          <button type="button" aria-label="Close" data-testid="f4-edit-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f4-edit-close" onClose={close} disabled={saving} corner />
         </header>
         {tab === "info" ? <Floor4Info layout={layout} image={image} /> : null}
         <div className={`min-h-0 flex-1 overflow-auto ${tab === "info" ? "hidden" : ""}`}>
@@ -362,12 +362,13 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
           ) : (
             <p className="min-w-0 flex-1">{tab === "info" ? "To change the zones, the equipment or the picture, use EDIT FLOOR LAYOUT. The devices and sensors are under Data mapping." : options ? "The mapping is saved by element ID, so a renamed element keeps its mapping." : "Reading devices and clusters from IOsense…"}</p>
           )}
-          <button type="button" data-testid="f4-edit-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">{tab === "info" ? "Close" : "Cancel"}</button>
+          <button type="button" data-testid="f4-edit-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">{tab === "info" ? "Close" : "Cancel"}</button>
           {tab === "info" ? null : <button type="button" data-testid="f4-save" disabled={!options || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? "Saving…" : "Save mapping"}
           </button>}
         </footer>
       </section>
+      {question}
       {popupUnit && options ? <Floor4PopupForm key={popupUnit.id} unit={popupUnit} units={popups} devices={options.devices} onSaved={() => { onEquipment(); setPopup(null); }} onClose={() => setPopup(null)} /> : null}
       {picture ? <Floor4ImageEdit image={image} onSaved={(next) => { onImage(next); setPicture(false); }} onClose={() => setPicture(false)} /> : null}
       {popupEdit && options && view ? (

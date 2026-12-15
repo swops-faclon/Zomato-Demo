@@ -171,6 +171,7 @@ test("a location is added with its floors and picture, edited with the pencil, a
   await page.getByTestId("location-form-save").click();
   await expect(page.getByTestId("location-form-error")).toContainText("at least 5 floors");
   await page.getByTestId("location-form-cancel").click();
+  await page.getByTestId("unsaved-discard").click();
   await expect(form).toHaveCount(0);
 
   // A floor of the card opens that floor's dashboard.

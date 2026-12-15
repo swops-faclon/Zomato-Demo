@@ -102,6 +102,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   // Cancel keeps nothing.
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floors-add.png` });
   await page.getByTestId("floor-add-cancel").click();
+  await page.getByTestId("unsaved-discard").click();
   await expect(panel).toHaveCount(0);
   expect(await floors()).toEqual([]);
   await page.getByTestId("floor-add").click();

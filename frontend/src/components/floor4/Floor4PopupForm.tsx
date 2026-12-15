@@ -1,5 +1,7 @@
 "use client";
 
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
 import { useEffect, useMemo, useState } from "react";
 import { AHU_FIELDS, CSU_BTU_FIELDS, fillAhuSensors, fillPurifiers, POPUP_FIELDS, POPUP_NAME, shiftSensor, YOGA_NAME_MAX, YOGA_PURIFIER_MAX, type Floor4Equipment, type Floor4PopupConfig, type PopupField, type PopupKind, type PopupUnit } from "@/services/dashboard/floor4Equipment";
@@ -108,18 +110,6 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
   const now = (dev: string, sensor: string | undefined) => (sensor && values.key === wanted && `${dev}/${sensor}` in values.byId ? values.byId[`${dev}/${sensor}`] : undefined);
   const shown = (value: number | null | undefined) => (value === undefined ? "" : value === null ? <span className="font-normal text-[#98A2B3]">no reading</span> : Math.round(value * 100) / 100);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // An open list closes first, by its own Escape.
-      if (e.key !== "Escape" || document.querySelector('[role="listbox"]')) return;
-      e.stopPropagation();
-      onClose();
-    };
-    // Before the EDIT table's own Escape, which would close the table too.
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
-
   const told = (text = "") => {
     setError("");
     setNote(text);
@@ -198,6 +188,10 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
     }
     void send(config);
   };
+  // What the form opened with: the unit's saved settings, or the empty form of a unit that has none.
+  const mine = saved?.[unit.id];
+  const opened = { kind: mine?.kind ?? unit.kinds[0], devID: mine?.devID ?? "", sensors: mine?.sensors ?? {}, btuDev: mine?.btu?.devID ?? "", btuSensors: mine?.btu?.sensors ?? {}, faultRule: mine?.faultRule ?? "zeroOne", purifiers: mine?.purifiers ?? [] };
+  const { close, question } = useEditPanel({ dirty: !!saved && !sameDraft(opened, { kind, devID, sensors, btuDev, btuSensors, faultRule, purifiers }), busy: saving, onSave: save, onClose });
   const setOne = (set: (next: Sensors) => void, old: Sensors, key: string, sensor: string) => {
     const next = { ...old };
     if (sensor) next[key] = sensor;
@@ -230,7 +224,7 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
   const filling = kind === "ahu" || kind === "yoga";
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-popup-form-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f4-popup-form-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f4-popup-form-title" data-testid="f4-popup-form" data-unit={unit.id} data-kind={kind} data-ready={!!saved} data-mapped={mapped} className="flex max-h-full w-full max-w-[860px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0 flex-1">
@@ -238,7 +232,7 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
             <p className="text-[12.5px] text-[#646465]">{NOTE[kind]}</p>
           </div>
           <span data-testid="f4-popup-form-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{kind === "yoga" ? `${mapped} purifiers` : `${mapped} of ${total} mapped`}</span>
-          <button type="button" aria-label="Close" data-testid="f4-popup-form-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f4-popup-form-close" onClose={close} disabled={saving} />
         </header>
         <div className="min-h-0 flex-1 overflow-auto px-5 py-3 text-[13px]">
           <div className="mb-3 grid grid-cols-1 gap-3 rounded border border-[#E5E5E5] bg-[#F8FAFD] p-3 md:grid-cols-2">
@@ -339,10 +333,11 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="f4-popup-form-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p data-testid="f4-popup-form-note" className="min-w-0 flex-1">{note || (saved ? "A reading with no sensor shows no value in the pop-up." : "Reading the saved settings…")}</p>}
           {saved?.[unit.id] ? <button type="button" data-testid="f4-popup-form-remove" disabled={saving} onClick={() => void send(null)} className={small}>Remove pop-up settings</button> : null}
-          <button type="button" data-testid="f4-popup-form-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="f4-popup-form-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f4-popup-form-save" disabled={!saved || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Saving…" : "Save pop-up"}</button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

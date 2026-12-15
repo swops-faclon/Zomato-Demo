@@ -87,6 +87,7 @@ test("signed in: each floor's time picker has its own saved settings, used by th
   // Cancel keeps nothing.
   await page.getByTestId("time-settings-default").selectOption("today");
   await page.getByTestId("time-settings-cancel").click();
+  await page.getByTestId("unsaved-discard").click();
   await expect(panel).toHaveCount(0);
   expect((await settings("5")).timePicker).toEqual(FIRST);
   await expect(five).toHaveAttribute("data-preset", "currentMonth");

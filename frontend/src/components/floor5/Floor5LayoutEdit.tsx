@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import { FLOOR5_GROUPS, FLOOR5_LABEL_MAX, type Floor5Group, type Floor5Item } from "@/services/dashboard/floor5Config";
 
 /** One element while the panel is open. `id` is empty for an element that was added here. */
@@ -26,6 +28,8 @@ const small = "cursor-pointer rounded border border-[#CFD3D8] bg-white px-1.5 py
  */
 export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; onClose: () => void }) {
   const [drafts, setDrafts] = useState<Record<Floor5Group, Draft[]>>(NONE);
+  // The lists as they are saved now.
+  const [kept, setKept] = useState<Record<Floor5Group, Draft[]>>(NONE);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -40,6 +44,7 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
         if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then edit the layout.");
         if (!res.ok || !json?.success) throw new Error(json?.error || "The layout could not be read.");
         setDrafts(draftsOf(json.data.lists as Lists));
+        setKept(draftsOf(json.data.lists as Lists));
         setReady(true);
       })
       .catch((e) => {
@@ -47,14 +52,6 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
       });
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const change = (group: Floor5Group, list: (old: Draft[]) => Draft[]) => {
     setError("");
@@ -90,6 +87,7 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
       if (res.status === 401) throw new Error("Not signed in to IOsense. Open the dashboard with your SSO token, then edit the layout.");
       if (!res.ok || !json?.success) throw new Error(json?.error || "The layout could not be saved.");
       setDrafts(draftsOf(json.data.lists as Lists));
+      setKept(draftsOf(json.data.lists as Lists));
       onSaved();
     } catch (e) {
       setError((e as Error)?.message || "The layout could not be saved.");
@@ -97,6 +95,8 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
       setSaving(false);
     }
   };
+
+  const { close, question } = useEditPanel({ dirty: !sameDraft(kept, drafts), busy: saving, onSave: save, onClose });
 
   const section = (key: Floor5Group) => {
     const group = FLOOR5_GROUPS.find((g) => g.key === key)!;
@@ -136,14 +136,14 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f5-layout-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f5-layout-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f5-layout-title" data-testid="f5-layout-panel" data-ready={ready} className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0">
             <h2 id="f5-layout-title" className="text-[17px] font-semibold leading-tight">Edit layout · 5th Floor</h2>
             <p className="text-[12.5px] text-[#646465]">Add, rename, reorder or remove the elements of each card. The page, the EDIT mapping table and the 3D page follow at once.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="f5-layout-close" onClick={onClose} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f5-layout-close" onClose={close} disabled={saving} className="ml-auto" />
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto p-5 lg:grid-cols-2">
           <div className="flex flex-col gap-3">{LEFT.map(section)}</div>
@@ -151,12 +151,13 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="f5-layout-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">A built-in element keeps what it reads. A new element shows no value until it is mapped in EDIT. Removing a built-in element can be undone by removing your changes: it is not deleted from the app.</p>}
-          <button type="button" data-testid="f5-layout-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="f5-layout-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f5-layout-save" disabled={saving || !ready} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? "Saving…" : "Save layout"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

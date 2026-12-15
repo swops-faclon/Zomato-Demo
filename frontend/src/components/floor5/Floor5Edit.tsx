@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { sameDraft } from "@/components/editing/sameDraft";
 import type { Floor5Unit } from "@/services/dashboard/floor5Config";
 import type { Floor5View } from "@/services/dashboard/floor5Store";
 import { SearchSelect, type Choice } from "@/components/floor4/SearchSelect";
@@ -63,14 +65,6 @@ export function Floor5Edit({ onSaved, onClose }: { onSaved: (view: Floor5View) =
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const deviceChoices = useMemo<Choice[]>(() => (options?.devices ?? []).map((d) => ({ value: d.devID, label: d.devName === d.devID ? d.devID : d.devName, hint: d.devName === d.devID ? undefined : d.devID })), [options]);
   const clusterChoices = useMemo<Choice[]>(() => (options?.clusters ?? []).map((c) => ({ value: c.id, label: c.name })), [options]);
   const sensorChoices = (devID: string): Choice[] =>
@@ -86,6 +80,7 @@ export function Floor5Edit({ onSaved, onClose }: { onSaved: (view: Floor5View) =
   const ready = !!view && !!options;
   const changedCount = view ? view.units.filter(unitChanged).length + view.clusters.filter((c) => draft.clusters[c.key] !== c.builtIn.id).length : 0;
 
+  /** True when it was saved. The table stays open after its own Save. */
   const save = async () => {
     setSaving(true);
     setError("");
@@ -94,28 +89,39 @@ export function Floor5Edit({ onSaved, onClose }: { onSaved: (view: Floor5View) =
       setView(saved);
       setDraft(draftOf(saved));
       onSaved(saved);
+      return true;
     } catch (e) {
       setError((e as Error)?.message || "The mapping could not be saved.");
+      return false;
     } finally {
       setSaving(false);
     }
   };
+
+  const { close, question } = useEditPanel({
+    dirty: !!view && !sameDraft(draftOf(view), draft),
+    busy: saving,
+    onSave: async () => {
+      if (await save()) onClose();
+    },
+    onClose,
+  });
 
   const words = filter.toLowerCase().trim();
   const units = (view?.units ?? []).filter((u) => !words || `${u.name} ${u.group} ${u.id} ${u.fields.map((f) => f.label).join(" ")}`.toLowerCase().includes(words));
   const clusters = (view?.clusters ?? []).filter((c) => !words || `${c.label} cluster`.toLowerCase().includes(words));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f5-edit-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f5-edit-overlay">
       <section role="dialog" aria-modal="true" aria-labelledby="f5-edit-title" data-testid="f5-edit-panel" data-units={view?.units.length ?? 0} data-ready={ready} data-changed={changedCount} className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
-        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
+        <header className="relative flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] py-3 pl-5 pr-[64px]">
           <div className="min-w-0">
             <h2 id="f5-edit-title" className="text-[17px] font-semibold leading-tight">Edit data mapping · 5th Floor</h2>
             <p className="text-[12.5px] text-[#646465]">Each unit of the 5th floor, with the device and sensors it reads now.</p>
           </div>
           <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search units…" aria-label="Search units" data-testid="f5-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
           <span data-testid="f5-edit-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{view?.units.length ?? 0} units · {changedCount} changed</span>
-          <button type="button" aria-label="Close" data-testid="f5-edit-close" onClick={onClose} className="shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+          <EditClose testId="f5-edit-close" onClose={close} disabled={saving} corner />
         </header>
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[980px] border-collapse text-[13px]">
@@ -205,12 +211,13 @@ export function Floor5Edit({ onSaved, onClose }: { onSaved: (view: Floor5View) =
           ) : (
             <p className="min-w-0 flex-1">{ready ? "Only what differs from the built-in configuration is saved. The 3D page reads the same configuration." : "Reading devices and clusters from IOsense…"}</p>
           )}
-          <button type="button" data-testid="f5-edit-cancel" onClick={onClose} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
+          <button type="button" data-testid="f5-edit-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f5-save" disabled={!ready || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? "Saving…" : "Save mapping"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }

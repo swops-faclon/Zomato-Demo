@@ -260,6 +260,8 @@ test("Global Time Picker, Cluster Operator, Operations and Configure Pop-up on a
     await page.mouse.up();
     await expect(setup).toHaveAttribute("data-areas", "4");
     await page.keyboard.press("Escape");
+    // The new area is not saved: it is asked what to do with it.
+    await page.getByTestId("unsaved-discard").click();
     await expect(setup).toHaveCount(0);
     await expect(edit).toBeVisible();
     // Cluster Operator in the table: Instantaneous of the row's own sensor and one more input.

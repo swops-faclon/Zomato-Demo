@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { FLOOR_NAME_MAX, levelInName, type FloorRecord } from "@/services/dashboard/floors";
 import { floorNameTaken, homeLocation, type LocationInfo } from "@/services/dashboard/locations";
 
@@ -33,13 +34,6 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
   const made = useRef("");
   useEffect(() => () => URL.revokeObjectURL(made.current), []);
   useEffect(() => first.current?.focus(), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const choose = (chosen: File | undefined) => {
     if (!chosen) return;
@@ -77,15 +71,17 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
     }
   };
 
+  const { close, question } = useEditPanel({ dirty: !!name.trim() || picked !== null || !!file, busy, onSave: save, onClose });
+
   return (
-    <div data-testid="floor-add-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div data-testid="floor-add-overlay" className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(25,40,57,0.45)] p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="floor-add-title" data-testid="floor-add-panel" data-level={level ?? ""} className="flex max-h-full w-full max-w-[860px] flex-col overflow-hidden rounded-lg bg-white text-[#192839] shadow-[0_12px_40px_rgba(25,40,57,0.25)]">
         <header className="flex shrink-0 items-center gap-3 border-b border-[#CBD5E2] px-5 py-3.5">
           <div className="min-w-0">
             <h2 id="floor-add-title" className="text-[17px] font-semibold leading-tight">Add New Floor{location.builtIn ? "" : ` · ${location.name}`}</h2>
             <p className="text-[12.5px] text-[#40566D]">The floor’s page is drawn from the picture you upload: its cards, tiles, floor plan and names, in the picture’s own layout.</p>
           </div>
-          <button type="button" aria-label="Close" data-testid="floor-add-close" onClick={onClose} disabled={busy} className="ml-auto shrink-0 cursor-pointer rounded px-2 py-1 text-[16px] text-[#40566D] hover:bg-[#F1F5FA]">✕</button>
+          <EditClose testId="floor-add-close" onClose={close} disabled={busy} className="ml-auto" />
         </header>
         <div className="grid min-h-0 grid-cols-1 gap-5 overflow-auto p-5 md:grid-cols-[1fr_1.15fr]">
           <div className="flex min-w-0 flex-col gap-4">
@@ -137,12 +133,13 @@ export function AddFloorDialog({ floors, location = homeLocation(), onAdded, onC
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
           {error ? <p role="alert" data-testid="floor-add-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">The floor is saved on the server for your organisation.</p>}
-          <button type="button" data-testid="floor-add-cancel" onClick={onClose} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
+          <button type="button" data-testid="floor-add-cancel" onClick={close} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
           <button type="button" data-testid="floor-add-save" disabled={busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? "Reading the picture…" : "Save"}
           </button>
         </footer>
       </section>
+      {question}
     </div>
   );
 }
