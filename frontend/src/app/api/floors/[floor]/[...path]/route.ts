@@ -4,6 +4,7 @@ import { findFloor } from "@/services/dashboard/floorStore";
 import { inFloor } from "@/services/dashboard/floorScope";
 import * as ahuTrend from "../../../floor4/ahu-trend/route";
 import * as cluster from "../../../floor4/cluster/route";
+import * as clusterOutputs from "../../../floor4/cluster-outputs/route";
 import * as energyTrend from "../../../floor4/energy-trend/route";
 import * as design from "../../../floor4/design/route";
 import * as designZones from "../../../floor4/design-zones/route";
@@ -35,6 +36,7 @@ type Handler = (request: Request) => Promise<Response>;
 const ROUTES: Record<string, Partial<Record<"GET" | "PUT" | "POST" | "DELETE", Handler>>> = {
   "ahu-trend": ahuTrend,
   cluster,
+  "cluster-outputs": clusterOutputs,
   "energy-trend": energyTrend,
   design,
   "design-zones": designZones,

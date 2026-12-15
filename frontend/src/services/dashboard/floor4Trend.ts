@@ -55,7 +55,7 @@ const numberOf = (raw: unknown) => {
 const energyOf = (w: Floor4Widget) => floor4Daily(w) || w.cluster?.read === "consumption";
 
 /** How each input of a line is read in a stretch when its operator has no Operator Parameter (device inputs). */
-const READ_OF: Record<Operation, ParameterOperator> = { instant: "mean", average: "mean", consumption: "consumption", sum: "consumption", min: "min", max: "max" };
+const READ_OF: Record<Operation, ParameterOperator> = { instant: "mean", average: "mean", consumption: "consumption", sum: "consumption", min: "min", max: "max", median: "mean", mode: "mean" };
 /** The figure IOsense itself gives for a stretch; Sum and Mode are worked out from the readings (readings.ts). */
 const WIDGET_OF: Record<ParameterOperator, string> = { mean: "mean", median: "median", min: "min", max: "max", first: "firstDP", last: "lastDP", consumption: "consumption", sum: "mean", mode: "mean" };
 
@@ -82,7 +82,7 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
     if (operator?.inputs.length) operated.push({ widget, operator });
     else if (operator?.parameter !== undefined && mapping[id]?.mode === "cluster") {
       // A cluster with an Operator Parameter: the same line, of the cluster's members.
-      const members = await clusterInputs(session.token, mapping[id]);
+      const members = await clusterInputs(session.token, { ...mapping[id], parameters: operator.parameters });
       if ("problem" in members) throw new MappingError(`${widget.name}: ${members.problem}`);
       operated.push({ widget, operator: { ...operator, inputs: members.inputs } });
     }

@@ -7,7 +7,7 @@ import { problemOf, type ClusterState, type ConditionDraft, type Draft } from ".
 import { SearchSelect } from "./SearchSelect";
 
 /** A field of the EDIT table: its name over its box. */
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
       <span className="mb-1 block text-[12px] font-semibold text-[#40566D]">{label}</span>
@@ -87,7 +87,7 @@ export function ClusterFields({ id, d, clusters, state, onCluster, onChange }: {
   );
 }
 
-function Warning({ testId, children }: { testId: string; children: React.ReactNode }) {
+export function Warning({ testId, children }: { testId: string; children: React.ReactNode }) {
   return (
     <p role="alert" data-testid={testId} className="mt-2 flex items-center gap-2 rounded border border-[#F5C2BD] bg-[#FEF3F2] px-2.5 py-1.5 text-[12.5px] text-[#912018]">
       <svg viewBox="0 0 20 20" aria-hidden="true" className="h-[16px] w-[16px] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">

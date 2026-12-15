@@ -1,8 +1,8 @@
 import "server-only";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { findUserDevices, type Device } from "@/services/iosense";
 import { listClusters } from "@/services/iosense/clusters";
+import { readDevices, type NamedDevice } from "./accountDevices";
 import { rememberClusters } from "./clusterMembers";
 import { floor4Widgets, type Floor4Mapping, type Floor4Source } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
@@ -55,31 +55,15 @@ export class MappingError extends Error {}
 
 /** What the signed-in user can map to: the devices (with their sensors) and the clusters of that user's own organisation. */
 export interface Floor4Options {
-  devices: Pick<Device, "devID" | "devName" | "sensors">[];
+  devices: NamedDevice[];
   clusters: { id: string; name: string }[];
 }
 
-const PAGE = 200;
-const MAX_PAGES = 25;
 const KEEP_MS = 60_000;
 const kept = new Map<string, { at: number; options: Promise<Floor4Options> }>();
 
 async function load(token: string): Promise<Floor4Options> {
-  const devices: Floor4Options["devices"] = [];
-  const seen = new Set<string>();
-  const readDevices = async () => {
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const { devices: list, totalCount } = await findUserDevices(token, page, PAGE);
-      for (const d of list) {
-        if (seen.has(d.devID)) continue;
-        seen.add(d.devID);
-        devices.push({ devID: d.devID, devName: d.devName, sensors: d.sensors });
-      }
-      if (list.length === 0 || devices.length >= totalCount) break;
-    }
-  };
-  const [, clusters] = await Promise.all([readDevices(), listClusters(token)]);
-  devices.sort((a, b) => a.devName.localeCompare(b.devName));
+  const [devices, clusters] = await Promise.all([readDevices(token), listClusters(token)]);
   clusters.sort((a, b) => a.name.localeCompare(b.name));
   // Their members are kept on the server, for the elements mapped to a cluster.
   rememberClusters(token, clusters);

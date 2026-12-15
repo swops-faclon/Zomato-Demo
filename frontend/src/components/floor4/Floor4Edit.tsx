@@ -11,7 +11,9 @@ import { Floor4Info } from "./Floor4Info";
 import { Floor4ImageEdit } from "./Floor4ImageEdit";
 import { draftOf, mappingSetting, rowStatus, sourceOfDraft, type ClusterState, type ClusterStates, type Draft } from "./mappingDraft";
 import { ClusterFields, DirectFields, ImageFields } from "./MappingFields";
-import { elementDefaults, elementEffective, OWN_PRESETS, overPeriod, type ClusterView, type ElementOperator, type ElementPopup, type ElementSettings, type ElementSettingsView, type OwnPreset } from "@/services/dashboard/elementConfig";
+import { ClusterOutputFields } from "./ClusterOutputFields";
+import type { TimeSelection } from "@/components/dashboard/TimePicker";
+import { clusterPanelOf, elementDefaults, elementEffective, OWN_PRESETS, overPeriod, type ClusterView, type ElementOperator, type ElementPopup, type ElementSettings, type ElementSettingsView, type OwnPreset } from "@/services/dashboard/elementConfig";
 import { Switch } from "./ElementControls";
 import { ElementPopupEdit } from "./ElementPopupEdit";
 
@@ -75,10 +77,12 @@ const ASK: Record<string, string> = { "Cluster missing": "Select another cluster
  * cluster or an image. The devices, sensors and clusters are read from the signed-in user's IOsense account. Saving
  * writes this app's own mapping only; nothing is sent to a device, and no cluster is made.
  */
-export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage, onSaved, onEquipment, onElements, onClose }: { /** What the window opens with: the floor's information, or the data mapping. */ start?: "info" | "mapping"; layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; /** The settings of the elements were saved (time, Cluster Operator, Configure Pop-up). */ onElements?: (view: ElementSettingsView) => void; onClose: () => void }) {
+export function Floor4Edit({ start = "mapping", layout, mapping, image, picked, onImage, onSaved, onEquipment, onElements, onClose }: { /** What the window opens with: the floor's information, or the data mapping. */ start?: "info" | "mapping"; layout: Floor4Layout; mapping: Floor4Mapping; image: string | null; /** The time picked on the page. */ picked: TimeSelection; onImage: (image: string | null) => void; onSaved: (mapping: Floor4Mapping) => void; /** A unit's pop-up settings were saved. */ onEquipment: () => void; /** The settings of the elements were saved (time, Cluster Operator, Configure Pop-up). */ onElements?: (view: ElementSettingsView) => void; onClose: () => void }) {
   // The rows: the layout as it is now.
   const widgets = useMemo(() => floor4Widgets(layout), [layout]);
-  const { api, name: floorName } = useFloor();
+  const { api, name: floorName, record } = useFloor();
+  // How a cluster is set up on the floors of this location.
+  const panel = clusterPanelOf(record?.location);
   const [picture, setPicture] = useState(false);
   const [tab, setTab] = useState(start);
   // The unit (AHU, CSU, VRV unit, Yoga location) whose pop-up settings are open.
@@ -129,12 +133,19 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
   // Another cluster: what it holds is read. The Operator Parameter and the Cluster Operator stay as they are picked.
   const pickCluster = useCallback(
     (id: string, clusterID: string) => {
-      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID } }));
+      const outputs = panel === "outputs";
+      // The parameters are those of the new cluster: they are picked again.
+      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID, ...(outputs && all[id].clusterID !== clusterID ? { parameters: [] } : {}) } }));
       if (!clusterID) return;
       setClusters((all) => (all[clusterID]?.state === "ready" ? all : { ...all, [clusterID]: { state: "reading" } }));
-      void readCluster(api, clusterID).then((state) => setClusters((all) => ({ ...all, [clusterID]: state })));
+      void readCluster(api, clusterID).then((state) => {
+        setClusters((all) => ({ ...all, [clusterID]: state }));
+        // A cluster with one parameter only: there is nothing to choose.
+        const only = outputs && state.state === "ready" && state.view.parameters.length === 1 ? state.view.parameters[0].name : null;
+        if (only) setDrafts((all) => (all[id]?.clusterID === clusterID && all[id].parameters?.length === 0 ? { ...all, [id]: { ...all[id], parameters: [only] } } : all));
+      });
     },
-    [api],
+    [api, panel],
   );
   const setSetting = (id: string, change: Partial<Setting>) => setSettings((all) => ({ ...all, [id]: { ...all[id], ...change } }));
   /** The several devices and sensors a direct mapping was saved with before, while the row is not changed. */
@@ -149,7 +160,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
     // Rows that were begun and not finished are named, by what each of them needs.
     const open: Record<string, string[]> = {};
     for (const w of widgets) {
-      const row = rowStatus(drafts[w.id], clusters);
+      const row = rowStatus(drafts[w.id], clusters, panel);
       if (row.open) (open[ASK[row.text] ?? row.text] ??= []).push(w.name);
     }
     if (Object.keys(open).length) {
@@ -196,7 +207,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
 
   const words = filter.toLowerCase().trim();
   const rows = words ? widgets.filter((w) => `${w.name} ${w.type} ${w.id}`.toLowerCase().includes(words)) : widgets;
-  const statusOf = (id: string) => (inputsOf(id) ? ({ text: "Mapped", tone: "good", open: false } as const) : rowStatus(drafts[id], clusters));
+  const statusOf = (id: string) => (inputsOf(id) ? ({ text: "Mapped", tone: "good", open: false } as const) : rowStatus(drafts[id], clusters, panel));
   const mappedCount = widgets.filter((w) => statusOf(w.id).tone === "good").length;
 
   return (
@@ -224,7 +235,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
           <table className="w-full min-w-[1060px] table-fixed border-collapse text-[13px]">
             <colgroup>
               <col className="w-[21%]" />
-              <col className="w-[225px]" />
+              <col className="w-[252px]" />
               <col />
               <col className="w-[152px]" />
             </colgroup>
@@ -314,6 +325,8 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, onImage,
                     <td className="px-3 py-3">
                       {d.on && d.kind === "image" ? (
                         <ImageFields id={w.id} api={api} d={d} options={options} onChange={(change) => set(w.id, change)} onError={setError} />
+                      ) : d.on && panel === "outputs" ? (
+                        <ClusterOutputFields id={w.id} api={api} d={d} clusters={options?.clusters ?? null} state={clusters[d.clusterID]} time={!st || st.global ? { global: true, selection: picked } : { global: false, period: st.period }} onCluster={(clusterID) => pickCluster(w.id, clusterID)} onChange={(change) => set(w.id, change)} />
                       ) : d.on ? (
                         <ClusterFields id={w.id} d={d} clusters={options?.clusters ?? null} state={clusters[d.clusterID]} onCluster={(clusterID) => pickCluster(w.id, clusterID)} onChange={(change) => set(w.id, change)} />
                       ) : (

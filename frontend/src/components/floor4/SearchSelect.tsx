@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { usePlacedList } from "./usePlacedList";
 
 export interface Choice {
   value: string;
@@ -17,53 +18,19 @@ const MAX_SHOWN = 200;
  * scrolling table around the box does not cut it off. The first entry clears the choice.
  */
 export function SearchSelect({ testId, placeholder, choices, value, onChange, disabled, wide, label, missing, bad, short }: { testId: string; placeholder: string; choices: Choice[]; value: string; onChange: (value: string) => void; disabled?: boolean; wide?: boolean; /** What the box is for, for a screen reader. */ label?: string; /** What is written when the value is not in the list. */ missing?: string; /** The value cannot be used: the box is drawn in red. */ bad?: boolean; /** A short fixed list: no search field, and nothing to clear. */ short?: boolean }) {
-  const [at, setAt] = useState<{ left: number; top: number; width: number } | null>(null);
+  const { at, open: place, close, button, list } = usePlacedList();
   const [query, setQuery] = useState("");
-  const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const picked = choices.find((c) => c.value === value);
 
-  useEffect(() => {
-    if (!at) return;
-    const close = () => setAt(null);
-    const onDown = (e: MouseEvent) => {
-      if (!list.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        close();
-      }
-    };
-    // The table behind scrolls: the list would no longer be under its box.
-    const onScroll = (e: Event) => {
-      if (!list.current?.contains(e.target as Node)) close();
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [at]);
-
   const open = () => {
-    const box = button.current?.getBoundingClientRect();
-    if (!box) return;
-    const height = short ? Math.min(320, 40 + choices.length * 34) : 320;
-    const below = window.innerHeight - box.bottom > height + 8;
     setQuery("");
-    setAt({ left: box.left, top: below ? box.bottom + 4 : Math.max(8, box.top - height - 4), width: Math.max(box.width, short ? 120 : 300) });
+    place(short ? Math.min(320, 40 + choices.length * 34) : 320, short ? 120 : 300);
   };
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const found = words.length ? choices.filter((c) => words.every((w) => `${c.label} ${c.hint ?? ""}`.toLowerCase().includes(w))) : choices;
   const choose = (next: string) => {
     onChange(next);
-    setAt(null);
+    close();
   };
 
   return (
@@ -78,7 +45,7 @@ export function SearchSelect({ testId, placeholder, choices, value, onChange, di
         aria-expanded={!!at}
         aria-label={label ? `${label}: ${picked ? picked.label : value ? (missing ?? value) : placeholder}` : undefined}
         data-bad={bad || undefined}
-        onClick={() => (at ? setAt(null) : open())}
+        onClick={() => (at ? close() : open())}
         title={picked ? `${picked.label}${picked.hint ? ` (${picked.hint})` : ""}` : undefined}
         className={`flex ${wide ? "w-full" : "w-full"} min-w-0 cursor-pointer items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[#2F55D4]/30 disabled:cursor-not-allowed disabled:bg-[#F7F8F9] ${bad ? "border-[#B42318]" : at ? "border-[#2F55D4]" : "border-[#CFD3D8]"} ${bad ? "text-[#B42318]" : picked ? "text-[#2B2B2B]" : "text-[#98A2B3]"} ${bad ? "bg-[#FFFBFA]" : "bg-white"}`}
       >

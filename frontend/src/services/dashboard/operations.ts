@@ -2,7 +2,7 @@ import "server-only";
 import { getDataByTimeRange, getLastDataPoints, getWidgetData, IOsenseError } from "@/services/iosense";
 import { SITE_TIMEZONE, SITE_UTC_OFFSET_MS } from "./config";
 import { clusterValue } from "./data";
-import { isLevelUnit, unitKey, type ElementInput, type Operation } from "./elementConfig";
+import { isLevelUnit, unitKey, type ElementInput, type InputOperation } from "./elementConfig";
 import { DAY_MS, type Period } from "./period";
 
 /**
@@ -317,7 +317,7 @@ export async function extreme(token: string, series: Series[], period: Period, w
  * - MIN / MAX: the lowest / highest reading of any input over the period, and when.
  * Inputs with different units are not combined: the figure is empty and the note says why.
  */
-export async function operate(token: string, source: OperatorSource, operation: Exclude<Operation, "sum">, period: Period, now = Date.now()): Promise<Operated> {
+export async function operate(token: string, source: OperatorSource, operation: InputOperation, period: Period, now = Date.now()): Promise<Operated> {
   const span: Period = { startTime: period.startTime, endTime: Math.min(period.endTime, now) };
   if ("clusterID" in source) return operateCluster(token, source, operation, span, now);
   const inputs = distinct(source.inputs);
@@ -369,7 +369,7 @@ export async function operate(token: string, source: OperatorSource, operation: 
 }
 
 /** The operation on an IOsense cluster (no unit is known for one; the element shows its own). */
-async function operateCluster(token: string, source: { clusterID: string; level: boolean }, operation: Exclude<Operation, "sum">, span: Period, now: number): Promise<Operated> {
+async function operateCluster(token: string, source: { clusterID: string; level: boolean }, operation: InputOperation, span: Period, now: number): Promise<Operated> {
   const zero = span.endTime - span.startTime <= 26 * 3_600_000 ? "value" : "noData";
   if (operation === "average" || operation === "consumption") {
     const value = await clusterValue(token, span, source.clusterID, operation, zero);

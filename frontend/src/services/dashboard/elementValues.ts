@@ -2,7 +2,7 @@ import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { PeriodError } from "./data";
 import { operateClusterFigures, type ClusterSource } from "./clusterFigures";
-import { conditionMet, elementChanged, elementEffective, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
+import { conditionMet, elementChanged, elementEffective, inputOperation, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
 import { elementImageUrl, elementSettingsView } from "./elementStore";
 import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Value, type Floor4Values, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
@@ -25,12 +25,15 @@ function earlierOf(e: { global: boolean; period: OwnPreset }, period: Period, no
 /** A card that shows the figure of the earlier period beside its own: a headline card, a design's energy meter, an energy card of the day. */
 const compares = (w: Floor4Widget) => !!w.cluster || !!w.periodEnergy || (floor4Daily(w) && w.type !== "Table row");
 
+/** The element shows energy used: meters of its cluster with no unit in IOsense are energy meters. */
+export const showsEnergy = (w: Floor4Widget) => floor4Daily(w) || w.cluster?.read === "consumption";
+
 /** What an element's figure is worked out from: its Cluster Operator's inputs, else what it is mapped to (a cluster by its Operator Parameter, or with none, as a whole). */
 function sourceOf(w: Floor4Widget, setting: ElementSetting | undefined, mapped: Floor4Source | undefined): OperatorSource | ClusterSource | null {
   if (setting?.operator?.inputs.length) return { inputs: setting.operator.inputs };
   if (mapped?.mode === "cluster") {
     const parameter = setting?.operator?.parameter;
-    return parameter ? { clusterID: mapped.clusterID, name: mapped.name, parameter, energy: floor4Daily(w) || w.cluster?.read === "consumption" } : { clusterID: mapped.clusterID, level: w.cluster?.read === "average" };
+    return parameter ? { clusterID: mapped.clusterID, name: mapped.name, parameter, parameters: setting?.operator?.parameters, energy: showsEnergy(w) } : { clusterID: mapped.clusterID, level: w.cluster?.read === "average" };
   }
   if (mapped?.mode === "sensor") return { inputs: [{ devID: mapped.devID, sensor: mapped.sensor }] };
   return null;
@@ -54,7 +57,7 @@ async function settingValue(token: string, w: Floor4Widget, setting: ElementSett
   const operation = e.operation;
   const compare = compares(w) && (operation === "consumption" || operation === "average" || operation === "sum");
   // (Consumption is no Cluster Operator, and Sum is one only: each way of reading has the operations it can be saved with.)
-  const read = (over: Period) => ("parameter" in source ? operateClusterFigures(token, source, operation === "consumption" ? "sum" : operation, over, now) : operate(token, source, operation === "sum" ? "consumption" : operation, over, now));
+  const read = (over: Period) => ("parameter" in source ? operateClusterFigures(token, source, operation === "consumption" ? "sum" : operation, over, now) : operate(token, source, inputOperation(operation), over, now));
   try {
     const [current, before] = await Promise.all([
       read(period),
@@ -150,7 +153,7 @@ export async function getPopupValues(session: { token: string; organisation?: st
     popup.areas.map(async (a): Promise<[string, Floor4Value]> => {
       if (!a.operator?.inputs.length) return [a.id, { value: null, unit: "", time: null, note: "Not mapped yet." }];
       try {
-        return [a.id, asValue(await operate(session.token, { inputs: a.operator.inputs }, a.operator.operation === "sum" ? "consumption" : a.operator.operation, period, now), a.operator.operation)];
+        return [a.id, asValue(await operate(session.token, { inputs: a.operator.inputs }, inputOperation(a.operator.operation), period, now), a.operator.operation)];
       } catch (err) {
         if ((err as { isAuthError?: boolean })?.isAuthError) throw err;
         console.error(`[elements] pop-up area of ${element}:`, (err as Error)?.message);

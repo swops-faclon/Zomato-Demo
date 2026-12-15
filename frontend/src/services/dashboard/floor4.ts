@@ -329,7 +329,7 @@ export interface Floor4Value {
   /** Read by the element's settings (elementConfig.ts): how the figure was made, or why there is none. */
   note?: string;
   /** Read by the element's settings: the operation that made the figure. */
-  operation?: "instant" | "average" | "consumption" | "sum" | "min" | "max";
+  operation?: "instant" | "average" | "consumption" | "sum" | "min" | "max" | "median" | "mode";
   /** Image mode (elementConfig.ts): the address of the image the element shows now, in place of a value; null: none. */
   image?: string | null;
 }

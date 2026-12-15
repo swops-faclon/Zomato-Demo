@@ -1,7 +1,8 @@
 import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { searchClusters, listClusters, type ClusterEntry } from "@/services/iosense/clusters";
-import { isEnergyUnit, unitKey, type ClusterView, type ElementInput } from "./elementConfig";
+import { namesOf } from "./accountDevices";
+import { isEnergyUnit, unitKey, type ClusterParameter, type ClusterView, type ElementInput } from "./elementConfig";
 import { meterKinds } from "./operations";
 
 /**
@@ -67,20 +68,34 @@ export async function accountCluster(token: string, id: string, name?: string, f
 
 export type ClusterInputs = { inputs: ElementInput[] } | { problem: string };
 
-/** The devices and sensors of a cluster, or why there are none, in plain words. */
-export async function clusterInputs(token: string, source: { clusterID: string; name?: string }): Promise<ClusterInputs> {
+/** The devices and sensors of a cluster, or why there are none, in plain words. `parameters`: only its sensors with these names. */
+export async function clusterInputs(token: string, source: { clusterID: string; name?: string; parameters?: string[] }): Promise<ClusterInputs> {
   const cluster = await accountCluster(token, source.clusterID, source.name);
   if (!cluster) return { problem: "The saved cluster is no longer in this account. Select another cluster in EDIT." };
   if (!cluster.members.length) return { problem: "This cluster has no devices in IOsense." };
-  return { inputs: cluster.members };
+  if (!source.parameters) return { inputs: cluster.members };
+  const called = await namesOf(token, cluster.members);
+  const inputs = cluster.members.filter((_, i) => source.parameters!.includes(called[i].parameter));
+  return inputs.length ? { inputs } : { problem: "The saved parameters are no longer in this cluster. Select a parameter in EDIT." };
 }
 
-/** What EDIT says about a cluster: its devices, the units of their readings, and whether its energy meters count up. */
+/** What EDIT says about a cluster: its devices, its parameters, the units of their readings, and whether its energy meters count up. */
 export async function clusterView(token: string, id: string, name: string | undefined): Promise<ClusterView | null> {
   const cluster = await accountCluster(token, id, name, true);
   if (!cluster) return null;
-  const latest = cluster.members.length ? await getLastDataPoints(token, cluster.members) : [];
-  const units = [...new Map(latest.flatMap((p) => (unitKey(p.unit) ? [[unitKey(p.unit), (p.unit as string).trim()] as const] : []))).values()];
-  const counts = units.length === 1 && isEnergyUnit(units[0]) && (await meterKinds(token, cluster.members, Date.now())).includes("cumulative");
-  return { id: cluster.id, name: cluster.name, devices: new Set(cluster.members.map((m) => m.devID)).size, units, counts };
+  const { members } = cluster;
+  const [latest, called] = members.length ? await Promise.all([getLastDataPoints(token, members), namesOf(token, members)]) : [[], []];
+  const unitOf = members.map((m) => latest.find((p) => p.devID === m.devID && p.sensor === m.sensor)?.unit);
+  const unitsOf = (which: number[]) => [...new Map(which.flatMap((i) => (unitKey(unitOf[i]) ? [[unitKey(unitOf[i]), (unitOf[i] as string).trim()] as const] : []))).values()];
+  const meters = members.flatMap((_, i) => (isEnergyUnit(unitOf[i]) ? [i] : []));
+  const kinds = meters.length ? await meterKinds(token, meters.map((i) => members[i]), Date.now()) : [];
+  const counting = new Set(meters.filter((_, k) => kinds[k] === "cumulative"));
+  const all = members.map((_, i) => i);
+  const units = unitsOf(all);
+  const groups = new Map<string, number[]>();
+  for (const i of all) groups.set(called[i].parameter, [...(groups.get(called[i].parameter) ?? []), i]);
+  const devicesOf = (which: number[]) => new Set(which.map((i) => members[i].devID)).size;
+  const parameters = [...groups].map(([parameter, which]): ClusterParameter => ({ name: parameter, devices: devicesOf(which), units: unitsOf(which), counts: which.some((i) => counting.has(i)) }));
+  parameters.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return { id: cluster.id, name: cluster.name, devices: devicesOf(all), units, counts: units.length === 1 && counting.size > 0, parameters };
 }
