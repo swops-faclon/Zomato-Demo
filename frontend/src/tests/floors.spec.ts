@@ -30,7 +30,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   test.setTimeout(480_000);
   const errors: string[] = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("console", (m) => { if (m.type() === "error") errors.push(`${m.text()} ${m.location().url}`); });
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.setViewportSize({ width: 1780, height: 1000 });
   await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
@@ -61,7 +61,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
 
   // The 3D page is open in another tab.
   const three = await page.context().newPage();
-  three.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  three.on("console", (m) => { if (m.type() === "error") errors.push(`${m.text()} ${m.location().url}`); });
   three.on("pageerror", (e) => errors.push(String(e)));
   await three.setViewportSize({ width: 1600, height: 900 });
   await three.goto("/test");
@@ -405,5 +405,7 @@ test("signed in: the + button adds a floor with its picture; the new floor has t
   expect(await json("/api/floor4/layout")).toEqual(fourBefore);
   expect(await json("/api/floor4/mapping")).toEqual(fourMapping);
   await three.close();
-  expect(errors, errors.join("\n")).toEqual([]);
+  // The 3D page was open on a floor while the test deleted it: a read that was on its way then is answered 404. Nothing else may fail.
+  const gone = errors.filter((e) => !(/status of 404/.test(e) && [six.id, seven.id, eighth.id].some((id) => e.includes(`/api/floors/${id}/`))));
+  expect(gone, gone.join("\n")).toEqual([]);
 });

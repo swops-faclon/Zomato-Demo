@@ -13,6 +13,7 @@ import * as equipment from "../../../floor4/equipment/route";
 import * as image from "../../../floor4/image/route";
 import * as layout from "../../../floor4/layout/route";
 import * as mapping from "../../../floor4/mapping/route";
+import * as model from "../../../floor4/model/route";
 import * as options from "../../../floor4/options/route";
 import * as places from "../../../floor4/places/route";
 import * as plan from "../../../floor4/plan/route";
@@ -41,6 +42,7 @@ const ROUTES: Record<string, Partial<Record<"GET" | "PUT" | "POST" | "DELETE", H
   image,
   layout,
   mapping,
+  model,
   options,
   places,
   plan,

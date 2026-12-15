@@ -38,15 +38,26 @@ import { useFloors } from "@/components/floors/useFloors";
 import { useFloorSettings } from "@/components/floors/useFloorSettings";
 import { keepSelection, openSelection } from "@/components/dashboard/useFloorSelection";
 import { DEFAULT_TIME_PICKER, defaultSelection } from "@/services/dashboard/floorSettings";
-import { BLANK_FLOOR_LAYOUT, FLOOR4_LAYOUT, floor4Data, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
-import { floor4VrvUnits, NO_FLOOR4_LIVE, type Floor4Live } from "@/services/dashboard/floor4Equipment";
+import { BLANK_FLOOR_LAYOUT, FLOOR4_LAYOUT, floor4Data, floor4Widgets, rowWidget, yogaWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
+import { designVrvUnit, floor4VrvUnits, NO_FLOOR4_LIVE, popupUnits, type Floor4Live } from "@/services/dashboard/floor4Equipment";
+import { elementTime, popupReady, type ElementSettingsView } from "@/services/dashboard/elementConfig";
+import { floorTree } from "@/services/dashboard/floorTree";
+import type { FloorModel } from "@/services/dashboard/floorModel";
+import { ElementPopupView } from "@/components/floor4/ElementPopupView";
 import { Floor4TrendDetail, type TrendLine } from "@/components/floor4/Floor4TrendDetail";
-import { floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
+import { designAreaZoneConfig, floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
 import { JourneyUI } from "./journey/JourneyUI";
 import { inLobby, ROLE_LABEL, useJourney } from "./journey/useJourney";
 import "./journey/journey.css";
 import { UpsOverlay } from "./UpsOverlay";
 import { useTween } from "./useTween";
+import { useFloorModel } from "./useFloorModel";
+import { usePictureHeight } from "./usePictureHeight";
+import { groundOf } from "./ground";
+import { buildDesignItems, cardSystem } from "./designItems";
+import { DesignCards, ZoneCard } from "./FloorCards";
+import { ModelNotice } from "./ModelNotice";
+import { ModelEditor } from "./modelEditor/ModelEditor";
 import "./test3d.css";
 import "./test3d-dark.css";
 
@@ -151,7 +162,7 @@ function infoRows(item: Item, data: DashboardData, ups: Record<string, UpsDetail
 }
 
 /** A pop-up of the 4th floor: `id` is the id of the unit, location or table row on the main dashboard's layout. */
-type Popup4 = { type: "vrv4"; id: string } | { type: "ahu4"; id: string } | { type: "meter4"; id: string } | { type: "yoga4"; id: string } | { type: "trend4"; title: string; parts: [id: string, label: string, unit: string][] };
+type Popup4 = { type: "vrv4"; id: string } | { type: "ahu4"; id: string } | { type: "meter4"; id: string } | { type: "yoga4"; id: string } | { type: "trend4"; title: string; parts: [id: string, label: string, unit: string][]; /** The period it opens with, for an element with its own time settings. */ start?: TimeSelection } | { type: "custom4"; id: string };
 type Popup = Popup4 | { type: "zone"; id: CalloutId } | { type: "zone4"; id: string } | { type: "vrv"; label: string } | { type: "meter"; devID: string } | { type: "ahu"; index: number } | { type: "yoga"; slug: string };
 
 /** What a floor is, for the floor list. */
@@ -239,6 +250,13 @@ export function TestDashboard({
   const [floor, setFloor] = useState<number | null>(null);
   const [moving, setMoving] = useState(false);
   const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Edit 3D model: its window, and the model it shows in 3D before it is saved. Both belong to the open floor.
+  const [editing, setEditing] = useState(false);
+  const [preview, setPreview] = useState<FloorModel | null>(null);
+  const closeEditor = useCallback(() => {
+    setEditing(false);
+    setPreview(null);
+  }, []);
   useEffect(() => () => { if (moveTimer.current) clearTimeout(moveTimer.current); }, []);
   // The page is on screen with its first values: the loading screen may go.
   useEffect(() => {
@@ -268,11 +286,12 @@ export function TestDashboard({
       if (moving || next === floor) return;
       setSelected(null);
       setSystem("overview");
+      closeEditor();
       setFloor(next);
       setMoving(true);
       moveTimer.current = setTimeout(() => setMoving(false), MOVE_MS);
     },
-    [moving, floor, mayOpen, refuse],
+    [moving, floor, mayOpen, refuse, closeEditor],
   );
   // The sign-in journey: role, reception, password, lift, floor.
   const journey = useJourney({
@@ -560,9 +579,11 @@ export function TestDashboard({
   // picture) and the values of the elements mapped there. Read when the floor is opened, then every minute,
   // so a change made on the main dashboard is on this page with no other step.
   const [f4Error, setF4Error] = useState("");
-  const [f4Read, setF4] = useState<{ api: string; layout: Floor4Layout; image: string | null; mapping: Floor4Mapping; values: Floor4Values; equipment: Floor4Live } | null>(null);
+  const [f4Read, setF4] = useState<{ api: string; layout: Floor4Layout; image: string | null; mapping: Floor4Mapping; values: Floor4Values; equipment: Floor4Live; /** The elements' own settings (time, Cluster Operator, pop-up). */ elements: ElementSettingsView | null } | null>(null);
   // What was read belongs to one floor: until the open floor's own is read, it has its starting layout and no value (never another floor's).
-  const f4 = useMemo(() => (f4Read && f4Read.api === api ? f4Read : { api, layout: addedHere ? BLANK_FLOOR_LAYOUT : FLOOR4_LAYOUT, image: null, mapping: {}, values: {}, equipment: NO_FLOOR4_LIVE }), [f4Read, api, addedHere]);
+  const f4 = useMemo(() => (f4Read && f4Read.api === api ? f4Read : { api, layout: addedHere ? BLANK_FLOOR_LAYOUT : FLOOR4_LAYOUT, image: null, mapping: {}, values: {}, equipment: NO_FLOOR4_LIVE, elements: null }), [f4Read, api, addedHere]);
+  /** False until an added floor's own page is read: nothing of a floor is listed before it is known what it has. */
+  const known4 = !addedHere || !live || f4Read?.api === api;
   useEffect(() => {
     if (!live || !four) return;
     const controller = new AbortController();
@@ -587,17 +608,22 @@ export function TestDashboard({
       try {
         // The pop-up settings made in the main dashboard's EDIT, with the readings of the units that have them.
         // Without them the floor is shown as it is with none.
-        const [plan, mapping, equipment] = await Promise.all([
+        const [plan, mapping, equipment, elements] = await Promise.all([
           read<{ layout: Floor4Layout; image: string | null }>(`${api}/layout`),
           read<Floor4Mapping>(`${api}/mapping`),
           read<Floor4Live>(`${api}/equipment`).catch((e) => {
             if (!controller.signal.aborted) console.warn("[test3d] 4th floor pop-up settings:", (e as Error)?.message);
             return NO_FLOOR4_LIVE;
           }),
+          read<ElementSettingsView>(`${api}/elements`).catch((e) => {
+            if (!controller.signal.aborted) console.warn("[test3d] element settings:", (e as Error)?.message);
+            return null;
+          }),
         ]);
         // With nothing mapped, IOsense is asked for nothing.
         const values = Object.keys(mapping).length ? await read<Floor4Values>(`${api}/values?${new URLSearchParams({ start: String(period.startTime), end: String(period.endTime), rows: "period" })}`) : {};
-        setF4({ api, layout: plan.layout, image: plan.image, mapping, values, equipment });
+        // A layout that did not change stays the same object, so the floor is not built again every minute.
+        setF4((old) => ({ api, layout: old?.api === api && JSON.stringify(old.layout) === JSON.stringify(plan.layout) ? old.layout : plan.layout, image: plan.image, mapping, values, equipment, elements: elements ?? (old?.api === api ? old.elements : null) }));
         setF4Error("");
         return true;
       } catch (e) {
@@ -643,10 +669,26 @@ export function TestDashboard({
   /** What the cards of the open floor show: the live data, or the 4th floor's empty values. */
   const fd = four ? blank : data;
   const fLive = live && (!four || f4Mapped > 0);
+  // The floor's 3D model, read from its own picture (floorModel.ts). One is shown while it is being corrected
+  // (preview), else the published one; a draft that waits for its check is seen by who may edit the floor.
+  const { view: modelView, keep: keepModel, reload: reloadModel } = useFloorModel(api, live && four && !guest, floor ?? LAYOUT_FLOOR);
+  const model = four ? (preview ?? modelView?.model ?? (modelView?.mayEdit && modelView.state !== "failed" ? modelView.draft : null) ?? null) : null;
+  const tall = usePictureHeight(four && !model ? f4.image : null);
+  const design = four ? f4.layout.design : undefined;
+  // The ground of a floor with a picture of its own. The 4th floor stands on the building's plan while it shows its first-drawn one.
+  const ground = useMemo(() => (four && (design || model || f4.image) ? groundOf(f4.layout, model, tall ?? undefined) : null), [four, design, model, f4.image, f4.layout, tall]);
+  const tree = useMemo(() => (four ? (ground?.tree ?? floorTree(f4.layout)) : null), [four, ground, f4.layout]);
   // The 4th floor has zones, energy meters (EB and DG), AHU, CSU, VRV and Yoga air purifiers only:
-  // no UPS and no water leak detection is listed, counted or drawn for it.
-  const systems = four ? SYSTEMS.filter((s) => s.id !== "ups" && s.id !== "wld") : SYSTEMS;
-  const items = useMemo(() => (four ? buildFloor4Items(f4.layout, f4.values, f4.mapping, f4.equipment, !f4.image) : buildItems(view, live, ups)), [four, view, live, ups, f4]);
+  // no UPS and no water leak detection is listed, counted or drawn for it. A floor drawn from its design has
+  // its dashboard's own cards, by their own titles.
+  const systems = useMemo((): { id: SystemId; label: string }[] => (design && tree ? [...SYSTEMS.filter((s) => s.id === "overview" || s.id === "zones"), ...tree.cards.map((card) => ({ id: cardSystem(card.id), label: card.title }))] : four ? SYSTEMS.filter((s) => s.id !== "ups" && s.id !== "wld") : SYSTEMS), [design, tree, four]);
+  const labelOf = (id: SystemId) => systems.find((s) => s.id === id)?.label ?? "";
+  const items = useMemo(() => {
+    if (!four) return buildItems(view, live, ups);
+    if (design && ground) return buildDesignItems(f4.layout, f4.values, f4.mapping, f4.equipment, ground);
+    return buildFloor4Items(f4.layout, f4.values, f4.mapping, f4.equipment, !ground, ground ?? undefined);
+  }, [four, view, live, ups, f4, design, ground]);
+  const widgets4 = useMemo(() => (four ? floor4Widgets(f4.layout) : []), [four, f4.layout]);
   const item = selected ? items.find((i) => i.key === selected) : undefined;
   const select = useCallback((key: string | null) => setSelected(key), []);
   // A visitor looks at the floor only: a click on a zone or a piece of equipment selects nothing.
@@ -661,6 +703,8 @@ export function TestDashboard({
     setResetTick((n) => n + 1);
   };
 
+  /** The element of this thing with a pop-up of its own (Configure Pop-up), when it has one. */
+  const customOf = (target: Item): string | undefined => (four ? target.elements?.find((id) => popupReady(f4.elements?.settings[id])) : undefined);
   const openDetails = (target: Item) => {
     // The 4th floor: a zone with a mapped reading opens its pop-up (readings and trend chart); nothing else has details.
     // The other things of the 4th floor open the same pop-ups as on the main dashboard's 4th-floor page: the 5th
@@ -668,11 +712,18 @@ export function TestDashboard({
     // trend chart of its mapped reading. A thing with nothing mapped has nothing to open.
     if (four) {
       const id = target.ref;
-      if (target.kind === "zone") {
+      const own = customOf(target);
+      const trend = (title: string, parts: [string, string, string][]) => setPopup({ type: "trend4", title, parts, start: parts.length === 1 ? elementTime(widgets4, f4.elements, parts[0][0], selection, Date.now())?.selection : undefined });
+      // As on the dashboard, an element's configured pop-up (Configure Pop-up) comes first.
+      if (own) setPopup({ type: "custom4", id: own });
+      else if (target.kind === "zone") {
         if (target.mapped) setPopup({ type: "zone4", id: target.key.slice("zone:f4-".length) });
       } else if (!id || !target.mapped) return;
       else if (target.kind === "vrv") setPopup({ type: "vrv4", id });
-      else if (target.kind === "ahu") setPopup(target.popup ? { type: "ahu4", id } : { type: "trend4", title: target.name, parts: [[id, "Run status (1 ON, 0 OFF)", ""]] });
+      else if (target.kind === "ahu" && target.popup) setPopup({ type: "ahu4", id });
+      else if (target.kind === "ahu") trend(target.name, [[id, design ? target.name : "Run status (1 ON, 0 OFF)", ""]]);
+      // A card of readings (BTU, flow, water) and any other unit of a design: the trend of its mapped readings.
+      else if (target.equip && target.equip !== "meter" && !(target.equip === "yoga" && target.popup)) trend(target.name, tree?.equipment.find((e) => e.id === id)?.parameters.map((p): [string, string, string] => [p.id, target.elements?.length === 1 ? target.name : p.name, p.unit]) ?? []);
       else if (target.kind === "meter") {
         // As for the 5th floor on this page, a meter's charts follow the page's time picker from the start.
         setEnergyPrefs((all) => {
@@ -685,7 +736,7 @@ export function TestDashboard({
         if (target.popup) {
           setYogaPrefs((all) => (all[`f4:${id}`] ? all : { ...all, [`f4:${id}`]: defaultYogaOffPrefs(Date.now()) }));
           setPopup({ type: "yoga4", id });
-        } else setPopup({ type: "trend4", title: `YOGA · ${target.name}`, parts: [[yogaWidget(id), "Total", ""]] });
+        } else trend(`YOGA · ${target.name}`, [[yogaWidget(id), "Total", ""]]);
       }
       return;
     }
@@ -721,8 +772,10 @@ export function TestDashboard({
   ];
   const health = (["hvac", "vrv", "ups", "yoga"] as const).filter((id) => !four || id !== "ups").map((id) => {
     const group = bySystem(id);
-    return { id, label: SYSTEMS.find((s) => s.id === id)!.label, total: group.length, on: group.filter((i) => i.state === "ON").length, off: group.filter((i) => i.state === "OFF").length, fault: group.filter((i) => i.tone === "bad").length };
+    return { id, label: labelOf(id), total: group.length, on: group.filter((i) => i.state === "ON").length, off: group.filter((i) => i.state === "OFF").length, fault: group.filter((i) => i.tone === "bad").length };
   });
+  /** The groups of the bottom panel: the cards of a design floor; else the five systems, without those the floor has none of. */
+  const groups: SystemId[] = design && tree ? tree.cards.filter((card) => card.equipment.length).map((card) => cardSystem(card.id)) : (["hvac", "vrv", "yoga", "ups", "energy"] as const).filter((id) => !four || bySystem(id).length > 0);
   const upsKw = (four ? [] : UPS_UNITS).map((u) => ups[u.id]?.outputKw).filter((v): v is number => typeof v === "number");
   const c = fd.comparison;
   // The three headline values count up when their cards come on screen, then glide to each new reading.
@@ -756,12 +809,15 @@ export function TestDashboard({
   const ahuItem = popup?.type === "ahu" ? data.ahuCsu[popup.index] : undefined;
 
   const zone4 = popup?.type === "zone4" ? f4.layout.zones.find((z) => z.id === popup.id) : undefined;
+  const area4 = popup?.type === "zone4" ? design?.areas.find((a) => a.id === popup.id) : undefined;
+  const custom4 = popup?.type === "custom4" ? f4.elements?.settings[popup.id]?.popup : undefined;
   // The 4th floor's pop-ups, from the same layout, mapping and pop-up settings as its page of the main dashboard.
   const mapped4 = useMemo(() => Object.fromEntries(Object.entries(f4.values).filter(([id]) => f4.mapping[id])), [f4]);
   const vrv4Index = popup?.type === "vrv4" ? f4.layout.vrv.findIndex((u) => u.id === popup.id) : -1;
-  const vrv4 = vrv4Index >= 0 ? floor4VrvUnits(f4.layout, mapped4, f4.equipment.vrv)[vrv4Index] : undefined;
-  const ahu4 = popup?.type === "ahu4" ? f4.layout.ahuCsu.find((u) => u.id === popup.id && f4.equipment.equipment[u.id]) : undefined;
-  const meter4 = popup?.type === "meter4" ? f4.layout.energy.rows.find((r) => r.id === popup.id) : undefined;
+  const designItem = popup?.type === "vrv4" || popup?.type === "meter4" ? design?.sections.flatMap((s) => s.items).find((i) => i.id === popup.id) : undefined;
+  const vrv4 = designItem && popup?.type === "vrv4" ? designVrvUnit(designItem.id, designItem.label, mapped4, f4.equipment.vrv) : vrv4Index >= 0 ? floor4VrvUnits(f4.layout, mapped4, f4.equipment.vrv)[vrv4Index] : undefined;
+  const ahu4 = popup?.type === "ahu4" ? popupUnits(f4.layout).find((u) => u.id === popup.id && f4.equipment.equipment[u.id]) : undefined;
+  const meter4 = popup?.type === "meter4" ? (designItem ?? f4.layout.energy.rows.find((r) => r.id === popup.id)) : undefined;
   const yoga4 = popup?.type === "yoga4" ? f4.equipment.yoga[popup.id] : undefined;
   const trend4: TrendLine[] =
     popup?.type === "trend4"
@@ -775,7 +831,7 @@ export function TestDashboard({
       : [];
 
   const infoCard = (item: Item) => (
-        <section className="t3-info" data-testid="t3-info" data-key={item.key}>
+    <section className="t3-info" data-testid="t3-info" data-key={item.key}>
       <div className="t3-info-top">
         <h3>{item.name}</h3>
         <button type="button" className="t3-btn" onClick={() => setSelected(null)} aria-label="Close">✕</button>
@@ -787,7 +843,7 @@ export function TestDashboard({
         ))}
       </div>
       {four ? (
-item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>{item.kind === "yoga" && item.popup ? "Open OFF history" : "Open details and charts"}</button> : null
+        item.mapped || customOf(item) ? <button type="button" className="t3-open" data-testid="t3-open" onClick={() => openDetails(item)}>{item.kind === "yoga" && item.popup && !customOf(item) ? "Open OFF history" : "Open details and charts"}</button> : null
       ) : item.kind === "ups" ? (
         <button type="button" className="t3-open" data-testid="t3-open" onClick={() => setUpsOpen(item.key.slice(4))}>Open UPS dashboard</button>
       ) : (
@@ -798,10 +854,13 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
     </section>
   );
 
+  /** The card of a selected zone of a floor drawn from its layout: its readings and the equipment that stands in it. */
+  const zoneCard = (zone: Item) => <ZoneCard zone={zone} equipment={items.filter((i) => i.kind !== "zone" && i.zone === zone.zone)} onItem={pick} onOpen={zone.mapped || customOf(zone) ? () => openDetails(zone) : undefined} onClose={() => setSelected(null)} />;
+
   return (
-    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={(modeOn ?? security) ? "on" : "off"} data-location={place.id} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""}>
+    <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={(modeOn ?? security) ? "on" : "off"} data-location={place.id} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""} data-model={!four || !modelView ? "" : model ? (preview ? "preview" : modelView.model ? `v${modelView.version}` : "draft") : modelView.state}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} planImage={(floor !== null && goneLevels.includes(floor) && floor !== LIVE_FLOOR ? (bare?.floor === floor ? bare.image : null) : four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
+        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} ground={ground} lines={modelView?.lines} planImage={(floor !== null && goneLevels.includes(floor) && floor !== LIVE_FLOOR ? (bare?.floor === floor ? bare.image : null) : four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
       </div>
 
       <header className="t3-bar">
@@ -904,10 +963,14 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
             {s.id !== "overview" ? <small>{bySystem(s.id).length}</small> : null}
           </button>
         ))}
+        {/* Here and not in the top bar: on most screens the bar has no room left for one more button. */}
+        {four && live && modelView?.mayEdit ? (
+          <button type="button" className="t3-btn t3-btn-strong t3-edit-model" data-testid="t3-edit-model" aria-haspopup="dialog" disabled={editing} onClick={() => { setSelected(null); setEditing(true); }}>Edit 3D model</button>
+        ) : null}
         {/* Floor Overview: its zone options are above the floor layout, not in this panel. */}
         {system === "overview" ? null : (
           <>
-            <div className="t3-h"><span>{SYSTEMS.find((s) => s.id === system)?.label}</span><span>Live</span></div>
+            <div className="t3-h"><span>{labelOf(system)}</span><span>{fLive ? "Live" : ""}</span></div>
             {listed.map(option)}
           </>
         )}
@@ -933,10 +996,29 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
           </nav>
           {/* Floor Overview: a zone or a room has no card here; a press on its pop-up over the floor opens its details. */}
           {item && item.kind !== "zone" && item.kind !== "room" ? infoCard(item) : null}
+          {four && item?.kind === "zone" ? zoneCard(item) : null}
+          {four && modelView && !editing ? <ModelNotice view={modelView} floor={here.name} onEdit={() => setEditing(true)} /> : null}
         </div>
-      ) : item && onFloorLive ? infoCard(item) : null}
+      ) : item && onFloorLive ? (four && item.kind === "zone" ? zoneCard(item) : infoCard(item)) : null}
 
-      {onFloorLive ? (
+      {onFloorLive && known4 && design && tree ? (
+        <aside className="t3-panel t3-right" data-testid="t3-design-cards">
+          <DesignCards tree={tree} items={items} values={f4.values} mapping={f4.mapping} loading={loading} live={live} selected={selected} onSystem={(id) => { setSystem(id); setSelected(null); }} onItem={(i) => setSelected(i.key)} />
+          {alarmLines.length ? (
+            <>
+              <div className="t3-h"><span>Active alarms</span><span>{alarmLines.length}</span></div>
+              <div data-testid="t3-alarms" data-count={alarmLines.length}>
+                {alarmLines.map((a, n) => (
+                  <button key={`${a.key}-${n}`} type="button" className="t3-li" onClick={() => setSelected(a.key)}>
+                    <i className="t3-dot" style={{ background: TONE_COLOR[a.tone] }} />
+                    <span>{a.text}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </aside>
+      ) : onFloorLive && known4 ? (
       <aside className="t3-panel t3-right">
         <button type="button" className="t3-card" data-testid="t3-card-energy" onClick={() => { setSystem("energy"); setSelected(null); }}>
           <div className="t3-card-top"><span>Overall Energy Monitoring</span><span className="t3-card-status" data-state={status}>{status}</span></div>
@@ -971,7 +1053,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
           </div>
         </button>
 
-        <div className="t3-h"><span>Energy by incomer</span><span>kWh</span></div>
+        {view.energy.rows.length ? <div className="t3-h"><span>Energy by incomer</span><span>kWh</span></div> : null}
         {view.energy.rows.map((r) => (
           <div key={r.devID || r.label} className="t3-row" data-testid={`t3-meter-${r.devID || r.label}`} data-value={r.ebKwh ?? ""}><span>{r.label.replace(/\s*\(.*\)$/, "")}</span><b>{loading ? "--" : fmt(r.ebKwh)}</b></div>
         ))}
@@ -987,8 +1069,8 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
           ))}
         </div>
 
-        <div className="t3-h"><span>Equipment health</span><span>ON · OFF · Fault</span></div>
-        {health.map((h) => (
+        {health.some((h) => !four || h.total > 0) ? <div className="t3-h"><span>Equipment health</span><span>ON · OFF · Fault</span></div> : null}
+        {health.filter((h) => !four || h.total > 0).map((h) => (
           <div key={h.id} className="t3-row" data-testid={`t3-health-${h.id}`}>
             <span>{h.label} ({h.total})</span>
             <b>{fLive ? `${h.on} · ${h.off} · ${h.fault}` : "--"}</b>
@@ -998,12 +1080,12 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
 
       ) : null}
 
-      {onFloorLive ? (
+      {onFloorLive && known4 && groups.length ? (
       <>
       <section className="t3-panel t3-bottom" data-testid="t3-bottom">
-        {(["hvac", "vrv", "yoga", "ups", "energy"] as const).filter((id) => !four || id !== "ups").map((id) => (
+        {groups.map((id) => (
           <div key={id} className="t3-group" style={{ flex: id === "yoga" ? 1.5 : 1 }}>
-            <div className="t3-group-title">{SYSTEMS.find((s) => s.id === id)?.label}</div>
+            <div className="t3-group-title" title={labelOf(id)}>{labelOf(id)}</div>
             <div className="t3-chips">
               {bySystem(id).map((i) => (
                 <button key={i.key} type="button" className="t3-eq" aria-pressed={selected === i.key} title={`${i.name}${i.state ? `: ${i.state}` : ""}`} data-testid={`t3-chip-${i.key}`} onClick={() => setSelected(i.key)}>
@@ -1046,6 +1128,8 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         <FloorProvider value={here}>
         {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} config={view.zoneDetails?.[popup.id]} live={live} onClose={closePopup} /> : null}
         {zone4 ? <ZoneDetail key={`f4-${zone4.id}`} zone={zone4.id} config={floor4ZoneConfig(zone4, f4.mapping, f4.values)} source={`${api}/zone-trend`} live={live} onClose={closePopup} /> : null}
+        {area4 ? <ZoneDetail key={`f4-${area4.id}`} zone={area4.id as CalloutId} config={designAreaZoneConfig(area4, f4.mapping, f4.values)} source={`${api}/zone-trend`} live={live} onClose={closePopup} /> : null}
+        {popup?.type === "custom4" && custom4?.image ? <ElementPopupView key={popup.id} element={{ id: popup.id, name: widgets4.find((w) => w.id === popup.id)?.name ?? popup.id }} popup={custom4} selection={selection} live={live} onClose={closePopup} /> : null}
         {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
         {/* The 4th floor: the same pop-ups as its page of the main dashboard, reading through the 4th floor's own API. */}
         {popup?.type === "vrv4" && vrv4 ? <UnitDetail key={`f4-${popup.id}`} unit={vrv4} live={live} onClose={closePopup} /> : null}
@@ -1059,7 +1143,9 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
             devID={popup.id}
             api={`${api}/energy-trend`}
             // A feed with no meter mapped has nothing to read.
-            live={live && f4.mapping[rowWidget(popup.id, energyPrefs[`f4:${popup.id}`].source)]?.mode === "sensor"}
+            live={live && f4.mapping[designItem ? popup.id : rowWidget(popup.id, energyPrefs[`f4:${popup.id}`].source)]?.mode === "sensor"}
+            // A design's meter reads the one sensor mapped to it.
+            feed={designItem ? "Energy Consumption" : undefined}
             prefs={energyPrefs[`f4:${popup.id}`]}
             onPrefs={(next) => setEnergyPrefs((all) => ({ ...all, [`f4:${popup.id}`]: next }))}
             global={selection}
@@ -1069,7 +1155,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         {popup?.type === "yoga4" && yoga4 && yogaPrefs[`f4:${popup.id}`] ? (
           <YogaOffHistory key={`f4-${popup.id}`} label={yoga4.label} slug={yogaSlug(yoga4.label)} devID={yoga4.devID} purifiers={yoga4.purifiers} live={live} prefs={yogaPrefs[`f4:${popup.id}`]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [`f4:${popup.id}`]: next }))} onClose={closePopup} api={`${api}/yoga-off-history`} />
         ) : null}
-        {popup?.type === "trend4" ? <Floor4TrendDetail key={popup.parts.map((p) => p[0]).join(",")} title={popup.title} lines={trend4} live={live} onClose={closePopup} /> : null}
+        {popup?.type === "trend4" ? <Floor4TrendDetail key={popup.parts.map((p) => p[0]).join(",")} title={popup.title} lines={trend4} live={live} start={popup.start} onClose={closePopup} /> : null}
         {popup?.type === "ahu" && ahuItem ? (
           <AhuDetail key={ahuItem.label} title={AHU_POPUP[ahuItem.label]?.title ?? ahuItem.label} place={AHU_POPUP[ahuItem.origin ?? ahuItem.label]?.place ?? ""} item={ahuItem} run={data.runStatus[popup.index]} live={live} onClose={closePopup} />
         ) : null}
@@ -1079,6 +1165,7 @@ item.mapped ? <button type="button" className="t3-open" data-testid="t3-open" on
         {popup?.type === "yoga" && yogaLocation && yogaPrefs[popup.slug] ? (
           <YogaOffHistory key={popup.slug} label={yogaLocation.label} slug={popup.slug} devID={yogaLocation.devID} purifiers={yogaLocation.purifiers} live={live} prefs={yogaPrefs[popup.slug]} onPrefs={(next) => setYogaPrefs((all) => ({ ...all, [popup.slug]: next }))} onClose={closePopup} />
         ) : null}
+        {editing && four && modelView?.mayEdit ? <ModelEditor key={api} api={api} floor={floor ?? LAYOUT_FLOOR} layout={f4.layout} mapping={f4.mapping} image={f4.image} view={modelView} onView={keepModel} onPreview={setPreview} onFloorSaved={() => { reloadModel(); void loadFloor4.current?.(); }} onClose={closeEditor} /> : null}
         </FloorProvider>
       </div>
       <JourneyUI journey={journey} />

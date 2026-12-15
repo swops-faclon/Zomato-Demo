@@ -11,7 +11,7 @@
  * Shared by the browser and the server.
  */
 import { floor4Daily, type Floor4Widget } from "./floor4";
-import { DEFAULT_PRESET, PERIOD_PRESETS, type PeriodPreset } from "./period";
+import { DEFAULT_PRESET, PERIOD_PRESETS, presetPeriod, type Period, type PeriodPreset } from "./period";
 
 export type Operation = "instant" | "average" | "consumption" | "min" | "max";
 export const OPERATIONS: { id: Operation; label: string; hint: string }[] = [
@@ -112,6 +112,19 @@ export function elementChanged(w: Floor4Widget, setting: ElementSetting | undefi
   const e = elementEffective(w, setting, floorPreset);
   if (!overPeriod(e.defaults.operation)) return false;
   return e.global !== e.defaults.global || (!e.global && e.period !== e.defaults.period);
+}
+
+/**
+ * The time an element works with, when it has a time or operator setting of its own (null: it has none and works as
+ * before): the page's picked time when it is connected to the Global Time Picker, else its own period up to now. One
+ * rule for the main dashboard and the 3D page.
+ */
+export function elementTime<S extends { preset: PeriodPreset; period: Period }>(widgets: Floor4Widget[], view: ElementSettingsView | null, id: string, selection: S, now: number): { global: boolean; selection: S | { preset: OwnPreset; period: Period } } | null {
+  const setting = view?.settings[id];
+  const w = widgets.find((x) => x.id === id);
+  if (!w || !view || !setting || (setting.global === undefined && setting.period === undefined && !setting.operator)) return null;
+  const e = elementEffective(w, setting, view.floorPreset);
+  return e.global ? { global: true, selection } : { global: false, selection: { preset: e.period, period: presetPeriod(e.period, now) } };
 }
 
 /** Whether a press on the element opens its own pop-up (Configure Pop-up on, with an image). */

@@ -53,13 +53,25 @@ export interface PlanText {
 const MAX_PIXELS = 5_000_000;
 /** A part of the plan is a zone from this share of the plan up. */
 const ZONE_MIN = 0.003;
+/** A smaller part is one too when a line of its own colour is drawn around it: from the first share up with the line on two sides, from the second with it on three. */
+const BORDERED_MIN = [0.0007, 0.0002];
 /** Two neighbouring pixels are of one fill when no channel differs by more than this. */
 const SAME_FILL = 3;
+/** How much the shade of one zone's fill may change over the plan's grey parts. */
+const SHADE = 10;
 
 const sat = (c: RGB) => Math.max(...c) - Math.min(...c);
 const far = (a: RGB, b: RGB) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 const gapOf = (a: PxBox, b: PxBox) => Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1), Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1));
 const grow = (a: PxBox, b: PxBox): PxBox => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+
+/** The hue of a colour, 0 to 360. */
+function hueOf([r, g, b]: RGB): number {
+  const top = Math.max(r, g, b);
+  const d = top - Math.min(r, g, b) || 1;
+  const h = top === r ? (g - b) / d : top === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
 
 /** Is a point inside a boundary (even-odd rule)? */
 export function insideOutline(outline: [number, number][], x: number, y: number): boolean {
@@ -178,18 +190,58 @@ export function findPlanZones(px: PlanPixels, region: PxBox, texts: PlanText[] =
     if (z) Object.assign(z, grow(z, p), { roots: [...z.roots, ...p.roots], n: z.n + p.n });
     else groups.push({ ...p, roots: [...p.roots] });
   }
-  for (const p of pieces.filter((q) => q.n < N * ZONE_MIN)) {
+  const rest: Piece[] = [];
+  for (const p of pieces.filter((q) => q.n < N * ZONE_MIN).sort((a, b) => b.n - a.n)) {
     const z = groups.find((o) => far(o.color, p.color) <= SAME_FILL && gapOf(o, p) <= reach * 0.01);
     if (z) Object.assign(z, grow(z, p), { roots: [...z.roots, ...p.roots], n: z.n + p.n });
+    else rest.push(p);
+  }
+  // A small room can be a zone, and the box of a zone's readings can hide most of it: a smaller fill is a zone when
+  // the plan draws a line of the fill's own colour around it.
+  const small: Piece[] = [];
+  for (const p of rest) {
+    const z = small.find((o) => far(o.color, p.color) <= SAME_FILL && gapOf(o, p) <= reach * 0.03);
+    if (z) Object.assign(z, grow(z, p), { roots: [...z.roots, ...p.roots], n: z.n + p.n });
+    else small.push({ ...p, roots: [...p.roots] });
+  }
+  const ring = Math.max(3, Math.round(4 * S));
+  const lineOf = (z: Piece) => {
+    const hue = hueOf(z.color);
+    return (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return false;
+      const c = color(y * W + x);
+      return sat(c) >= 90 && Math.abs(((hueOf(c) - hue + 540) % 360) - 180) <= 25;
+    };
+  };
+  /** On how many sides of the box a line in the fill's colour runs along most of the side. */
+  const borders = (z: Piece) => {
+    const lined = lineOf(z);
+    const along = (from: number, to: number, hit: (at: number, off: number) => boolean) => {
+      let n = 0;
+      for (let at = from; at <= to; at++) {
+        for (let off = -ring; off <= ring; off++)
+          if (hit(at, off)) {
+            n++;
+            break;
+          }
+      }
+      return n >= (to - from + 1) * 0.6;
+    };
+    return [along(z.x0, z.x1, (x, o) => lined(x, z.y0 + o)), along(z.x0, z.x1, (x, o) => lined(x, z.y1 + o)), along(z.y0, z.y1, (y, o) => lined(z.x0 + o, y)), along(z.y0, z.y1, (y, o) => lined(z.x1 + o, y))].filter(Boolean).length;
+  };
+  const fullSize = (z: Piece) => Math.min(z.x1 - z.x0, z.y1 - z.y0) >= 16 * S;
+  const whole = new Set<Piece>();
+  for (const z of small) {
+    if (z.n < N * BORDERED_MIN[1] || !fullSize(z)) continue;
+    const sides = borders(z);
+    if (sides < 2 || (sides < 3 && z.n < N * BORDERED_MIN[0])) continue;
+    if (sides >= 3) whole.add(z);
+    groups.push(z);
   }
   // The floor's own fill is not a zone: one tint over most of the plan, or the one tint of every room (zones are
   // told apart by their colours).
   const floorFill = groups.length > 0 && (groups.some((z) => z.n >= N * 0.5) || (groups.length > 1 && groups.every((z) => far(z.color, groups[0].color) <= SAME_FILL)));
   if (floorFill) groups.length = 0;
-  const groupOf = new Map<number, number>();
-  groups.forEach((z, k) => z.roots.forEach((r) => groupOf.set(r, k)));
-  const owner = new Int16Array(N).fill(-1);
-  for (let i = 0; i < N; i++) if (tinted[i]) owner[i] = groupOf.get(find(i)) ?? -1;
 
   /* Reading boxes: white boxes, nearly solid, of a tile's size, with an icon or a word of a reading in them. */
   const white = new Uint8Array(N);
@@ -225,19 +277,47 @@ export function findPlanZones(px: PlanPixels, region: PxBox, texts: PlanText[] =
     let blue = 0;
     let red = 0;
     let inkRight = -1;
+    // The coloured drawing row by row: a card can hold a name and both icons, one below the other.
+    interface Band extends PxBox {
+      blue: number;
+      red: number;
+    }
+    const bands: Band[] = [];
     for (let y = b.y0; y <= b.y1; y++)
       for (let x = b.x0; x <= b.x1; x++) {
         const j = y * W + x;
         if (white[j]) continue;
         const c = color(j);
-        if (c[2] - c[0] >= 50 && c[2] >= 140) blue++;
-        else if (c[0] - c[2] >= 50 && c[0] - c[1] >= 50) red++;
-        else continue;
+        const isBlue = c[2] - c[0] >= 50 && c[2] >= 140;
+        if (!isBlue && !(c[0] - c[2] >= 50 && c[0] - c[1] >= 50)) continue;
+        if (isBlue) blue++;
+        else red++;
         if (x > inkRight) inkRight = x;
+        let band = bands[bands.length - 1];
+        if (!band || y > band.y1 + 2 * S) bands.push((band = { x0: x, y0: y, x1: x, y1: y, blue: 0, red: 0 }));
+        band.x0 = Math.min(band.x0, x);
+        band.x1 = Math.max(band.x1, x);
+        band.y1 = y;
+        if (isBlue) band.blue++;
+        else band.red++;
       }
     const [bx0, by0] = g.back(b.x0, b.y0);
     const [bx1, by1] = g.back(b.x1 + 1, b.y1 + 1);
     const box = { x0: bx0, y0: by0, x1: bx1, y1: by1 };
+    // A card with both icons has a place for each reading: the row of its icon.
+    const icons = bands.filter((v) => v.y1 - v.y0 >= 5 * S && v.x1 - v.x0 <= 1.6 * (v.y1 - v.y0));
+    const wet = icons.find((v) => v.blue >= 4 * v.red);
+    const warm = icons.find((v) => v.red >= 4 * v.blue);
+    if (wet && warm) {
+      const middle = (v: Band) => (v.y0 + v.y1) / 2;
+      const half = Math.min(Math.abs(middle(wet) - middle(warm)) / 2, b.y1 - Math.max(middle(wet), middle(warm)), 14 * S);
+      for (const [kind, v] of [["humidity", wet], ["temperature", warm]] as const) {
+        const [rx0, ry0] = g.back(v.x0 - 3 * S > b.x0 ? Math.round(v.x0 - 3 * S) : b.x0, Math.round(middle(v) - half));
+        const [rx1, ry1] = g.back(b.x1 + 1, Math.round(middle(v) + half));
+        slots.push({ kind, box: { x0: rx0, y0: ry0, x1: rx1, y1: ry1 }, textX: Math.min(rx1 - rx0 - 10 * px.S, g.back(v.x1 + 1, 0)[0] - rx0 + 8 * px.S), zone: -1, g: b });
+      }
+      continue;
+    }
     const icon = blue + red >= 6 * S * S ? (blue >= red * 2 ? "humidity" : red >= blue * 2 ? "temperature" : null) : null;
     const words = texts.filter((t) => (t.x0 + t.x1) / 2 >= box.x0 && (t.x0 + t.x1) / 2 <= box.x1 && (t.y0 + t.y1) / 2 >= box.y0 && (t.y0 + t.y1) / 2 <= box.y1);
     const said = words.map((t) => t.text).join(" ");
@@ -247,6 +327,50 @@ export function findPlanZones(px: PlanPixels, region: PxBox, texts: PlanText[] =
     const after = icon ? g.back(inkRight + 1, 0)[0] : Math.max(...words.map((t) => t.x1));
     slots.push({ kind, box, textX: Math.min(box.x1 - box.x0 - 10 * px.S, Math.max(6 * px.S, after - box.x0 + 8 * px.S)), zone: -1, g: b });
   }
+
+  // A box can cover one end of the zone: its top and bottom lines show how wide it is, its side lines how high. The box's own edge,
+  // often in the zone's colour too, is not one of them.
+  const follow = (z: Piece) => {
+    const inLine = lineOf(z);
+    const atEdge = (x: number, y: number) => slots.some(({ g: c }) => x >= c.x0 - ring && x <= c.x1 + ring && y >= c.y0 - ring && y <= c.y1 + ring);
+    const lined = (x: number, y: number) => inLine(x, y) && !atEdge(x, y);
+    const gap = Math.max(2, Math.round(2 * S));
+    const run = (from: number, step: 1 | -1, hit: (at: number) => boolean) => {
+      let end = from;
+      for (let at = from; Math.abs(at - end) <= gap; at += step) if (hit(at)) end = at;
+      return end;
+    };
+    const near = (hit: (off: number) => boolean) => {
+      for (let off = -ring; off <= ring; off++) if (hit(off)) return true;
+      return false;
+    };
+    const level = (y: number) => (x: number) => near((o) => lined(x, y + o));
+    const upright = (x: number) => (y: number) => near((o) => lined(x + o, y));
+    const { x0, y0, x1, y1 } = z;
+    z.x0 = Math.min(run(x0, -1, level(y0)), run(x0, -1, level(y1)));
+    z.x1 = Math.max(run(x1, 1, level(y0)), run(x1, 1, level(y1)));
+    z.y0 = Math.min(run(y0, -1, upright(x0)), run(y0, -1, upright(x1)));
+    z.y1 = Math.max(run(y1, 1, upright(x0)), run(y1, 1, upright(x1)));
+  };
+  // Parts of a zone cut off by its box can have a shade of their own: inside the zone's lines they are the zone's.
+  const taken = new Set(groups.flatMap((z) => z.roots));
+  for (const z of groups) {
+    if (!whole.has(z) && borders(z) < 2) continue;
+    follow(z);
+    for (const p of rest) if (!taken.has(p.roots[0]) && far(p.color, z.color) <= SHADE && p.x0 >= z.x0 && p.x1 <= z.x1 && p.y0 >= z.y0 && p.y1 <= z.y1) {
+      z.roots.push(...p.roots);
+      taken.add(p.roots[0]);
+    }
+  }
+  const groupOf = new Map<number, number>();
+  groups.forEach((z, k) => z.roots.forEach((r) => groupOf.set(r, k)));
+  const owner = new Int16Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (tinted[i]) owner[i] = groupOf.get(find(i)) ?? -1;
+  // A small zone with its line around it is all that lies inside the line.
+  groups.forEach((z, k) => {
+    if (!whole.has(z)) return;
+    for (let y = z.y0; y <= z.y1; y++) for (let x = z.x0; x <= z.x1; x++) if (owner[y * W + x] < 0) owner[y * W + x] = k;
+  });
 
   /* A reading box belongs to the zone it stands on (the fill just around it), and is a part of that zone. */
   for (const s of slots) {
@@ -261,7 +385,9 @@ export function findPlanZones(px: PlanPixels, region: PxBox, texts: PlanText[] =
     const [best] = [...votes.entries()].sort((a, b) => b[1] - a[1]);
     if (best) {
       s.zone = best[0];
-      for (let y = s.g.y0; y <= s.g.y1; y++) for (let x = s.g.x0; x <= s.g.x1; x++) owner[y * W + x] = best[0];
+      // The part of the box over the zone; a box that reaches out of its zone does not make the zone larger.
+      const z = groups[best[0]];
+      for (let y = Math.max(s.g.y0, z.y0); y <= Math.min(s.g.y1, z.y1); y++) for (let x = Math.max(s.g.x0, z.x0); x <= Math.min(s.g.x1, z.x1); x++) owner[y * W + x] = best[0];
     }
   }
 
@@ -292,7 +418,7 @@ export function findPlanZones(px: PlanPixels, region: PxBox, texts: PlanText[] =
 }
 
 /** Grows (true) or shrinks (false) a grid of cells by one cell. */
-function morph(src: Uint8Array, GW: number, GH: number, growing: boolean): Uint8Array {
+export function morph(src: Uint8Array, GW: number, GH: number, growing: boolean): Uint8Array {
   const out = new Uint8Array(src.length);
   for (let gy = 0; gy < GH; gy++)
     for (let gx = 0; gx < GW; gx++) {
@@ -312,7 +438,7 @@ function morph(src: Uint8Array, GW: number, GH: number, growing: boolean): Uint8
 }
 
 /** Cells the outside of the grid cannot reach are in. */
-function fillHoles(cells: Uint8Array, GW: number, GH: number) {
+export function fillHoles(cells: Uint8Array, GW: number, GH: number) {
   const outside = new Uint8Array(cells.length);
   const queue: number[] = [];
   const reach = (i: number) => {
@@ -342,7 +468,7 @@ function fillHoles(cells: Uint8Array, GW: number, GH: number) {
 }
 
 /** The largest connected part of the cells that are in. */
-function largestPart(cells: Uint8Array, GW: number, GH: number): Uint8Array {
+export function largestPart(cells: Uint8Array, GW: number, GH: number): Uint8Array {
   const label = new Int32Array(cells.length).fill(-1);
   let best = -1;
   let bestN = 0;
@@ -375,7 +501,7 @@ function largestPart(cells: Uint8Array, GW: number, GH: number): Uint8Array {
 }
 
 /** The outer edge of a part of the grid, clockwise, as its corners (grid points). */
-function trace(cells: Uint8Array, GW: number, GH: number): [number, number][] {
+export function trace(cells: Uint8Array, GW: number, GH: number): [number, number][] {
   const inn = (gx: number, gy: number) => gx >= 0 && gy >= 0 && gx < GW && gy < GH && cells[gy * GW + gx] === 1;
   const key = (x: number, y: number) => y * (GW + 1) + x;
   const next = new Map<number, [number, number]>();

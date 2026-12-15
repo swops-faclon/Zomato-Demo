@@ -192,7 +192,7 @@ function cornerRadius(r: Raster, b: PxBox, bg: RGB): number {
  * A large box painted in two or more light tints, each over a good part of it: a floor plan whose zones are
  * coloured, not a card (a card and its band are one colour).
  */
-function tintedPlan(r: Raster, b: PxBox): boolean {
+function tintedPlan(r: Raster, b: PxBox, /** The least part of the box each tint covers. */ share = 0.08): boolean {
   if ((b.x1 - b.x0) * (b.y1 - b.y0) < 0.04 * r.W * r.H) return false;
   const counts = new Map<number, number>();
   let all = 0;
@@ -205,7 +205,12 @@ function tintedPlan(r: Raster, b: PxBox): boolean {
       const key = ((c[0] >> 3) << 10) | ((c[1] >> 3) << 5) | (c[2] >> 3);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-  return [...counts.values()].filter((n) => n >= all * 0.08).length >= 2;
+  return [...counts.values()].filter((n) => n >= all * share).length >= 2;
+}
+/** The plan of a building with straight outer walls: its outline alone looks like a card's, but it is far larger and painted in zones. Never the frame round a whole page. */
+function walledPlan(r: Raster, b: PxBox): boolean {
+  const part = ((b.x1 - b.x0) * (b.y1 - b.y0)) / (r.W * r.H);
+  return part >= 0.15 && part <= 0.75 && tintedPlan(r, b, 0.15);
 }
 
 function findBoxes(r: Raster, page: RGB): Found[] {
@@ -220,7 +225,7 @@ function findBoxes(r: Raster, page: RGB): Found[] {
         const color = modeColor(r, b.x0, b.y0, b.x1, b.y1);
         found.push({ ...b, kind: "filled", color, under: bg, radius, density: p.fill, depth });
         if (depth < 3) walk({ x0: b.x0 + Math.ceil(r.S), y0: b.y0 + Math.ceil(r.S), x1: b.x1 - Math.ceil(r.S), y1: b.y1 - Math.ceil(r.S) }, color, depth + 1);
-      } else if (p.edge >= 0.9 && p.fill < 0.5) {
+      } else if (p.edge >= 0.9 && p.fill < 0.5 && !walledPlan(r, b)) {
         const line = Math.ceil(2 * r.S);
         const inside = { x0: b.x0 + line, y0: b.y0 + line, x1: b.x1 - line, y1: b.y1 - line };
         const inner = modeColor(r, inside.x0, inside.y0, inside.x1, inside.y1);
@@ -543,7 +548,9 @@ async function read(bytes: Buffer, svg: boolean, previous: FloorDesign | null): 
   const drafts: Draft[] = [];
   const used = new Set<Found>();
   const top = cardBoxes.filter((b) => !parentOf(b));
-  const isBand = (b: Found) => b.kind === "filled" && distance(b.color, b.under) > INK && (b.y1 - b.y0) / S <= 140 && (b.x1 - b.x0) / S >= 100 && textIn(b).length > 0 && childrenOf(b).filter((c) => textIn(c).length).length === 0;
+  // A design exported at twice its size has bands twice as high.
+  const bandMax = Math.max(140, (r.H / S) * 0.1);
+  const isBand = (b: Found) => b.kind === "filled" && distance(b.color, b.under) > INK && (b.y1 - b.y0) / S <= bandMax && (b.x1 - b.x0) / S >= 100 && textIn(b).length > 0 && childrenOf(b).filter((c) => textIn(c).length).length === 0;
 
   // A card that holds tiles: its header band (a coloured box across its top), its title and its tiles.
   for (const card of top) {
@@ -788,6 +795,19 @@ async function readPart(r: Raster, b: PxBox): Promise<Word[]> {
   return words.map((w) => ({ ...w, x0: w.x0 + x0, x1: w.x1 + x0, y0: w.y0 + y0, y1: w.y1 + y0 }));
 }
 
+/**
+ * The names of a legend drawn on the plan: a row that starts with a word and a colon ("Zones: Zone A, Zone B…"), with
+ * at least one zone's own name in it. They name zones that are drawn elsewhere, and are no places of their own.
+ */
+function legendRow(names: Line[], isZone: (l: Line) => boolean): Set<Line> {
+  const out = new Set<Line>();
+  for (const title of names.filter((l) => /^[\p{L} ]{3,20}:/u.test(l.text))) {
+    const row = names.filter((l) => l.x0 >= title.x0 && Math.abs((l.y0 + l.y1 - title.y0 - title.y1) / 2) <= title.y1 - title.y0);
+    if (row.length >= 2 && row.some(isZone)) for (const l of row) out.add(l);
+  }
+  return out;
+}
+
 /** The most zones whose part of the picture is read again for their name. */
 const ZONE_REREAD_MAX = 12;
 
@@ -896,7 +916,16 @@ async function planAreas(r: Raster, plan: PxBox, allLines: Line[], raw: Word[], 
     const text = compact(l.text);
     return zoneAreas.some((a) => (a.k === k || k < 0) && text.length <= 4 && (text === initials(a.name) || text === compact(a.name)));
   };
-  const plain = candidates.filter((l) => !used.has(l) && !shortFor(l));
+  // Nor is a zone's name written a second time: on the card of its readings, beside the zone, or in the plan's own legend.
+  const again = (l: Line) =>
+    zoneAreas.some((a) => {
+      if (compact(a.name) === compact(l.text)) return true;
+      // A part of it ("ROOM" of "HUB ROOM"), read next to the zone.
+      const words = a.name.toUpperCase().split(/\s+/);
+      return words.length > 1 && l.text.toUpperCase().split(/\s+/).every((w) => words.includes(w)) && distanceToOutline(a.z.outline, ...mid(l)) <= reach;
+    });
+  const key = legendRow(candidates, again);
+  const plain = candidates.filter((l) => !used.has(l) && !shortFor(l) && !again(l) && !key.has(l));
 
   const areas: DesignArea[] = [
     ...zoneAreas
@@ -971,5 +1000,16 @@ export function readPlanZones(bytes: Buffer, svg: boolean, plan: DesignBox, prev
     const notes: string[] = [];
     const areas = await planAreas(r, { x0: 0, y0: 0, x1: r.W, y1: r.H }, lines(words), raw, null, previous, notes, (x, y) => [plan.x + x * kx, plan.y + y * ky], 1 / kx);
     return { areas, notes };
+  });
+}
+
+/**
+ * The words written on a picture of a plan, each with its box as parts of the picture (0 to 1). Used by the 3D
+ * model of the floor (planModel.ts) to name its rooms and to tell writing from walls.
+ */
+export function readPlanWords(bytes: Buffer, svg: boolean): Promise<{ text: string; x0: number; y0: number; x1: number; y1: number }[]> {
+  return oneAtATime(async () => {
+    const r = await rasterize(bytes, svg);
+    return (await readWords(r)).flatMap((w) => cleanWord(w, false) ?? []).map((w) => ({ text: w.text, x0: w.x0 / r.W, y0: w.y0 / r.H, x1: w.x1 / r.W, y1: w.y1 / r.H }));
   });
 }

@@ -71,7 +71,7 @@ async function settingValue(token: string, w: Floor4Widget, setting: ElementSett
  * The values of a floor's page with the settings of its elements: an element whose time or Cluster Operator was set
  * is read by them (settingValue); every other element is read exactly as before (getFloor4Values).
  */
-export async function getFloorValues(session: { token: string; organisation?: string }, picked: Period): Promise<Floor4Values> {
+export async function getFloorValues(session: { token: string; organisation?: string }, picked: Period, /** What a row of the energy table with no setting of its own reads (getFloor4Values). */ rows: "today" | "period" = "today"): Promise<Floor4Values> {
   const now = Date.now();
   const problem = periodProblem(picked, now);
   if (problem) throw new PeriodError(problem);
@@ -82,7 +82,7 @@ export async function getFloorValues(session: { token: string; organisation?: st
   const ids = new Set(changed.map((w) => w.id));
   const rest = Object.fromEntries(Object.entries(mapping).filter(([id]) => !ids.has(id)));
   const [plain, own] = await Promise.all([
-    Object.keys(rest).length ? getFloor4Values(session, picked, rest) : Promise.resolve({} as Floor4Values),
+    Object.keys(rest).length ? getFloor4Values(session, picked, rest, rows) : Promise.resolve({} as Floor4Values),
     Promise.all(changed.map(async (w): Promise<[string, Floor4Value]> => [w.id, await settingValue(session.token, w, settings[w.id], mapping[w.id], floorPreset, picked, now)])),
   ]);
   return { ...plain, ...Object.fromEntries(own) };

@@ -22,7 +22,7 @@ import { DeleteDashboard, TimePickerEdit, type ToolFloor } from "@/components/fl
 import { useMay } from "@/components/locations/LocationContext";
 import { DEFAULT_TIME_PICKER, type TimePickerSettings } from "@/services/dashboard/floorSettings";
 import { FLOOR4_LAYOUT, FLOOR4_NOTE, floor4Data, floor4Widgets, rowWidget, vrvWidget, yogaWidget, zoneWidget, type Floor4Layout, type Floor4Mapping, type Floor4Values } from "@/services/dashboard/floor4";
-import { elementEffective, popupReady, type ElementSettingsView } from "@/services/dashboard/elementConfig";
+import { elementTime, popupReady, type ElementSettingsView } from "@/services/dashboard/elementConfig";
 import { designVrvUnit, floor4VrvUnits, popupUnits, type Floor4Equipment } from "@/services/dashboard/floor4Equipment";
 import { designAreaZoneConfig, floor4ZoneConfig } from "@/services/dashboard/floor4Zone";
 import { areaHumidityWidget, areaWidget, type DesignUnitKind } from "@/services/dashboard/design";
@@ -209,13 +209,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const widgets = useMemo(() => floor4Widgets(layout), [layout]);
   // An element connected to the Global Time Picker reads the page's period; one that is not reads its own.
   const ownTime = useCallback(
-    (id: string): { global: boolean; selection: TimeSelection } | null => {
-      const setting = elementView?.settings[id];
-      const w = widgets.find((x) => x.id === id);
-      if (!w || !elementView || !setting || (setting.global === undefined && setting.period === undefined && !setting.operator)) return null;
-      const e = elementEffective(w, setting, elementView.floorPreset);
-      return e.global ? { global: true, selection } : { global: false, selection: { preset: e.period, period: presetPeriod(e.period, now) } };
-    },
+    (id: string): { global: boolean; selection: TimeSelection } | null => elementTime(widgets, elementView, id, selection, now),
     [elementView, widgets, selection, now],
   );
   // The configured pop-up (Configure Pop-up) of the first of these elements that has one.

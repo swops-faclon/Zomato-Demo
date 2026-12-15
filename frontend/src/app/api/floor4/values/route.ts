@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getFloorSession } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { getFloorValues } from "@/services/dashboard/elementValues";
-import { getFloor4Values } from "@/services/dashboard/floor4Values";
 import { IOsenseError } from "@/services/iosense";
 
 /**
@@ -19,8 +18,8 @@ export async function GET(request: Request) {
   if (!start || !end) return NextResponse.json({ success: false, error: "Send both start and end." }, { status: 400 });
   try {
     const period = { startTime: Number(start), endTime: Number(end) };
-    // The main dashboard reads each element by its settings (Connect to Global Time Picker, Cluster Operator); the 3D page as before.
-    const data = params.get("rows") === "period" ? await getFloor4Values(session, period, undefined, "period") : await getFloorValues(session, period);
+    // Each element is read by its own settings (Connect to Global Time Picker, Cluster Operator), on the main dashboard and the 3D page alike.
+    const data = await getFloorValues(session, period, params.get("rows") === "period" ? "period" : "today");
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof PeriodError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });

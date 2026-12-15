@@ -27,6 +27,9 @@ process.env.ANTHROPIC_API_KEY = "";
 process.env.ANTHROPIC_AUTH_TOKEN = "";
 process.env.FLOORS_FILE ||= path.join(os.tmpdir(), `e2e-floors-${PORT}.json`);
 process.env.FLOOR_SETTINGS_FILE ||= path.join(os.tmpdir(), `e2e-floor-settings-${PORT}.json`);
+// The elements' own settings (Global Time Picker, Cluster Operator, pop-ups) with their pictures, and the floors' 3D models: never data/.
+process.env.FLOOR_ELEMENTS_FILE ||= path.join(os.tmpdir(), `e2e-floor-elements-${PORT}`, "floor-elements.json");
+process.env.FLOOR_MODELS_DIR ||= path.join(os.tmpdir(), `e2e-floor-models-${PORT}`);
 // The locations (added ones, and changes to Gurgaon, Mumbai and Bangalore) with their pictures: a file of the tests' own, never data/locations.json.
 process.env.LOCATIONS_FILE ||= path.join(os.tmpdir(), `e2e-locations-${PORT}`, "locations.json");
 // The sub-users of the tests: never the real ones.

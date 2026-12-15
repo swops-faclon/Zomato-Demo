@@ -505,6 +505,9 @@ export function floor4ImageUrl(organisation: string | undefined): string | null 
   return image ? `${floorId ? `/api/floors/${floorId}` : "/api/floor4"}/image?v=${image.at}` : null;
 }
 
+/** Which picture is saved (the time it was saved at), or null when there is none. */
+export const floor4ImageVersion = (organisation: string | undefined): number | null => (organisation ? (readAll()[organisation]?.image?.at ?? null) : null);
+
 /** The bytes of an organisation's own picture, or null. */
 export function readFloor4Image(organisation: string | undefined): { bytes: Buffer; type: string } | null {
   if (!organisation) return null;

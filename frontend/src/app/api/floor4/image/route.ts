@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ensureFloorModel } from "@/services/dashboard/floorModelStore";
 import { getFloorSession } from "@/services/dashboard/floorScope";
 import { FLOOR4_IMAGE_MAX, LayoutError, readFloor4Image, resetFloor4Image, saveFloor4Image } from "@/services/dashboard/floor4Layout";
 
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
     if (!(sent instanceof Blob)) throw new LayoutError("Send the image as the form field “file”.");
     if (sent.size > FLOOR4_IMAGE_MAX) throw new LayoutError("The image is larger than 5 MB.");
     const image = saveFloor4Image(session, Buffer.from(await sent.arrayBuffer()));
+    // An added floor's 3D model is read from the new picture too, in the background.
+    ensureFloorModel(session.organisation);
     return NextResponse.json({ success: true, data: { image } }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });

@@ -21,6 +21,9 @@ import { ReceptionFloor } from "./Reception";
 import { Figure } from "./figures";
 import { AHU_ROOMS, DOCK, FLOOR, ROOM_HEIGHT, SELECTED_COLOR, TONE_COLOR, WALKS, WALKS_4, zoneOf, type Item, type SystemId, type Vec2 } from "./model";
 import { noRaycast, Tag, TagLayer } from "./tags";
+import { GeneratedFloor } from "./GeneratedFloor";
+import type { Ground } from "./ground";
+import type { FloorModel, FloorModelView } from "@/services/dashboard/floorModel";
 
 /** Camera for one open floor (added to the floor's height), and for the whole building. */
 const HOME_POSITION = new THREE.Vector3(1, 29, 32);
@@ -28,8 +31,8 @@ const HOME_TARGET = new THREE.Vector3(1, 0, 2.4);
 const OVERVIEW_POSITION = new THREE.Vector3(-34, 16, 70);
 const OVERVIEW_TARGET = new THREE.Vector3(2, 1.5, 0);
 
-/** A floor's plan drawing of the main dashboard as a texture, drawn large so it stays sharp when zoomed. */
-function usePlanTexture(src: string) {
+/** A floor's plan drawing of the main dashboard as a texture, drawn large so it stays sharp when zoomed. `ratio`: its height for a width of 1. */
+function usePlanTexture(src: string, ratio = 1004 / 2452) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
   useEffect(() => {
     let made: THREE.Texture | null = null;
@@ -38,8 +41,10 @@ function usePlanTexture(src: string) {
     img.onload = () => {
       if (gone) return;
       const canvas = document.createElement("canvas");
-      canvas.width = 2452;
-      canvas.height = 1004;
+      // The texture has the floor's own proportions, so the drawing is never stretched.
+      const k = Math.min(1, 1 / ratio);
+      canvas.width = Math.round(2452 * k);
+      canvas.height = Math.round(2452 * k * ratio);
       const g = canvas.getContext("2d");
       if (!g) return;
       g.fillStyle = "#FFFFFF";
@@ -66,20 +71,22 @@ function usePlanTexture(src: string) {
       gone = true;
       made?.dispose();
     };
-  }, [src]);
+  }, [src, ratio]);
   return texture;
 }
 
-function FloorSlab({ src }: { src: string }) {
-  const texture = usePlanTexture(src);
+/** A floor as its flat plan picture. `size`: the floor of a picture with its own proportions; left out, the building's. */
+function FloorSlab({ src, size = [FLOOR.width, FLOOR.depth] }: { src: string; size?: Vec2 }) {
+  const [width, depth] = size;
+  const texture = usePlanTexture(src, depth / width);
   return (
     <group>
       <mesh position={[0, -0.26, 0]} raycast={noRaycast}>
-        <boxGeometry args={[FLOOR.width + 0.5, 0.5, FLOOR.depth + 0.5]} />
+        <boxGeometry args={[width + 0.5, 0.5, depth + 0.5]} />
         <meshStandardMaterial color="#12303B" />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0} raycast={noRaycast}>
-        <planeGeometry args={[FLOOR.width, FLOOR.depth]} />
+        <planeGeometry args={[width, depth]} />
         {/* A new material when the drawing arrives, so the shader is built with the picture. */}
         {texture ? (
           <meshBasicMaterial key="plan" map={texture} toneMapped={false} />
@@ -90,10 +97,10 @@ function FloorSlab({ src }: { src: string }) {
       {/* Low outer wall of the floor. */}
       {(
         [
-          [0, -FLOOR.depth / 2, FLOOR.width, 0.08],
-          [0, FLOOR.depth / 2, FLOOR.width, 0.08],
-          [-FLOOR.width / 2, 0, 0.08, FLOOR.depth],
-          [FLOOR.width / 2, 0, 0.08, FLOOR.depth],
+          [0, -depth / 2, width, 0.08],
+          [0, depth / 2, width, 0.08],
+          [-width / 2, 0, 0.08, depth],
+          [width / 2, 0, 0.08, depth],
         ] as const
       ).map(([x, z, w, d], i) => (
         <mesh key={i} position={[x, 0.3, z]} raycast={noRaycast}>
@@ -383,6 +390,78 @@ function Shape({ item, selected }: { item: Item; selected: boolean }) {
           <Led position={[0, 0.14, 0]} color={led} size={0.08} />
         </group>
       );
+    case "panel":
+      // An electrical distribution panel: a two-door cabinet with a meter window.
+      return (
+        <group>
+          <mesh position-y={0.4}>
+            <boxGeometry args={[0.62, 0.8, 0.26]} />
+            <meshStandardMaterial color={selected ? "#9FC1FF" : "#8C99A4"} />
+          </mesh>
+          <mesh position={[0, 0.4, 0.133]} raycast={noRaycast}>
+            <boxGeometry args={[0.012, 0.74, 0.008]} />
+            <meshStandardMaterial color={DARK} />
+          </mesh>
+          <mesh position={[-0.15, 0.6, 0.134]} raycast={noRaycast}>
+            <boxGeometry args={[0.2, 0.12, 0.01]} />
+            <meshBasicMaterial color="#9EF3E9" toneMapped={false} />
+          </mesh>
+          <Led position={[0.16, 0.64, 0.14]} color={led} size={0.035} />
+        </group>
+      );
+    case "generator":
+      return (
+        <group>
+          <mesh position-y={0.32}>
+            <boxGeometry args={[1.15, 0.52, 0.5]} />
+            <meshStandardMaterial color={selected ? "#9FC1FF" : "#B08A3C"} />
+          </mesh>
+          <mesh position-y={0.04} raycast={noRaycast}>
+            <boxGeometry args={[1.25, 0.08, 0.56]} />
+            <meshStandardMaterial color={DARK} />
+          </mesh>
+          <mesh position={[-0.42, 0.74, 0]} raycast={noRaycast}>
+            <cylinderGeometry args={[0.05, 0.05, 0.34, 12]} />
+            <meshStandardMaterial color="#59636D" />
+          </mesh>
+          <Led position={[0.42, 0.46, 0.26]} color={led} size={0.045} />
+        </group>
+      );
+    case "btu":
+      // A flow and energy meter on its pipe.
+      return (
+        <group>
+          <mesh position-y={0.3} rotation-z={Math.PI / 2}>
+            <cylinderGeometry args={[0.09, 0.09, 0.95, 16]} />
+            <meshStandardMaterial color={selected ? "#9FC1FF" : "#3B82C4"} />
+          </mesh>
+          {[-0.36, 0.36].map((x) => (
+            <mesh key={x} position={[x, 0.14, 0]} raycast={noRaycast}>
+              <boxGeometry args={[0.05, 0.28, 0.16]} />
+              <meshStandardMaterial color={DARK} />
+            </mesh>
+          ))}
+          <mesh position-y={0.52}>
+            <boxGeometry args={[0.3, 0.22, 0.2]} />
+            <meshStandardMaterial color={body} />
+          </mesh>
+          <mesh position={[0, 0.54, 0.103]} raycast={noRaycast}>
+            <boxGeometry args={[0.2, 0.1, 0.006]} />
+            <meshBasicMaterial color="#9EF3E9" toneMapped={false} />
+          </mesh>
+          <Led position={[0.11, 0.45, 0.105]} color={led} size={0.025} />
+        </group>
+      );
+    case "box":
+      return (
+        <group>
+          <mesh position-y={0.25}>
+            <boxGeometry args={[0.44, 0.5, 0.36]} />
+            <meshStandardMaterial color={body} />
+          </mesh>
+          <Led position={[0.14, 0.4, 0.19]} color={led} size={0.04} />
+        </group>
+      );
     default:
       return null;
   }
@@ -435,7 +514,8 @@ function Equipment({
   selected,
   onSelect,
   label,
-}: PickProps & { label: boolean }) {
+  size = 1,
+}: PickProps & { label: boolean; /** Its size on a floor whose people are smaller or larger than the 5th floor's. */ size?: number }) {
   const pick = usePick({ item, selected, onSelect });
   const tall =
     item.shape === "cassette"
@@ -448,6 +528,7 @@ function Equipment({
   return (
     <group
       position={[item.at[0], item.placed ? 0 : 0.08, item.at[1]]}
+      scale={size}
       {...pick}
     >
       <Shape item={item} selected={selected} />
@@ -470,11 +551,11 @@ function Equipment({
 }
 
 /** The strip in front of the floor for equipment whose place on the plan is not known yet. */
-function Dock({ count }: { count: number }) {
+function Dock({ count, z = DOCK.z }: { count: number; z?: number }) {
   if (!count) return null;
   const width = count * 1.28 + 0.8;
   return (
-    <group position={[0, 0, DOCK.z]}>
+    <group position={[0, 0, z]}>
       <mesh position-y={0.04} raycast={noRaycast}>
         <boxGeometry args={[width, 0.08, 1.7]} />
         <meshStandardMaterial color="#0F2C38" />
@@ -489,7 +570,7 @@ const SHIRTS = ["#3B82F6", "#F59E0B", "#10B981", "#EC4899", "#8B5CF6", "#EF4444"
  * Turn, zoom and pan with the mouse. Moves smoothly (2 to 3 seconds) to the whole building, to an
  * open floor, or to a selected thing on the floor.
  */
-function Rig({ focus, resetTick, floor, paused }: { focus: Vec2 | null; resetTick: number; floor: number | null; paused?: boolean }) {
+function Rig({ focus, resetTick, floor, paused, reach = 1 }: { focus: Vec2 | null; resetTick: number; floor: number | null; paused?: boolean; /** How much farther back the whole of the open floor is seen from: above 1 for a floor deeper than the building's. */ reach?: number }) {
   const get = useThree((s) => s.get);
   const wasPaused = useRef(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the controls object of drei
@@ -514,10 +595,10 @@ function Rig({ focus, resetTick, floor, paused }: { focus: Vec2 | null; resetTic
       const up = new THREE.Vector3(0, floorY(floor), 0);
       goal.current =
         fx === undefined || fz === undefined
-          ? { position: HOME_POSITION.clone().add(up), target: HOME_TARGET.clone().add(up), speed: 1.7 }
+          ? { position: HOME_POSITION.clone().sub(HOME_TARGET).multiplyScalar(reach).add(HOME_TARGET).add(up), target: HOME_TARGET.clone().add(up), speed: 1.7 }
           : { position: new THREE.Vector3(fx, 9, fz + 10.5).add(up), target: new THREE.Vector3(fx, 0.3, fz).add(up), speed: 4 };
     }
-  }, [fx, fz, resetTick, floor, paused, get]);
+  }, [fx, fz, resetTick, floor, paused, get, reach]);
   useFrame((state, dt) => {
     const g = goal.current;
     const c = controls.current;
@@ -576,6 +657,10 @@ export interface SceneProps {
   planImage?: string;
   /** The sign-in journey: while it is on, the ground-floor lobby is drawn and the camera is the user's eyes. */
   journey?: Journey;
+  /** A floor with a picture of its own: the ground it stands on, with its 3D model when it has one (ground.ts). Left out, the building's own plan. */
+  ground?: Ground | null;
+  /** The lines of that floor's plan. */
+  lines?: FloorModelView["lines"];
   /** The levels of the floors added from the main dashboard: drawn, lit and peopled in the overview as the 4th floor is. */
   added?: number[];
 }
@@ -587,7 +672,7 @@ export interface SceneProps {
 const NO_ITEMS: SceneProps["items"] = [];
 const noSelect = () => {};
 
-function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, planImage }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready" | "planImage"> & { floor: number }) {
+function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, planImage, ground, lines }: Pick<SceneProps, "items" | "selected" | "system" | "onSelect" | "onOpen" | "ready" | "planImage" | "ground" | "lines"> & { floor: number }) {
   const five = floor === LIVE_FLOOR;
   const focused = items.filter((i) => i.system === system);
   // Labels of a whole system are shown only while they stay few; else only the selected thing's.
@@ -595,10 +680,15 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
   const showSystemLabels = ready && system !== "overview" && focused.length <= 9;
   const unplaced = items.filter((i) => !i.placed).length;
   const select = (key: string) => onSelect(key);
+  // A floor with a 3D model is built from it: its own rooms, walls, furniture and people.
+  const model = ground?.model;
+  const own = planImage && ground && !model ? ground : null;
+  const places = useMemo(() => items.filter((i) => i.placed && i.shape !== "zone" && i.shape !== "room").map((i) => i.at), [items]);
+  const size = ground ? Math.min(1.1, Math.max(0.65, ground.body)) : 1;
   return (
     <group position-y={floorY(floor)}>
-      <FloorSlab src={planImage ?? (five ? "/dashboard/floorplan-base.svg" : FLOOR4_PLAN_IMAGE)} />
-      <Dock count={unplaced} />
+      {ground && model ? <GeneratedFloor ground={ground as Ground & { model: FloorModel }} lines={lines ?? null} equipment={places} /> : own ? <group position={[own.picture.at[0], 0, own.picture.at[1]]}><FloorSlab key={own.picture.size.join()} src={planImage as string} size={own.picture.size} /></group> : <FloorSlab src={planImage ?? (five ? "/dashboard/floorplan-base.svg" : FLOOR4_PLAN_IMAGE)} />}
+      <Dock count={unplaced} z={ground?.dockZ} />
       {(five ? AHU_ROOMS : []).map((r) => (
         <group key={r.key} position={[r.at[0], 0, r.at[1]]}>
           <Glass size={r.size} color="#5EF2E4" />
@@ -610,23 +700,23 @@ function LiveFloor({ items, selected, system, onSelect, onOpen, ready, floor, pl
         const open = system === "overview" && onOpen && item.mapped !== false ? () => onOpen(item.key) : undefined;
         if (item.shape === "zone") return <Zone key={item.key} item={item} selected={isSelected} onSelect={select} dim={!(system === "overview" || system === "zones") && !isSelected} label={false} onOpen={open} />;
         if (item.shape === "room") return <Room key={item.key} item={item} selected={isSelected} onSelect={select} label={false} onOpen={open} />;
-        return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} />;
+        return <Equipment key={item.key} item={item} selected={isSelected} onSelect={select} label={showSystemLabels && item.system === system && !selected} size={size} />;
       })}
       {/* Two people on every corridor, each keeping to one side; the same size as the people at the tables. */}
-      {(planImage ? [] : five ? WALKS : WALKS_4).flatMap((path, i) =>
+      {(planImage || model ? [] : five ? WALKS : WALKS_4).flatMap((path, i) =>
         [0, 1].map((k) => (
           <Figure key={`${i}-${k}`} path={path} speed={0.36 + ((i + k) % 3) * 0.08} offset={i * 2.3 + k * 5.1} side={k ? 0.09 : -0.09} shirt={SHIRTS[(i * 2 + k) % SHIRTS.length]} scale={PERSON_SCALE} />
         )),
       )}
       {/* Furniture and people of the zones, where the plan draws tables and chairs. */}
       {/* A floor's furniture and people stand where its first plan picture draws them; with a picture of the user's own, none are drawn. */}
-      {planImage ? null : five ? <Floor5Life /> : <Floor4Life />}
+      {planImage || model ? null : five ? <Floor5Life /> : <Floor4Life />}
     </group>
   );
 }
 
 /** The 3D building: nine floors; the open floor is the monitored Floor 5 or a floor under development. */
-export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime, planImage, added }: SceneProps) {
+export default function Scene({ items, selected, system, onSelect, onOpen, resetTick, floor, ready, onFloor, locked, shut, journey, daytime, planImage, ground, lines, added }: SceneProps) {
   const walking = !!journey && inLobby(journey.phase);
   const focus = isMonitored(floor) ? (items.find((i) => i.key === selected)?.at ?? null) : null;
   const layer = useRef<HTMLDivElement>(null);
@@ -657,12 +747,12 @@ export default function Scene({ items, selected, system, onSelect, onOpen, reset
           {/* So has every added floor. */}
           {floor === null ? (added ?? []).map((n) => <OfficePeople key={n} floor={n} />) : null}
           {/* An added floor is drawn once its own picture is read: never over another floor's. */}
-          {floor !== null && isMonitored(floor) && (floor === LIVE_FLOOR || floor === LAYOUT_FLOOR || (isLayoutFloor(floor) && planImage)) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} /> : null}
+          {floor !== null && isMonitored(floor) && (floor === LIVE_FLOOR || floor === LAYOUT_FLOOR || (isLayoutFloor(floor) && planImage)) ? <LiveFloor key={floor} floor={floor} items={items} selected={selected} system={system} onSelect={onSelect} onOpen={onOpen} ready={ready} planImage={planImage} ground={ground} lines={lines} /> : null}
           {floor === RECEPTION_FLOOR ? <ReceptionFloor /> : null}
           {/* A floor whose dashboard was deleted: the floor itself (its picture), with nothing that is monitored on it. */}
           {floor !== null && hasNoDashboard(floor) && (floor === LIVE_FLOOR || floor === LAYOUT_FLOOR || planImage) ? <LiveFloor key={`bare-${floor}`} floor={floor} items={NO_ITEMS} selected={null} system="overview" onSelect={noSelect} ready={ready} planImage={planImage} /> : null}
           {floor !== null && !isMonitored(floor) && !hasNoDashboard(floor) && floor !== RECEPTION_FLOOR ? <ConstructionFloor key={floor} n={floor} /> : null}
-          <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} />
+          <Rig focus={focus} resetTick={resetTick} floor={floor} paused={walking} reach={floor !== null && ground ? Math.max(1, ground.depth / 15) : 1} />
         </TagLayer.Provider>
       </Canvas>
       <div ref={layer} className="t3-labels" />

@@ -138,3 +138,27 @@
 .t3-zones .t3-li > span { flex: none; }
 .t3-top .t3-info { position: static; pointer-events: auto; }
 
+
+/* A floor drawn from its design: one card for each card of its main dashboard, the card of a selected zone, and the notice about its 3D model. */
+.t3-dcard { cursor: default; }
+.t3-dcard:hover { border-color: #1c3a46; }
+.t3-dcard-top { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: #fff; text-align: left; cursor: pointer; }
+.t3-dcard-top:hover > span:first-child { color: #5ef2e4; }
+.t3-dcard-top .t3-card-status { font-size: 12px; font-weight: 500; color: #6e9198; white-space: nowrap; }
+.t3-dcard-rows { margin-top: 5px; }
+.t3-drow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 3px 6px; border: 1px solid transparent; border-radius: 7px; background: none; font: inherit; font-size: 12.5px; color: #b8d2d4; text-align: left; cursor: pointer; }
+.t3-drow:hover { background: #12262f; }
+.t3-drow[aria-pressed="true"] { border-color: #3b82f6; background: #12263f; color: #fff; }
+.t3-drow > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3-drow > b { color: #fff; font-weight: 600; white-space: nowrap; }
+.t3-drow[data-mapped="false"] > b { color: #6e9198; font-weight: 400; }
+.t3-zone-card { max-height: 50vh; overflow: auto; }
+.t3-model-note { display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 14px; border-radius: 10px; background: rgba(8, 20, 27, 0.95); border: 1px solid #1f4250; color: #dcedec; pointer-events: auto; }
+.t3-model-note[data-state="draft"], .t3-model-note[data-state="failed"] { border-color: #f59e0b; }
+.t3-model-note ul { margin: 4px 0 0; padding-left: 16px; list-style: disc; color: #fde68a; font-size: 12.5px; }
+.t3-model-note > i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #1f4250; border-top-color: #5ef2e4; animation: t3-spin 0.8s linear infinite; }
+/* Many cards at the bottom: each keeps a width that can be read, and the row scrolls. */
+.t3-bottom { overflow-x: auto; }
+.t3-bottom > .t3-group { min-width: 130px; }
+.t3-group-title { overflow: hidden; text-overflow: ellipsis; }
+.t3-edit-model { display: block; width: 100%; margin-top: 12px; }

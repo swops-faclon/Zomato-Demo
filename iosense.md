@@ -1352,3 +1352,21 @@ The user asked for two toggles on every element of the Edit data mapping table, 
   - Remove pop-up: the card opens its trend again
   - the 4th floor's own settings are apart
 
+
+## A 3D building for every floor, read from its own picture (2026-12-15)
+
+No new IOsense call. The user's "universal image-based 3D floor" prompt: any uploaded floor picture, of any location, becomes a 3D floor with its own zones, rooms, walls, doors, furniture, people and equipment. Nothing in the code names a location, a floor, a zone or a device.
+
+- **Reading the picture** (on this server, no outside service): `frontend/src/services/dashboard/planModel.ts` finds the boundary, walls and partitions, closed rooms, doors, columns, stairs, lifts, desks, tables and chairs by their pixels. A room's name is read by the local OCR. What is not on the picture is not made up. When few chairs are found the plan is read in other sizes too (a small floor is drawn with large furniture).
+- **When**: when a floor is added or gets another picture, and when its 3D view is opened with no model of its picture yet. A reading with no open question is published as version 1 by itself. Any other waits as a draft for an administrator ("These names have no zone boundary on the picture: …"). Others are told only that it waits.
+- **Source of truth**: the floor's main dashboard. Zones, cards, equipment, devices, sensors, units, clusters, operators and time settings are read from it by element id (`floorTree.ts`: floor → zone → equipment → parameter) and never copied, so a change of the mapping is in 3D at the next read, and a mapping that is taken away takes only its value. The model keeps geometry, and the place and zone an administrator gave a piece of equipment.
+- **Values in 3D**: the same `GET …/values` as the dashboard, with each element's own period and Cluster Operator (`elementTime` in `elementConfig.ts`, shared with the dashboard), and the dashboard's own pop-ups.
+- **Edit 3D model** (right "edit" on the floor): the plan from above over its picture. Rooms, walls, doors, columns, stairs, lifts, furniture and people are drawn, moved, sized and removed, with undo; equipment is given its place and zone; zones are drawn and renamed in the dashboard's own zone editor. Save draft, Preview in 3D, Publish, and the last ten versions.
+- **Kept** in `data/floor-models/` (`FLOOR_MODELS_DIR`; next to the 4th floor's layout file otherwise), one file per floor key. Deleting a floor deletes its model.
+- **API** (`/api/floor4/model` and `/api/floors/<id>/model`; reads need "view", writes need "edit"):
+  - `GET` (`?tag=<last tag>`: only `{ unchanged: true }` when nothing changed; `?lines=<time>`: the plan's lines as a PNG). The draft, the report and the history go only to someone who may edit.
+  - `POST`: reads the picture again; with the form field `file`, adds what another picture of the same floor shows.
+  - `PUT { action: "draft" | "publish" | "restore" | "discard", model?, version?, stamp }`: 409 when someone else saved in between.
+- **Not changed**: the Gurgaon 5th floor. The Gurgaon 4th floor keeps its drawing until an administrator reads its picture in Edit 3D model.
+- **Design reader** (`designReader.ts`): a card's header band may be up to a tenth of the picture high (it was 140 px, so a design exported at twice its size lost its tiles), and an outlined plan painted in several tints is no longer taken for a card. The saved pictures of the existing floors read as before.
+- Test: `frontend/src/tests/floorModel3d.spec.ts`, no screenshots, two floors drawn for the test (`planDrawings.ts`), one in Mumbai and one in a location made by the test: what is read of each, the 3D page against the dashboard with a real sensor, the editor, versions, 409, a view-only sub-user, another picture, an unclear picture, a deleted floor, and the 5th floor as it was.

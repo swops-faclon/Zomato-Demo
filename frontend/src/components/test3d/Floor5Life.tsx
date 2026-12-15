@@ -80,9 +80,12 @@ export interface LifeSpec {
   meetingZone?: string;
   /** False where the meeting tables stand in small rooms: no screen and no presenter is put beyond a table's end. */
   screens?: boolean;
+  /** A floor of a 3D model: the seats someone sits in (by index) and the people who stand are the model's. Left out, they are chosen here. */
+  sitting?: ReadonlySet<number>;
+  standing?: readonly (readonly [x: number, z: number, face: number])[];
 }
 
-function layout({ tables: TABLES, seats: SEATS, counters: COUNTERS, meetingZone, screens = true }: LifeSpec) {
+function layout({ tables: TABLES, seats: SEATS, counters: COUNTERS, meetingZone, screens = true, sitting, standing = [] }: LifeSpec) {
   const blocks: Block[] = [];
   const glow: Block[] = [];
   const rounds: Block[] = [];
@@ -122,7 +125,7 @@ function layout({ tables: TABLES, seats: SEATS, counters: COUNTERS, meetingZone,
       }
     }
     // With no presenter, the people at a meeting or lunch table turn to the one who is speaking.
-    const taken = seats.filter(({ i }) => chance(i, 7) < (kind === 2 ? 0.66 : meeting ? 0.72 : 0.64));
+    const taken = seats.filter(({ i }) => (sitting ? sitting.has(i) : chance(i, 7) < (kind === 2 ? 0.66 : meeting ? 0.72 : 0.64)));
     const speaker = taken.length ? taken[Math.floor(chance(t, 8) * taken.length)] : null;
 
     seats.forEach(({ s, i }) => {
@@ -182,12 +185,23 @@ function layout({ tables: TABLES, seats: SEATS, counters: COUNTERS, meetingZone,
     });
 
     // In the working areas a colleague sometimes stands at the end of a table to discuss work.
-    if (kind === 0 && !meeting && chance(t, 13) < 0.3) {
+    if (!sitting && kind === 0 && !meeting && chance(t, 13) < 0.3) {
       const at: Vec2 = [x + (chance(t, 14) - 0.5) * 0.1, z + (chance(t, 15) < 0.5 ? -1 : 1) * (d / 2 + 0.11)];
       const clear = TABLES.every(([, ox, oz, ow, od], o) => o === t || Math.max(Math.abs(ox - at[0]) - ow / 2, Math.abs(oz - at[1]) - od / 2) > 0.09) && SEATS.every(([, cx, cz]) => Math.hypot(cx - at[0], cz - at[1]) > 0.13);
       if (clear) person(2000 + t, { x: at[0], z: at[1], face: turnTo(at, [x, z]), seated: false, act: "chat" });
     }
   });
+
+  // Chairs at no table (a lounge, a waiting area), and the people who stand.
+  SEATS.forEach(([t, x, z, face], i) => {
+    if (t >= 0) return;
+    const [bx, bz] = beside(x, z, face, 0, -0.055);
+    blocks.push({ at: [x, 0.108, z], size: [0.12, 0.03, 0.12], turn: face, color: "#56697A" });
+    blocks.push({ at: [bx, 0.165, bz], size: [0.12, 0.1, 0.02], turn: face, color: "#56697A" });
+    blocks.push({ at: [x, 0.05, z], size: [0.02, 0.1, 0.02], color: "#59636D" });
+    if (sitting?.has(i)) person(i, { x, z, face, seated: true, act: chance(i, 10) < 0.5 ? "idle" : "read" });
+  });
+  standing.forEach(([x, z, face], i) => person(4000 + i, { x, z, face, seated: false, act: "chat" }));
 
   // Cafeteria counters, with a coffee machine and containers on them, and people fetching refreshments.
   COUNTERS.forEach(([x, z, w, d], c) => {

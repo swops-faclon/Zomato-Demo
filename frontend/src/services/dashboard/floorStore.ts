@@ -6,6 +6,7 @@ import { forgetFloor4Equipment } from "./floor4EquipmentStore";
 import { DesignReadError, readDesign } from "./designReader";
 import { forgetFloor4Layout, FLOOR4_IMAGE_MAX, LayoutError, planImageKind, saveFloorDesign } from "./floor4Layout";
 import { forgetFloor4Mapping } from "./floor4Mapping";
+import { ensureFloorModel, forgetFloorModel } from "./floorModelStore";
 import { forgetFloorSettings } from "./floorSettingsStore";
 import { FLOOR_ID, FLOOR_NAME_MAX, floorKey, type FloorRecord } from "./floors";
 import { findLocationFor, readLocations } from "./locationStore";
@@ -126,6 +127,8 @@ export async function createFloor(session: { organisation?: string }, sent: { na
     const { location, every, name, number } = newFloor(organisation, sent);
     const floor: FloorRecord = { id, number, name, ...(location.id !== HOME_LOCATION ? { location: location.id } : {}) };
     write(organisation, [...every, floor]);
+    // Its 3D model is read from the same picture, in the background (floorModelStore.ts).
+    ensureFloorModel(key);
     return floor;
   } catch (e) {
     forgetFloor4Layout(key);
@@ -155,5 +158,6 @@ export function removeFloor(session: { organisation?: string }, id: unknown) {
   forgetFloor4Layout(key);
   forgetFloor4Mapping(key);
   forgetFloor4Equipment(key);
+  forgetFloorModel(key);
   forgetFloorSettings(organisation, floor.id);
 }

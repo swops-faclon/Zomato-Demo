@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ensureFloorModel } from "@/services/dashboard/floorModelStore";
 import { getFloorSession } from "@/services/dashboard/floorScope";
 import { DesignReadError, readDesign } from "@/services/dashboard/designReader";
 import { dropFloorDesign, editFloorDesign, FLOOR4_IMAGE_MAX, floor4ImageUrl, LayoutError, planImageKind, readFloorDesign, saveFloorDesign } from "@/services/dashboard/floor4Layout";
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
     const { design, plan } = await readDesign(bytes, kind.ext === "svg", readFloorDesign(session.organisation));
     const layout = saveFloorDesign(session, design, plan ?? bytes);
     const mapping = pruneFloor4Mapping(session.organisation as string);
+    // The 3D model of the floor is read from the new picture too, in the background.
+    ensureFloorModel(session.organisation);
     return NextResponse.json({ success: true, data: { layout, image: floor4ImageUrl(session.organisation), mapping } }, noStore);
   } catch (e) {
     return failed(e, "read the design");
