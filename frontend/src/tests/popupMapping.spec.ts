@@ -1,95 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, utimesSync } from "node:fs";
 import path from "node:path";
-import type { ClusterOutputs, ClusterView, ElementPopup, ElementSettingsView, Operation, ParameterOperator, PopupArea } from "../services/dashboard/elementConfig";
-import type { Floor4Value } from "../services/dashboard/floor4";
-import type { FloorRecord } from "../services/dashboard/floors";
+import type { ClusterOutputs, ElementPopup, Operation, ParameterOperator } from "../services/dashboard/elementConfig";
 import { presetPeriod } from "../services/dashboard/period";
+import { AREAS, CLUSTER, consoleErrors, DIRECT, ELEMENT, EMPTY, file, floorFor, IMAGE, openPopup, sessionCookie, svg, TEMP } from "./popupFloor";
 
 // Configure Pop-up: each area of the layout image is mapped as a row of the EDIT table is, Direct, Cluster or Image. Run on
 // added floors of two locations (Bangalore has its own cluster panel) that start from the standard layout, with the
 // account's own sensors and clusters. Nothing is recorded: no screenshot and no video.
 
-const sessionCookie = process.env.E2E_SESSION_COOKIE;
-const TEMP = { devID: "BMSINT_H6", sensor: "TEMP" };
-const ELEMENT = "kpi-consumption";
-const svg = (w: number, h: number, color: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${color}"/></svg>`);
-const file = (name: string, buffer: Buffer) => ({ name, mimeType: "image/svg+xml", buffer });
-const AREAS: PopupArea[] = [
-  { id: "pa0000000001", label: "Direct area", box: { x: 20, y: 20, w: 260, h: 120 }, operator: { operation: "instant", inputs: [TEMP] } },
-  { id: "pa0000000002", label: "Cluster area", box: { x: 320, y: 20, w: 260, h: 120 }, operator: null },
-  { id: "pa0000000003", label: "Image area", box: { x: 620, y: 20, w: 260, h: 120 }, operator: null },
-  { id: "pa0000000004", label: "Empty area", box: { x: 20, y: 200, w: 260, h: 120 }, operator: null },
-];
-const [DIRECT, CLUSTER, IMAGE, EMPTY] = AREAS.map((a) => a.id);
-
-async function floorFor(page: Page, baseURL: string, location: string, name: string) {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.context().addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL, httpOnly: true }]);
-  const json = async <T,>(url: string) => {
-    const res = await page.request.get(url, { timeout: 120_000 });
-    expect(res.ok(), `${url}: ${res.status()} ${await res.text()}`).toBe(true);
-    return (await res.json()).data as T;
-  };
-  const mine = async () => (await json<{ floors: FloorRecord[] }>("/api/floors")).floors.filter((f) => f.name === name);
-  const clear = async () => {
-    for (const f of await mine()) expect((await page.request.delete(`/api/floors/${f.id}`)).ok()).toBe(true);
-  };
-  await clear();
-  let added = null as Awaited<ReturnType<typeof page.request.post>> | null;
-  for (let number = location === "gurgaon" ? 6 : 1; number <= 30 && !added?.ok(); number++) added = await page.request.post("/api/floors", { multipart: { name, number: String(number), location, image: file("plan.svg", svg(1200, 500, "#EAF0FF")) } });
-  expect(added!.ok(), await added!.text()).toBe(true);
-  const [floor] = await mine();
-  const api = `/api/floors/${floor.id}`;
-  expect((await page.request.post(`${api}/template`)).ok()).toBe(true);
-  // The layout image of the pop-up, with its areas: one mapped to a sensor as before, the others empty.
-  expect((await page.request.post(`${api}/element-popup?element=${ELEMENT}`, { multipart: { file: file("layout.svg", svg(900, 360, "#FFFFFF")) }, timeout: 180_000 })).ok()).toBe(true);
-  const put = (areas: unknown) => page.request.put(`${api}/element-popup`, { data: { element: ELEMENT, areas } });
-  const first = await put(AREAS);
-  expect(first.ok(), await first.text()).toBe(true);
-  const at = (id: string) => page.getByTestId(id);
-  return {
-    floor, api, json, clear, put, at,
-    /** A cluster of temperatures of the account that has readings. */
-    async warm(): Promise<ClusterView> {
-      const { clusters } = await json<{ clusters: { id: string }[] }>(`${api}/options`);
-      for (const c of clusters) {
-        const view = await json<ClusterView>(`${api}/cluster?id=${c.id}`);
-        if (view.units.join() !== "°C" || view.devices < 2) continue;
-        const o = await json<ClusterOutputs>(`${api}/cluster-outputs?element=${ELEMENT}&cluster=${c.id}&parameter=mean&operator=max&period=today`);
-        if (o.final.value !== null) return view;
-      }
-      throw new Error("the account has no cluster of temperatures with readings");
-    },
-    async openSetup() {
-      await page.goto(`/${location}?floor=${floor.id}`);
-      await expect(at("dashboard-floor4")).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
-      await at("f4-edit").click();
-      await expect(at("f4-edit-panel")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
-      await at("f4-edit-tab-mapping").click();
-      await at(`f4-element-popup-setup-${ELEMENT}`).click();
-      await expect(at("pe-panel")).toBeVisible();
-    },
-    /** (An open list closes when its panel moves: the scroll is over before the press.) */
-    async choose(id: string, value: string) {
-      await at(id).scrollIntoViewIfNeeded();
-      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-      await at(id).click();
-      await at(`${id}-list`).locator(`[data-value="${value}"]`).first().click();
-    },
-    saved: async () => (await json<ElementSettingsView>(`${api}/elements`)).settings[ELEMENT].popup!,
-    shows: async () => {
-      const { startTime, endTime } = presetPeriod("today", Date.now());
-      return (await json<{ areas: Record<string, Floor4Value> }>(`${api}/element-popup?element=${ELEMENT}&start=${startTime}&end=${endTime}`)).areas;
-    },
-  };
-}
-const consoleErrors = (page: Page) => {
-  const errors: string[] = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push(String(e)));
-  return errors;
-};
 /** The parts of an area's card that stick out of it, or whose text is cut where a name must be read in full. */
 const cut = (page: Page, id: string) =>
   page.getByTestId(`pe-area-${id}`).evaluate((card) => {
@@ -207,10 +126,7 @@ test("Configure Pop-up: an area shows a device's sensor, a cluster or an image, 
     expect(figures[EMPTY].value).toBeNull();
 
     // The pop-up of the page: the figures, and the image fitted inside its area.
-    await page.goto(`/gurgaon?floor=${floor.id}`);
-    await expect(at("dashboard-floor4")).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
-    await at(ELEMENT).click();
-    await expect(at("element-popup")).toHaveAttribute("data-loading", "false", { timeout: 120_000 });
+    await openPopup(page, `/gurgaon?floor=${floor.id}`);
     // (The element follows the Global Time Picker: the figure is for the period picked on the page.)
     const [start, end] = (await at("element-popup").getAttribute("data-period"))!.split("/");
     const same = await json<ClusterOutputs>(`${api}/cluster-outputs?element=${ELEMENT}&cluster=${T.id}&parameter=mean&operator=max&start=${start}&end=${end}`);

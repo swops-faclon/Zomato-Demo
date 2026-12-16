@@ -1440,6 +1440,27 @@ No new IOsense call. Each area of a pop-up's layout image is mapped as a row of 
 - **Address:** `PUT /element-popup { element, areas }` refuses (400) a cluster that is not in the account, a cluster with no Operator Parameter, two ways in one area, and an image of another element. `GET /element-popup?element=&start=&end=` gives each area's figure, or its image now.
 - **Test:** `frontend/src/tests/popupMapping.spec.ts`. It records nothing.
 
+## Configure Pop-up: an icon for each card (2026-12-16)
+
+No new IOsense call. Each area (card) of a pop-up can have an icon of the Lucide library (`lucide-react`, ISC licence), on every floor that has Configure Pop-up (all but the Gurgaon 5th floor), and in the pop-ups of the 3D page. The icon is the card's own: it is no part of its mapping, and a reading never changes it.
+
+- **Setting it up:** **Icon** beside the card's name opens the selector (`components/icons/IconPicker.tsx`): a search, 12 categories, size, colour, background, position, and the card as the pop-up will show it. Apply changes that card only; **Save pop-up** saves it. "Remove icon" takes it away; "Default icon" is the gauge, medium, before the title.
+- **Saved** in `floor-elements.json`, `popup.areas[]`, beside `operator`, `cluster` and `image`. An area with no icon has none of these:
+
+| Field | Values |
+|---|---|
+| `icon` | A Lucide name of the list in `services/dashboard/areaIcon.ts` |
+| `iconSize` | `xs` 12, `sm` 16, `md` 20, `lg` 28, `xl` 40 px, or a whole number from 8 to 96 |
+| `iconColor` | `default`, `white`, `black`, `green`, `red`, `orange`, `blue`, `yellow`, or `#RRGGBB` |
+| `iconBackground` | `transparent`, `card`, or `#RRGGBB` |
+| `iconPosition` | `before-title`, `after-title`, `above-title`, `left-of-value`, `right-of-value` |
+| `iconEnabled` | `false`: kept and not shown |
+
+- **Address:** `PUT /element-popup` refuses (400, with the card's name) an icon or a setting that is not in this table. A saved icon that can no longer be used is left out when it is read; the area's mapping stays.
+- **Room on the card** (`PopupAreaFace.tsx`, `fitIcon`): an icon is drawn smaller when its size would push the name or the value out. A card too low for a line above the title has it beside the title; one too low even for its two lines has it at its side.
+- **Adding an icon to the list:** its Lucide name in a category of `areaIcon.ts`, and its drawing in `components/icons/icons.ts`. The app does not compile when the installed Lucide has not that name. Five names that Lucide has not are shown with its nearest icon: ventilation, airflow, water, tree and stairs.
+- **Test:** `frontend/src/tests/popupIcons.spec.ts`. It records nothing.
+
 ## Sub-users: View, Edit and Delete as three separate rights (2026-12-16)
 
 No new IOsense call. The user's rule: each right is given by itself for each location and each floor, none gives another, a button without its right is not on the page, and the server refuses the same request made without the page.

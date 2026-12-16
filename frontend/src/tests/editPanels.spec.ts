@@ -125,6 +125,10 @@ test("every edit panel: Close (X) at the top right, no closing by a press outsid
   const saved = async () => JSON.stringify([await json(`${api}/layout`), await json(`${api}/mapping`), await json(`${api}/elements`), await json(`/api/floor-settings/${floor.id}`), await json("/api/floor5/layout"), await json("/api/floor5/mapping"), await json("/api/floor-settings/5"), await floors()]);
   try {
     expect((await page.request.post(`${api}/template`)).ok()).toBe(true);
+    // A pop-up with one area, whose icon selector is checked below.
+    const layout = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360"><rect width="900" height="360" fill="#FFFFFF"/></svg>');
+    expect((await page.request.post(`${api}/element-popup?element=kpi-consumption`, { multipart: { file: { name: "layout.svg", mimeType: "image/svg+xml", buffer: layout } }, timeout: 180_000 })).ok()).toBe(true);
+    expect((await page.request.put(`${api}/element-popup`, { data: { element: "kpi-consumption", areas: [{ id: "pa0000000001", label: "Supply", box: { x: 20, y: 20, w: 260, h: 120 }, operator: null }] } })).ok()).toBe(true);
     const start = await saved();
 
     /** A panel with a text field that is changed. */
@@ -181,6 +185,11 @@ test("every edit panel: Close (X) at the top right, no closing by a press outsid
       ...ids("f4-popup-form"),
       ...picked("f4-popup-form-device"),
     });
+    // The icon selector stands over Configure Pop-up, which stays open under it.
+    await at("f4-element-popup-setup-kpi-consumption").click();
+    await checkPanel(page, { name: "Icon", open: opened("pe-icon-pa0000000001", "ip-panel"), panel: "ip-panel", ...ids("ip"), change: () => at("ip-icon-zap").click(), shown: async () => (await at("ip-panel").getAttribute("data-icon")) ?? "" });
+    await at("pe-close").click();
+    await expect(at("pe-panel")).toHaveCount(0);
     await expect(at("f4-edit-panel")).toBeVisible();
     await expect(at("f4-edit-panel")).toHaveAttribute("data-ready", "true");
     expect(await toggled.shown()).toBe("true");

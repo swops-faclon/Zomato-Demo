@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { cleanIcon } from "./areaIcon";
 import { floor4Widgets } from "./floor4";
 import { FLOOR4_IMAGE_MAX, planImageKind, PLAN_IMAGE_KINDS, readFloor4Layout } from "./floor4Layout";
 import { floorOfKey } from "./floors";
@@ -119,7 +120,8 @@ function cleanArea(raw: unknown, size: { w: number; h: number }, key: string, el
   const name = plainText(a.cluster?.name, 200);
   const cluster = a.cluster ? { clusterID: a.cluster.clusterID as string, ...(name ? { name } : {}) } : null;
   const r = (n: number) => Math.round(n * 10) / 10;
-  return { id: a.id, label: plainText(a.label, POPUP_LABEL_MAX) || "Area", box: { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(Math.min(w, size.w)), h: r(Math.min(h, size.h)) }, ...(typeof a.fill === "string" && COLOR.test(a.fill) ? { fill: a.fill.toUpperCase() } : {}), operator, ...(cluster ? { cluster } : {}), ...(image ? { image } : {}) };
+  // An icon that cannot be used is left out, and only it: what the area is mapped to does not depend on it.
+  return { id: a.id, label: plainText(a.label, POPUP_LABEL_MAX) || "Area", box: { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(Math.min(w, size.w)), h: r(Math.min(h, size.h)) }, ...(typeof a.fill === "string" && COLOR.test(a.fill) ? { fill: a.fill.toUpperCase() } : {}), operator, ...(cluster ? { cluster } : {}), ...(image ? { image } : {}), ...cleanIcon(raw) };
 }
 
 const hashOf = (text: string, length: number) => createHash("sha256").update(text).digest("hex").slice(0, length);
@@ -382,6 +384,7 @@ export function savePopupAreas(session: Saver, element: string, sent: unknown, c
     const area = cleanArea(raw, size, key, element);
     if (!area) throw new ElementError("An area of the pop-up could not be used: each needs a box inside the image, and shows inputs of a device and a sensor with an operation, a cluster with its two operators, or an image.");
     if (areas.some((a) => a.id === area.id)) throw new ElementError("Two areas of the pop-up have the same id.");
+    if (!cleanIcon(raw)) throw new ElementError(`${area.label}: the icon could not be used. Pick it from the list, with a size, a colour, a background and a position of the list or your own.`);
     if (area.image) needImages(area.image);
     if (area.cluster) {
       const { clusterID } = area.cluster;

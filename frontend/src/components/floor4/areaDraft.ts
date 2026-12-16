@@ -2,10 +2,12 @@
  * What an area of a pop-up holds while Configure Pop-up is open, and what it is saved as. An area is mapped in the same
  * three ways as a row of the EDIT table: Direct (devices and sensors, worked out by an operation), Cluster or Image.
  */
+import type { AreaIcon } from "@/services/dashboard/areaIcon";
 import type { ClusterPanel, ElementOperator, PopupArea } from "@/services/dashboard/elementConfig";
 import { mappingSetting, NO_DRAFT, NOT_MAPPED, rowStatus, sourceOfDraft, status, type ClusterStates, type Draft, type RowStatus } from "./mappingDraft";
 
-export interface AreaDraft extends Pick<PopupArea, "id" | "label" | "box" | "fill"> {
+/** (Its icon goes with it as it is: nothing of the mapping depends on it.) */
+export interface AreaDraft extends Pick<PopupArea, "id" | "label" | "box" | "fill">, AreaIcon {
   /** Direct: the inputs and their operation; null: none was added. */
   direct: ElementOperator | null;
   /** Cluster or Image, when it is `on`; off: Direct. What was filled in stays while another way is looked at. */

@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useFloor } from "@/components/floors/FloorContext";
 import { formatNumber } from "@/components/dashboard/format";
-import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import type { TimeSelection } from "@/components/dashboard/TimePicker";
 import { areaMapped, areaReads, OWN_PRESETS, type ElementPopup } from "@/services/dashboard/elementConfig";
 import type { PopupValues } from "@/services/dashboard/elementValues";
 import { describePeriod, presetPeriod, siteParts } from "@/services/dashboard/period";
+import { AREA_FRAME, PopupAreaFace } from "./PopupAreaFace";
 
 const REFRESH_MS = 60_000;
 const two = (n: number) => String(n).padStart(2, "0");
@@ -122,12 +122,9 @@ export function ElementPopupView({ element, popup, selection, live, onClose }: {
               {popup.areas.map((a) => {
                 const v = data?.areas[a.id];
                 const picture = a.image ? (v?.image ?? null) : undefined;
-                // A low area has no room for its name beside an image.
-                const named = !picture || a.box.h * k >= 34;
                 const shown = !a.operator ? "" : loading && !v ? "…" : v && v.value !== null ? `${formatNumber(v.value, 2)}${v.unit ? ` ${v.unit}` : ""}` : "--";
                 const at = v?.time && (a.operator?.operation === "min" || a.operator?.operation === "max") ? when(v.time) : "";
                 const tip = [a.label, areaMapped(a) ? areaReads(a) : "Not mapped yet", at ? `at ${at}` : "", v?.note ?? ""].filter(Boolean).join(" · ");
-                const font = Math.max(10, Math.min(22, a.box.h * k * 0.3));
                 return (
                   <div
                     key={a.id}
@@ -136,13 +133,10 @@ export function ElementPopupView({ element, popup, selection, live, onClose }: {
                     data-unit={v?.unit ?? ""}
                     data-operation={a.operator?.operation ?? ""}
                     title={tip}
-                    className="absolute flex flex-col items-center justify-center overflow-hidden rounded border border-[#2F55D4]/50 bg-white/85 px-1 text-center leading-tight"
+                    className={`absolute ${AREA_FRAME}`}
                     style={{ left: a.box.x * k, top: a.box.y * k, width: a.box.w * k, height: a.box.h * k }}
                   >
-                    {named ? <span className={`max-w-full truncate text-[#646465] ${picture ? "shrink-0" : ""}`} style={{ fontSize: Math.max(9, font * 0.55) }}>{a.label}</span> : null}
-                    <ElementPicture image={picture} label={a.label} className="min-h-0 w-full flex-1">{null}</ElementPicture>
-                    {a.operator ? <span className="max-w-full truncate font-semibold" style={{ fontSize: font }}>{shown}</span> : null}
-                    {at ? <span className="max-w-full truncate text-[#646465]" style={{ fontSize: Math.max(9, font * 0.45) }}>{at}</span> : null}
+                    <PopupAreaFace icon={a} testId={`popup-icon-${a.id}`} label={a.label} w={a.box.w * k} h={a.box.h * k} value={a.operator ? shown : null} picture={picture} at={at} />
                   </div>
                 );
               })}

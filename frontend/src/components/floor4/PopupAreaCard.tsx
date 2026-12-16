@@ -1,6 +1,8 @@
 "use client";
 
 import { MappingStatus, SIZES } from "@/components/editing/MappingWindow";
+import { AreaIconMark } from "@/components/icons/AreaIconMark";
+import { iconLabel } from "@/services/dashboard/areaIcon";
 import { OPERATOR_INPUTS_MAX, POPUP_LABEL_MAX, type ClusterPanel } from "@/services/dashboard/elementConfig";
 import type { AreaDraft } from "./areaDraft";
 import { ClusterOutputFields } from "./ClusterOutputFields";
@@ -13,9 +15,10 @@ import { ModeControl } from "./ModeControl";
 
 /**
  * One area of a pop-up in Configure Pop-up: its name, and what it shows: Direct, Cluster or Image, chosen and filled in
- * with the fields of the EDIT table. Direct can have several inputs, worked out by an operation.
+ * with the fields of the EDIT table. Direct can have several inputs, worked out by an operation. Beside the name is its
+ * Icon, which opens the icon selector.
  */
-export function PopupAreaCard({ n, area, element, api, options, clusters, panel, time, status, selected, removable, onSelect, onChange, onMap, onCluster, onRemove, onError }: {
+export function PopupAreaCard({ n, area, element, api, options, clusters, panel, time, status, selected, removable, onSelect, onChange, onMap, onIcon, onCluster, onRemove, onError }: {
   /** Its number on the image. */
   n: number;
   area: AreaDraft;
@@ -33,6 +36,8 @@ export function PopupAreaCard({ n, area, element, api, options, clusters, panel,
   onSelect: () => void;
   onChange: (change: Partial<AreaDraft>) => void;
   onMap: (change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void;
+  /** Its Icon was pressed. */
+  onIcon: () => void;
   onCluster: (clusterID: string) => void;
   onRemove: () => void;
   onError: (why: string) => void;
@@ -46,6 +51,10 @@ export function PopupAreaCard({ n, area, element, api, options, clusters, panel,
       <div className="flex items-center gap-2">
         <span className="rounded bg-[#1F2933] px-1.5 text-[11px] font-bold text-white">{n}</span>
         <input value={area.label} maxLength={POPUP_LABEL_MAX} aria-label={`Name of area ${n}`} data-testid={`pe-label-${id}`} onChange={(e) => onChange({ label: e.target.value })} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2 py-1 text-[13px] outline-none focus:border-[#2F55D4]" />
+        <button type="button" aria-label={`Icon of area ${n}: ${area.icon ? iconLabel(area.icon) : "none"}`} title={area.icon ? `Icon: ${iconLabel(area.icon)}${area.iconEnabled ? "" : " (not shown)"}` : "Select an icon for this card"} data-testid={`pe-icon-${id}`} data-icon={area.icon ?? ""} onClick={onIcon} className={`flex shrink-0 cursor-pointer items-center gap-1 self-stretch rounded border px-1.5 text-[11.5px] leading-none font-semibold ${area.icon ? "border-[#CFD3D8] bg-[#F3F6FA] text-[#40566D] hover:bg-[#E9EDF3]" : "border-dashed border-[#9DB0D8] bg-white text-[#2F55D4] hover:bg-[#F3F6FD]"}`}>
+          {area.icon ? <span className={`flex ${area.iconEnabled ? "" : "opacity-40"}`}><AreaIconMark icon={area} px={14} /></span> : "+"}
+          Icon
+        </button>
         {removable ? <button type="button" aria-label={`Take area ${n} away`} data-testid={`pe-remove-${id}`} onClick={(e) => { e.stopPropagation(); onRemove(); }} className="cursor-pointer rounded px-1.5 py-0.5 text-[13px] text-[#646465] hover:bg-[#F3F4F5]">✕</button> : null}
       </div>
       <div className={`${SIZES} mt-2 text-[13px] leading-[1.35]`}>

@@ -6,6 +6,7 @@ import { sameDraft } from "@/components/editing/sameDraft";
 import { useMayHere } from "@/components/floors/useMayHere";
 import { areaMapped, POPUP_AREAS_MAX, type ClusterPanel, type ElementPopup, type PopupArea } from "@/services/dashboard/elementConfig";
 import { areaDraftOf, areaOf, areaStatus, type AreaDraft } from "./areaDraft";
+import { AreaIconPicker } from "./AreaIconPicker";
 import type { OutputsTime } from "./ClusterOutputsBox";
 import { NO_DRAFT, unfinished, type ClusterStates, type Draft } from "./mappingDraft";
 import type { MappingOptions } from "./MappingRow";
@@ -28,12 +29,15 @@ type Drag = { kind: "draw"; x: number; y: number } | { kind: "move"; id: string;
  * Configure Pop-up of one element: the dashboard layout image of its pop-up, uploaded here, with the areas read on it
  * (its cards, tiles and names, on this server). Each area is named, placed and sized on the image (drawn by hand when
  * none was read), and shows what it is mapped to as a row of the EDIT table is: Direct (one or more devices and sensors
- * worked out by an operation), Cluster or Image. Saved for the element of this floor only.
+ * worked out by an operation), Cluster or Image. Each area has its own icon too (AreaIconPicker). Saved for the element
+ * of this floor only.
  */
 export function ElementPopupEdit({ api, element, popup, options, panel, clusters, time, onCluster, onUploaded, onSaved, onRemoved, onClose }: { api: string; element: { id: string; name: string }; popup: ElementPopup | undefined; options: MappingOptions; /** How a cluster is set up on this floor. */ panel: ClusterPanel; /** The clusters read so far. */ clusters: ClusterStates; /** The time the element reads over. */ time: OutputsTime; /** A cluster was picked: what it holds is read. */ onCluster: (clusterID: string) => void; /** A new image was saved (with the areas read on it); the window stays open. */ onUploaded?: (popup: ElementPopup) => void; onSaved: (popup: ElementPopup) => void; onRemoved: () => void; onClose: () => void }) {
   const [current, setCurrent] = useState<ElementPopup | undefined>(popup);
   const [areas, setAreas] = useState<AreaDraft[]>(() => (popup?.areas ?? []).map(areaDraftOf));
   const [selected, setSelected] = useState<string | null>(null);
+  /** The area whose icon is being picked. */
+  const [iconOf, setIconOf] = useState<string | null>(null);
   // Edit does not delete: the pop-up, and an area of it that shows a value, are taken away by a person with the Delete right only.
   const { remove: mayRemove } = useMayHere();
   const keeps = (id: string) => !mayRemove && !!current?.areas.some((a) => a.id === id && areaMapped(a));
@@ -82,6 +86,7 @@ export function ElementPopupEdit({ api, element, popup, options, panel, clusters
 
   const change = (id: string, next: Partial<AreaDraft>) => setAreas((all) => all.map((a) => (a.id === id ? { ...a, ...next } : a)));
   const map = (id: string, next: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => setAreas((all) => all.map((a) => (a.id === id ? { ...a, map: { ...a.map, ...(typeof next === "function" ? next(a.map) : next) } } : a)));
+  const forIcon = areas.find((a) => a.id === iconOf);
   const statusOf = (a: AreaDraft) => areaStatus(a, clusters, panel);
   const at = (e: React.PointerEvent) => {
     const r = frame.current!.querySelector<HTMLDivElement>("[data-canvas]")!.getBoundingClientRect();
@@ -227,6 +232,7 @@ export function ElementPopupEdit({ api, element, popup, options, panel, clusters
                   onSelect={() => setSelected(a.id)}
                   onChange={(next) => change(a.id, next)}
                   onMap={(next) => map(a.id, next)}
+                  onIcon={() => setIconOf(a.id)}
                   onCluster={(clusterID) => {
                     map(a.id, { clusterID });
                     onCluster(clusterID);
@@ -256,6 +262,7 @@ export function ElementPopupEdit({ api, element, popup, options, panel, clusters
           </button>
         </footer>
       </section>
+      {size && forIcon ? <AreaIconPicker key={forIcon.id} area={forIcon} size={size} api={api} onApply={(icon) => change(forIcon.id, icon)} onClose={() => setIconOf(null)} /> : null}
       {question}
     </div>
   );

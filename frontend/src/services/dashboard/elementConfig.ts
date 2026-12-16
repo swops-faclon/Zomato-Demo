@@ -13,6 +13,7 @@
  * An element with no saved setting works as before; its defaults (elementDefaults) are what it does today.
  * Shared by the browser and the server.
  */
+import type { AreaIcon } from "./areaIcon";
 import { floor4Daily, type Floor4Widget } from "./floor4";
 import { DEFAULT_PRESET, PERIOD_PRESETS, presetPeriod, type Period, type PeriodPreset } from "./period";
 
@@ -158,8 +159,8 @@ export function conditionMet(reading: unknown, operator: Comparison, value: stri
 }
 export const OPERATOR_INPUTS_MAX = 20;
 
-/** An area of a pop-up's layout image (in the image's own pixels) and what is shown in it. */
-export interface PopupArea {
+/** An area of a pop-up's layout image (in the image's own pixels) and what is shown in it, with its own icon (areaIcon.ts). */
+export interface PopupArea extends AreaIcon {
   id: string;
   label: string;
   box: { x: number; y: number; w: number; h: number };
