@@ -1461,6 +1461,13 @@ No new IOsense call. Each area (card) of a pop-up can have an icon of the Lucide
 - **Adding an icon to the list:** its Lucide name in a category of `areaIcon.ts`, and its drawing in `components/icons/icons.ts`. The app does not compile when the installed Lucide has not that name. Five names that Lucide has not are shown with its nearest icon: ventilation, airflow, water, tree and stairs.
 - **Test:** `frontend/src/tests/popupIcons.spec.ts`. It records nothing.
 
+## What a deployed copy needs beside the code (2026-12-16)
+
+No IOsense call. Two things are not in this repository, so a deployment does not bring them along:
+
+- **Upload limit of the web server.** Pictures up to 5 MB are sent to this app. nginx lets only 1 MB through unless its `server { }` block says `client_max_body_size 20m;`. Without it, Add New Floor, a layout picture or a pop-up picture over 1 MB ends with "could not be added" or "could not be saved", and nginx's error log has "client intended to send too large body" (answer 413). The setting stays on an update of the deployment; a fresh deploy writes the nginx file again, and the line has to be put back.
+- **The saved floors.** Floors, layouts, pictures, mappings, pop-ups and locations are in `frontend/data/`, which is kept out of git because it holds an organisation's own data. A new copy starts with none. They belong to the IOsense organisation that made them: a sign-in with another organisation does not see them.
+
 ## Sub-users: View, Edit and Delete as three separate rights (2026-12-16)
 
 No new IOsense call. The user's rule: each right is given by itself for each location and each floor, none gives another, a button without its right is not on the page, and the server refuses the same request made without the page.
