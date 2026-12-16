@@ -7,7 +7,7 @@
  *   Operations: Instantaneous, Average, Consumption, MIN, MAX.
  * - Enable Cluster / Image Mapping: in place of a device and sensor, the element shows one of the account's clusters: the
  *   Operator Parameter works out each device of it (Sum, Mean, Median, …), and the Cluster Operator combines them
- *   (Instantaneous, Average, Sum, Minimum, Maximum). Or it shows an image, which conditions on readings change.
+ *   (Summation, Minimum, Maximum, Mean, Median). Or it shows an image, which conditions on readings change.
  * - Configure Pop-up: a press on the element opens a pop-up drawn on a dashboard layout image, with values
  *   in the image's areas.
  * An element with no saved setting works as before; its defaults (elementDefaults) are what it does today.
@@ -44,27 +44,19 @@ export const PARAMETER_OPERATORS: { id: ParameterOperator; label: string }[] = [
   { id: "last", label: "Last Data Point" },
 ];
 export const isParameterOperator = (v: unknown): v is ParameterOperator => PARAMETER_OPERATORS.some((o) => o.id === v);
-/** The Cluster Operators: how the figures of the cluster's devices, each made by the Operator Parameter, become one. */
+/** The Cluster Operators: how the figures of the cluster's devices, each made by the Operator Parameter, become one. Called as in IOsense. */
 export const CLUSTER_OPERATORS: { id: Operation; label: string; hint: string }[] = [
-  { id: "instant", label: "Instantaneous", hint: "The latest reading of the cluster: its devices added up (power, energy, flow), or their average for levels such as temperature or humidity." },
-  { id: "average", label: "Average", hint: "The mean of the figures of the cluster's devices." },
-  { id: "sum", label: "Sum", hint: "The figures of the cluster's devices added up." },
-  { id: "min", label: "Minimum", hint: "The lowest figure of the cluster's devices." },
-  { id: "max", label: "Maximum", hint: "The highest figure of the cluster's devices." },
+  { id: "sum", label: "Summation", hint: "The figures added up." },
+  { id: "min", label: "Minimum", hint: "The lowest figure." },
+  { id: "max", label: "Maximum", hint: "The highest figure." },
+  { id: "average", label: "Mean", hint: "The mean of the figures." },
+  { id: "median", label: "Median", hint: "The middle figure; for an even number, the mean of the two in the middle." },
 ];
-/**
- * The Cluster Operators of the calculation panel (PANELS): they combine the outputs of the Parameter Operator, one for each
- * device's parameter. There is no latest reading here: that is the Parameter Operator Last Data Point.
- */
-export const OUTPUT_OPERATORS: { id: Operation; label: string; hint: string }[] = [
-  { id: "sum", label: "Summation", hint: "The individual outputs added up." },
-  { id: "min", label: "Minimum", hint: "The lowest individual output." },
-  { id: "max", label: "Maximum", hint: "The highest individual output." },
-  { id: "average", label: "Mean", hint: "The mean of the individual outputs." },
-  { id: "median", label: "Median", hint: "The middle individual output; for an even number, the mean of the two in the middle." },
-  { id: "mode", label: "Mode", hint: "The individual output that comes most often. With none that comes twice there is no mode." },
-];
-export const isClusterOperator = (v: unknown): v is Operation => CLUSTER_OPERATORS.some((o) => o.id === v) || OUTPUT_OPERATORS.some((o) => o.id === v);
+/** The Cluster Operators of the calculation panel (PANELS): the same, and Mode. */
+export const OUTPUT_OPERATORS: typeof CLUSTER_OPERATORS = [...CLUSTER_OPERATORS, { id: "mode", label: "Mode", hint: "The figure that comes most often. With none that comes twice there is no mode." }];
+/** A Cluster Operator that can no longer be picked (the latest reading: that is Last Data Point). A row saved with it keeps its figure. */
+export const LATEST_OPERATOR = { id: "instant" as const, label: "Instantaneous" };
+export const isClusterOperator = (v: unknown): v is Operation => v === LATEST_OPERATOR.id || OUTPUT_OPERATORS.some((o) => o.id === v);
 
 /**
  * The two ways EDIT sets up a cluster. "devices": the Operator Parameter and the Cluster Operator, for every reading of the
@@ -311,7 +303,7 @@ export function clusterProblem(parameter: ParameterOperator | "" | undefined, op
   if (parameter === "sum" && isLevelUnit(unit)) return { field: "parameter", text: `Readings in ${unit} are not added up: pick Mean, Median, Mode, Max or Min as the ${parameterOperator}.` };
   if (parameter === "sum" && counts) return { field: "parameter", text: `These meters count up, so their readings are not added up: pick Consumption as the ${parameterOperator}.` };
   if (parameter === "consumption" && (isLevelUnit(unit) || RATE_UNITS.has(unitKey(unit)))) return { field: "parameter", text: `Readings in ${unit} have no consumption: pick another ${parameterOperator}.` };
-  if (operation === "sum" && isLevelUnit(unit)) return { field: "operator", text: `Readings in ${unit} are not added up: pick ${orOf(operators.filter((o) => o.id !== "instant" && o.id !== "sum").map((o) => o.label))}.` };
+  if (operation === "sum" && isLevelUnit(unit)) return { field: "operator", text: `Readings in ${unit} are not added up: pick ${orOf(operators.filter((o) => o.id !== "sum").map((o) => o.label))}.` };
   return null;
 }
 

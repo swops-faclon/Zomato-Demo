@@ -1386,7 +1386,7 @@ IOsense calls (read only; no cluster is made or changed):
 
 - **Calculation:** `Account → Cluster → Operator Parameter → Cluster Operator → figure` (`services/dashboard/clusterFigures.ts`; `clusterMembers.ts` finds the members, `readings.ts` counts the readings).
   - **Operator Parameter** (no sensor is picked; every member of the cluster is read): makes one figure of the readings of each member over the time period. Sum, Mean, Median, Mode, Max, Min, Consumption, First Data Point, Last Data Point.
-  - **Cluster Operator**: combines the figures of the members. Average, Sum, Minimum, Maximum. Instantaneous is the latest reading of each member, so the Operator Parameter does not change it.
+  - **Cluster Operator**: combines the figures of the members: Summation, Minimum, Maximum, Mean, Median, called as in IOsense (2026-12-16). Instantaneous (the latest reading of each member) can no longer be picked; a row saved with it keeps its figure.
   - Checked against the raw readings for temperature, energy, power and current clusters over a day and 7 days: equal.
   - Mode: no value read twice = no figure, and the note says so; several values read equally often = the lowest, and the note says so.
   - Refused, with the reason in EDIT and in the note of the figure (`clusterProblem` in `elementConfig.ts`): Sum of levels (temperature, humidity, voltage) and of meters that count up; Consumption of levels, power, current or flow; a cluster whose readings have different units.
@@ -1412,7 +1412,7 @@ IOsense calls (read only; no cluster is made or changed):
 
 ## Bangalore floors: the calculation panel in EDIT (2026-12-15)
 
-The rows of EDIT are the elements of the floor's own layout (`floor4Widgets`). On floors of the locations in `OUTPUTS_PANEL` (`elementConfig.ts`: `bangalore`), a cluster row is set up as **Cluster → Parameter → Parameter Operator → Cluster Operator**, with its outputs shown before it is saved. Other locations keep the panel they had (Operator Parameter; Instantaneous, Average, Sum, Minimum, Maximum).
+The rows of EDIT are the elements of the floor's own layout (`floor4Widgets`). On floors of the locations in `OUTPUTS_PANEL` (`elementConfig.ts`: `bangalore`), a cluster row is set up as **Cluster → Parameter → Parameter Operator → Cluster Operator**, with its outputs shown before it is saved. Other locations keep their own panel (Operator Parameter, then Cluster Operator: Summation, Minimum, Maximum, Mean, Median).
 
 IOsense calls (read only; no cluster, device or sensor is made or changed):
 

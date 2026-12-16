@@ -1,6 +1,6 @@
 "use client";
 
-import { PANELS, PARAMETER_OPERATORS, pickedView, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
+import { LATEST_OPERATOR, PANELS, PARAMETER_OPERATORS, pickedView, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
 import { Field, Warning } from "./MappingFields";
 import { ClusterOutputsBox, type OutputsTime } from "./ClusterOutputsBox";
 import { clusterUnchanged, problemOf, type ClusterState, type Draft } from "./mappingDraft";
@@ -37,7 +37,7 @@ export function ClusterOutputFields({ id, api, d, clusters, state, time, onClust
           <SearchSelect testId={`f4-clupar-${id}`} label={parameterOperator} placeholder="Select Operator" short choices={PARAMETER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.parameter} bad={problem?.field === "parameter"} onChange={(next) => onChange({ parameter: next as ParameterOperator })} disabled={closed} />
         </Field>
         <Field label="Cluster Operator">
-          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={operators.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} missing="Instantaneous" bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={closed} />
+          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={operators.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} missing={LATEST_OPERATOR.label} bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={closed} />
         </Field>
       </div>
       {missing ? (

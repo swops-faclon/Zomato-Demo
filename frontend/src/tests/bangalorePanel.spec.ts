@@ -282,7 +282,7 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     await expect(at(`f4-param-${card}`)).toHaveCount(0);
     await choose(`f4-clu-${card}`, T.id);
     await expect(at(`f4-cluster-panel-${card}`)).toHaveAttribute("data-cluster-state", "ready", { timeout: 60_000 });
-    expect(await listed(`f4-cluop-${card}`)).toEqual(["Instantaneous", "Average", "Sum", "Minimum", "Maximum"]);
+    expect(await listed(`f4-cluop-${card}`)).toEqual(["Summation", "Minimum", "Maximum", "Mean", "Median"]);
     expect(errors.filter((e) => !/favicon/.test(e))).toEqual([]);
   } finally {
     await clear();

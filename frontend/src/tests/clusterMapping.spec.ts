@@ -91,7 +91,11 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
       await expect(edit).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
       await at("f4-edit-tab-mapping").click();
     };
+    // The table is scrolled to the box first, and its scroll is over before the press: an open list closes when the table
+    // moves, so a press in the same instant as the scroll would open the list and lose it again.
     const choose = async (id: string, value: string) => {
+      await at(id).scrollIntoViewIfNeeded();
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       await at(id).click();
       await at(`${id}-list`).locator(`[data-value="${value}"]`).first().click();
     };
@@ -143,10 +147,10 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await at("f4-save").click();
     await expect(at("f4-edit-error")).toContainText("Select an operator for: Zone A · Temperature.");
     await at(`f4-cluop-${zone}`).click();
-    await expect(at(`f4-cluop-${zone}-list`).getByRole("option")).toHaveText(["Instantaneous", "Average", "Sum", "Minimum", "Maximum"]);
+    await expect(at(`f4-cluop-${zone}-list`).getByRole("option")).toHaveText(["Summation", "Minimum", "Maximum", "Mean", "Median"]);
     await at(`f4-cluop-${zone}-list`).locator('[data-value="average"]').click();
     await expect(at(`f4-status-${zone}`)).toHaveText("Mapped");
-    await expect(at(`f4-cluster-shows-${zone}`)).toContainText(`Average of Mean from ${T.name.trim()} (${T.devices} device${T.devices === 1 ? "" : "s"}, °C)`);
+    await expect(at(`f4-cluster-shows-${zone}`)).toContainText(`Mean of Mean from ${T.name.trim()} (${T.devices} device${T.devices === 1 ? "" : "s"}, °C)`);
     // The functions are the same for every cluster: another cluster keeps the picked one.
     await choose(`f4-clu-${zone}`, E.id);
     await expect(at(`f4-clupar-${zone}`)).toHaveAttribute("data-value", "mean");
@@ -158,13 +162,10 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
       await expect(at(`f4-cluster-warning-${zone}`)).toContainText(why);
       await expect(at(`f4-status-${zone}`)).toHaveText("Change the parameter");
     }
-    // Instantaneous is the latest reading, whatever the Operator Parameter is.
-    await choose(`f4-cluop-${zone}`, "instant");
-    await expect(at(`f4-cluster-shows-${zone}`)).toContainText("the latest reading, so the Operator Parameter does not change it");
     await choose(`f4-clupar-${zone}`, "mean");
     // Temperatures are not added up.
     await choose(`f4-cluop-${zone}`, "sum");
-    await expect(at(`f4-cluster-warning-${zone}`)).toContainText("not added up");
+    await expect(at(`f4-cluster-warning-${zone}`)).toContainText("not added up: pick Minimum, Maximum, Mean or Median");
     await at("f4-save").click();
     await expect(at("f4-edit-error")).toContainText("Change the operator for: Zone A · Temperature.");
     await choose(`f4-cluop-${zone}`, "average");
@@ -180,9 +181,9 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await map(ROW, E2, "consumption", "sum");
     await map("zone-zoneB-temperature", T, "min", "min");
     await map("zone-zoneC-temperature", T, "max", "max");
-    await map("zone-zoneD-temperature", T, "last", "instant");
+    await map("zone-zoneD-temperature", T, "mean", "median");
     // The zones read over today, the page's period in this test.
-    for (const id of [zone, "zone-zoneB-temperature", "zone-zoneC-temperature"]) await at(`f4-period-${id}`).selectOption("today");
+    for (const id of [zone, "zone-zoneB-temperature", "zone-zoneC-temperature", "zone-zoneD-temperature"]) await at(`f4-period-${id}`).selectOption("today");
 
     // Image: a Default Image, and a condition that is met by the sensor's latest reading.
     await at(`f4-cluster-${AHU}`).click();
@@ -233,7 +234,12 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     const high = now["zone-zoneC-temperature"].value as number;
     expect(low).toBeLessThanOrEqual(now[zone].value as number);
     expect(high).toBeGreaterThanOrEqual(now[zone].value as number);
-    expect(typeof now["zone-zoneD-temperature"].value).toBe("number");
+    // The median lies between the lowest and the highest device, and its trend has a line.
+    const middle = now["zone-zoneD-temperature"].value as number;
+    expect(middle).toBeGreaterThanOrEqual(low);
+    expect(middle).toBeLessThanOrEqual(high);
+    const hours = await json<{ points: { values: Record<string, number | null> }[] }>(`${api}/trend?ids=zone-zoneD-temperature&start=${period.startTime}&end=${period.endTime}`);
+    expect(hours.points.some((p) => typeof p.values["zone-zoneD-temperature"] === "number")).toBe(true);
     expect(now[AHU]).toMatchObject({ value: null });
 
     // Every Operator Parameter, saved and read: in the order it must have, and the same as from the readings themselves.
@@ -262,6 +268,17 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
       expect(figures[id], id).toBeGreaterThanOrEqual(figures.min as number);
       expect(figures[id], id).toBeLessThanOrEqual(figures.max as number);
     }
+    // A row saved as Instantaneous, which can no longer be picked, keeps the latest reading and says so in EDIT.
+    expect((await page.request.put(`${api}/elements`, { data: { elements: { ...saved, [zone]: { operator: { inputs: [], operation: "instant", parameter: "last" } } } } })).ok()).toBe(true);
+    expect(typeof (await values())[zone].value).toBe("number");
+    const second = await page.context().newPage();
+    await second.goto(`/gurgaon?floor=${floor.id}`);
+    await second.getByTestId("f4-edit").click();
+    await expect(second.getByTestId("f4-edit-panel")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
+    await second.getByTestId("f4-edit-tab-mapping").click();
+    await expect(second.getByTestId(`f4-cluop-${zone}`)).toHaveText(/Instantaneous/);
+    await expect(second.getByTestId(`f4-cluster-shows-${zone}`)).toContainText("the latest reading, so the Operator Parameter does not change it", { timeout: 60_000 });
+    await second.close();
     // What is not one of the nine is refused: a sensor is no Operator Parameter.
     expect((await page.request.put(`${api}/elements`, { data: { elements: { [zone]: { operator: { inputs: [], operation: "average", parameter: "TEMP" } } } } })).status()).toBe(400);
     expect((await page.request.put(`${api}/elements`, { data: { elements: saved } })).ok()).toBe(true);

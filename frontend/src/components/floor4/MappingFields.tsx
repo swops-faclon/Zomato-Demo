@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { CLUSTER_OPERATORS, COMPARISONS, IMAGE_CONDITIONS_MAX, PARAMETER_OPERATORS, type ImageCondition, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
+import { CLUSTER_OPERATORS, COMPARISONS, IMAGE_CONDITIONS_MAX, LATEST_OPERATOR, PARAMETER_OPERATORS, type ImageCondition, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
 import { deviceChoicesOf, sensorChoicesOf, type DeviceOptions } from "./ElementControls";
 import { problemOf, type ClusterState, type ConditionDraft, type Draft } from "./mappingDraft";
 import { SearchSelect } from "./SearchSelect";
@@ -65,7 +65,7 @@ export function ClusterFields({ id, d, clusters, state, onCluster, onChange }: {
           {d.clusterID && !missing && !d.parameter ? <p className="mt-1 text-[11.5px] leading-snug text-[#646465]">Works out each device of the cluster. The Cluster Operator then combines them.</p> : null}
         </Field>
         <Field label="Cluster Operator">
-          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={CLUSTER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={!d.clusterID || missing} />
+          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={CLUSTER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} missing={LATEST_OPERATOR.label} bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={!d.clusterID || missing} />
         </Field>
       </div>
       {missing ? (
@@ -74,13 +74,13 @@ export function ClusterFields({ id, d, clusters, state, onCluster, onChange }: {
         <Warning testId={`f4-cluster-warning-${id}`}>{state.why}</Warning>
       ) : problem ? (
         <Warning testId={`f4-cluster-warning-${id}`}>{problem.text}</Warning>
+      ) : d.operation === LATEST_OPERATOR.id && clusterName ? (
+        <p data-testid={`f4-cluster-shows-${id}`} className="mt-1.5 text-[12px] text-[#40566D]">
+          Shows: {strong(LATEST_OPERATOR.label)} from {strong(clusterName)}{of}. This is the latest reading, so the Operator Parameter does not change it.
+        </p>
       ) : operator && parameter && clusterName ? (
         <p data-testid={`f4-cluster-shows-${id}`} title={operator.hint} className="mt-1.5 text-[12px] text-[#40566D]">
-          {operator.id === "instant" ? (
-            <>Shows: {strong(operator.label)} from {strong(clusterName)}{of}. This is the latest reading, so the Operator Parameter does not change it.</>
-          ) : (
-            <>Shows: {strong(operator.label)} of {strong(parameter.label)} from {strong(clusterName)}{of}</>
-          )}
+          Shows: {strong(operator.label)} of {strong(parameter.label)} from {strong(clusterName)}{of}
         </p>
       ) : null}
     </div>
