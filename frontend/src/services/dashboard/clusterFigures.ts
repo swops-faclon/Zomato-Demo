@@ -2,7 +2,7 @@ import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { namesOf } from "./accountDevices";
 import { clusterInputs } from "./clusterMembers";
-import { clusterProblem, isEnergyUnit, PANELS, PARAMETER_OPERATORS, type ClusterOutputs, type ElementInput, type Operation, type ParameterOperator } from "./elementConfig";
+import { clusterProblem, isEnergyUnit, PANELS, PARAMETER_OPERATORS, type ClusterOutputs, type ClusterPanel, type ElementInput, type Operation, type ParameterOperator } from "./elementConfig";
 import { buckets, extreme, groups, meterConsumption, meterKinds, operate, READING_OPERATOR, SERIES_MAX, takesPlace, unitOf, weighted, type OneReading, type Operated } from "./operations";
 import { siteParts, type Period } from "./period";
 import { medianOf, modeOf, sumOf, tallies } from "./readings";
@@ -16,8 +16,8 @@ export interface ClusterSource {
   clusterID: string;
   name?: string;
   parameter: ParameterOperator;
-  /** The parameters of the cluster that are used, by name; left out, all of them. */
-  parameters?: string[];
+  /** What the floor's EDIT calls the two operators. */
+  panel: ClusterPanel;
   /** The element shows energy used: meters of it with no unit in IOsense are energy meters. */
   energy?: boolean;
 }
@@ -104,8 +104,7 @@ async function workOut(token: string, source: ClusterSource, operation: Exclude<
   const members = await clusterInputs(token, source);
   if ("problem" in members) return none({ value: null, unit: "", time: null, note: members.problem });
   const { inputs } = members;
-  const { parameter } = source;
-  const panel = source.parameters ? "outputs" : "devices";
+  const { parameter, panel } = source;
 
   const span: Period = { startTime: period.startTime, endTime: Math.min(period.endTime, now) };
   const latest = await getLastDataPoints(token, inputs);
@@ -145,7 +144,7 @@ export async function operateClusterFigures(token: string, source: ClusterSource
   return "problem" in members ? { value: null, unit: "", time: null, note: members.problem } : operate(token, members, operation, period, now);
 }
 
-/** The same figure with what it is made of: the output of each parameter of each device, by name, with the time of one that is a single reading. */
+/** The same figure with what it is made of: the output of each reading of each device, by name, with the time of one that is a single reading. */
 export async function clusterOutputs(token: string, source: ClusterSource, operation: Exclude<Operation, "consumption" | "instant">, period: Period, now = Date.now()): Promise<ClusterOutputs> {
   const { final, inputs, values } = await workOut(token, source, operation, period, now);
   const { parameter } = source;

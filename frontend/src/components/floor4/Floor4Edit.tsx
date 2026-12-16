@@ -117,19 +117,12 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, picked, 
   // Another cluster: what it holds is read. The Operator Parameter and the Cluster Operator stay as they are picked.
   const pickCluster = useCallback(
     (id: string, clusterID: string) => {
-      const outputs = panel === "outputs";
-      // The parameters are those of the new cluster: they are picked again.
-      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID, ...(outputs && all[id].clusterID !== clusterID ? { parameters: [] } : {}) } }));
+      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID } }));
       if (!clusterID) return;
       setClusters((all) => (all[clusterID]?.state === "ready" ? all : { ...all, [clusterID]: { state: "reading" } }));
-      void readCluster(api, clusterID).then((state) => {
-        setClusters((all) => ({ ...all, [clusterID]: state }));
-        // A cluster with one parameter only: there is nothing to choose.
-        const only = outputs && state.state === "ready" && state.view.parameters.length === 1 ? state.view.parameters[0].name : null;
-        if (only) setDrafts((all) => (all[id]?.clusterID === clusterID && all[id].parameters?.length === 0 ? { ...all, [id]: { ...all[id], parameters: [only] } } : all));
-      });
+      void readCluster(api, clusterID).then((state) => setClusters((all) => ({ ...all, [clusterID]: state })));
     },
-    [api, panel],
+    [api],
   );
   const setSetting = (id: string, change: Partial<Setting>) => setSettings((all) => ({ ...all, [id]: { ...all[id], ...change } }));
   /** The several devices and sensors a direct mapping was saved with before, while the row is not changed. */

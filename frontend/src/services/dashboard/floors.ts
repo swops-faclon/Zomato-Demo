@@ -32,6 +32,11 @@ export const floorOfKey = (key: string | undefined): string | null => {
   const at = key?.lastIndexOf(MARK) ?? -1;
   return key && at >= 0 ? key.slice(at + MARK.length) : null;
 };
+/** The organisation of such a key. */
+export const organisationOfKey = (key: string): string => {
+  const at = key.lastIndexOf(MARK);
+  return at >= 0 ? key.slice(0, at) : key;
+};
 
 /** The level a name asks for ("6th Floor" asks for 6), when it names one. */
 export const levelInName = (name: string): number | null => {

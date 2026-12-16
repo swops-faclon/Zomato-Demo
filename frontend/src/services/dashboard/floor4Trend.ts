@@ -82,7 +82,7 @@ export async function getFloor4Trend(session: { token: string; organisation?: st
     if (operator?.inputs.length) operated.push({ widget, operator });
     else if (operator?.parameter !== undefined && mapping[id]?.mode === "cluster") {
       // A cluster with an Operator Parameter: the same line, of the cluster's members.
-      const members = await clusterInputs(session.token, { ...mapping[id], parameters: operator.parameters });
+      const members = await clusterInputs(session.token, mapping[id]);
       if ("problem" in members) throw new MappingError(`${widget.name}: ${members.problem}`);
       operated.push({ widget, operator: { ...operator, inputs: members.inputs } });
     }

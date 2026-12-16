@@ -6,7 +6,7 @@ import type { FloorRecord } from "../services/dashboard/floors";
 import { wholeDesignSvg } from "./fixtures/wholeDesign";
 
 // The calculation panel of Bangalore's floors (EDIT): the rows are the elements of the floor's own design; a cluster of the
-// account, its parameters by name, the Parameter Operator and the Cluster Operator, the output of each and the final one.
+// account, the Parameter Operator and the Cluster Operator, the output of each reading and the final one.
 // Run on floors the test adds, with the account's own clusters and readings. Nothing is
 // recorded: no screenshot and no video.
 
@@ -35,10 +35,10 @@ const by: Partial<Record<Operation, (v: number[]) => number | null>> = {
 };
 
 test("cluster outputs API: signed out, nothing is read", async ({ request }) => {
-  for (const base of ["/api/floor4", "/api/floors/fl0123456789"]) expect((await request.get(`${base}/cluster-outputs?element=x&cluster=5f0000000000000000000000&parameter=mean&operator=max&name=Temperature&period=today`)).status()).toBe(401);
+  for (const base of ["/api/floor4", "/api/floors/fl0123456789"]) expect((await request.get(`${base}/cluster-outputs?element=x&cluster=5f0000000000000000000000&parameter=mean&operator=max&period=today`)).status()).toBe(401);
 });
 
-test("Bangalore: the panel has the elements of its own design, and works out a cluster's parameters one by one and together", async ({ page, baseURL }) => {
+test("Bangalore: the panel has the elements of its own design, and works out a cluster's readings one by one and together", async ({ page, baseURL }) => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE");
   test.setTimeout(600_000);
   const errors: string[] = [];
@@ -96,49 +96,35 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
       await expect(at(`f4-element-popup-toggle-${w.id}`)).toHaveCount(1);
     }
 
-    // The account's clusters: one with several parameters of one unit and consumption, and one of temperatures.
+    // The account's clusters: one of meters with several parameters, one of temperatures, and one of different units.
     const { clusters } = await json<{ clusters: { id: string; name: string }[] }>(`${api}/options`);
-    const outputs = async (element: string, c: ClusterView, names: string[], parameter: ParameterOperator, operation: Operation, time = "period=yesterday") => json<ClusterOutputs>(`${api}/cluster-outputs?${new URLSearchParams([["element", element], ["cluster", c.id], ["parameter", parameter], ["operator", operation], ...names.map((n) => ["name", n])])}&${time}`);
+    const outputs = async (element: string, c: ClusterView, parameter: ParameterOperator, operation: Operation, time = "period=yesterday") => json<ClusterOutputs>(`${api}/cluster-outputs?${new URLSearchParams([["element", element], ["cluster", c.id], ["parameter", parameter], ["operator", operation]])}&${time}`);
     const energyCard = elements.find((w) => w.name === "Site Consumption")!.id;
     const tempCard = elements.find((w) => w.name === "Mean Temperature")!.id;
     let meters: ClusterView | null = null;
     let warm: ClusterView | null = null;
+    let mixed: ClusterView | null = null;
     for (const c of clusters) {
-      if (meters && warm) break;
+      if (meters && warm && mixed) break;
       const view = await json<ClusterView>(`${api}/cluster?id=${c.id}`);
-      expect(view.parameters.length).toBeGreaterThan(0);
-      for (const p of view.parameters) expect(p.name).not.toMatch(/^D\d+$/);
-      const read = async (element: string, parameter: ParameterOperator) => (await outputs(element, view, view.parameters.map((p) => p.name), parameter, "max")).each.filter((o) => o.value !== null).length;
-      if (!meters && view.parameters.length > 1 && view.devices > 1 && view.units.join() === "kWh" && (await read(energyCard, "consumption")) > 2) meters = view;
-      else if (!warm && view.parameters.length === 1 && view.devices > 2 && view.units.join() === "°C" && (await read(tempCard, "mean")) > 2) warm = view;
+      const read = async (element: string, parameter: ParameterOperator) => (await outputs(element, view, parameter, "max")).each.filter((o) => o.value !== null);
+      const several = (each: ClusterOutputs["each"]) => each.length > 2 && new Set(each.map((o) => o.parameter)).size > 1;
+      if (view.units.length > 1) mixed ??= view;
+      else if (!meters && view.devices > 1 && view.units.join() === "kWh" && several(await read(energyCard, "consumption"))) meters = view;
+      else if (!warm && view.devices > 2 && view.units.join() === "°C" && (await read(tempCard, "mean")).length > 2) warm = view;
     }
     expect(meters && warm, "the account has a cluster of meters with several parameters, and one of temperatures").toBeTruthy();
     const [M, T] = [meters!, warm!];
 
-    // Cluster: the cluster, its parameters, the two operators; no device and no sensor is asked for or shown.
+    // Cluster: the cluster and the two operators, in one line; no parameter, device or sensor is asked for or shown.
     await at(`f4-mode-cluster-${energyCard}`).click();
     const panel = at(`f4-cluster-panel-${energyCard}`);
     await expect(panel).toHaveAttribute("data-panel", "outputs");
-    expect(await panel.locator("button[data-value]").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")?.split(":")[0]))).toEqual(["Cluster", "Parameter", "Parameter Operator", "Cluster Operator"]);
-    await expect(at(`f4-param-${energyCard}`)).toBeDisabled();
+    expect(await panel.locator("button[data-value]").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")?.split(":")[0]))).toEqual(["Cluster", "Parameter Operator", "Cluster Operator"]);
+    expect(new Set(await panel.locator("button[data-value]").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)))).size).toBe(1);
     await choose(`f4-clu-${energyCard}`, M.id);
     await expect(panel).toHaveAttribute("data-cluster-state", "ready", { timeout: 60_000 });
     await expect(panel).not.toContainText(/Device ID|Sensor ID|BMS_|\bD\d+\b/);
-    await expect(at(`f4-status-${energyCard}`)).toHaveText("Select a parameter");
-    // Its parameters, by name. The user picks one, several or all of them.
-    await at(`f4-param-${energyCard}`).click();
-    expect(await at(`f4-param-${energyCard}-option`).evaluateAll((all) => all.map((o) => o.getAttribute("data-value")))).toEqual(M.parameters.map((p) => p.name));
-    await at(`f4-param-${energyCard}-all`).click();
-    await expect(at(`f4-param-${energyCard}`)).toHaveAttribute("data-value", M.parameters.map((p) => p.name).join("|"));
-    await at(`f4-param-${energyCard}-option`).first().click();
-    const picked = M.parameters.slice(1).map((p) => p.name);
-    await expect(at(`f4-param-${energyCard}`)).toHaveAttribute("data-value", picked.join("|"));
-    await at(`f4-param-${energyCard}-option`).first().click();
-    await page.keyboard.press("Escape");
-    await expect(at(`f4-param-${energyCard}-list`)).toHaveCount(0);
-    await expect(edit).toBeVisible();
-    const names = M.parameters.map((p) => p.name);
-
     await expect(at(`f4-status-${energyCard}`)).toHaveText("Select a Parameter Operator");
     const listed = async (id: string) => {
       await at(id).click();
@@ -160,7 +146,7 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     await choose(`f4-clupar-${energyCard}`, "consumption");
     await expect(at(`f4-status-${energyCard}`)).toHaveText("Mapped");
 
-    // The outputs are shown before it is saved: one for each parameter of each device by name, and the final one.
+    // The outputs are shown before it is saved: one for each reading of the cluster by name, and the final one.
     const box = at(`f4-outputs-${energyCard}`);
     await expect(box).toHaveAttribute("data-state", "ready", { timeout: 90_000 });
     const each = async (id: string) => (await at(`f4-outputs-each-${id}`).locator("li").evaluateAll((all) => all.map((o) => o.getAttribute("data-value")))).filter((v): v is string => !!v).map(Number);
@@ -172,10 +158,24 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     await expect(box).toContainText("Final calculated output (Summation)");
     await expect(box).not.toContainText(/\bD\d+\b/);
 
-    // Temperatures: a cluster with one parameter needs no choice of it. They are not added up.
+    // The whole cluster is used: every parameter of it is among the outputs.
+    const whole = await outputs(energyCard, M, "consumption", "sum");
+    expect(await at(`f4-outputs-each-${energyCard}`).locator("li").count()).toBe(whole.each.length);
+    for (const name of new Set(whole.each.map((o) => o.parameter))) await expect(box).toContainText(name);
+
+    // A cluster of different units is not worked out, and the panel says why.
+    if (mixed) {
+      await at(`f4-mode-cluster-${tempCard}`).click();
+      await choose(`f4-clu-${tempCard}`, mixed.id);
+      await expect(at(`f4-cluster-warning-${tempCard}`)).toContainText("different units", { timeout: 60_000 });
+      await expect(at(`f4-cluster-warning-${tempCard}`)).toContainText("Select another cluster");
+      await expect(at(`f4-outputs-${tempCard}`)).toHaveCount(0);
+    }
+
+    // Temperatures: they are not added up.
     await at(`f4-mode-cluster-${tempCard}`).click();
     await choose(`f4-clu-${tempCard}`, T.id);
-    await expect(at(`f4-param-${tempCard}`)).toHaveAttribute("data-value", T.parameters[0].name, { timeout: 60_000 });
+    await expect(at(`f4-cluster-panel-${tempCard}`)).toHaveAttribute("data-cluster-state", "ready", { timeout: 60_000 });
     await choose(`f4-clupar-${tempCard}`, "mean");
     await choose(`f4-cluop-${tempCard}`, "sum");
     await expect(at(`f4-cluster-warning-${tempCard}`)).toContainText("pick Minimum, Maximum, Mean, Median or Mode");
@@ -200,8 +200,8 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     await at("f4-save").click();
     await expect(edit).toHaveCount(0, { timeout: 60_000 });
     const saved = (await json<ElementSettingsView>(`${api}/elements`)).settings;
-    expect(saved[energyCard].operator).toEqual({ inputs: [], operation: "sum", parameter: "consumption", parameters: names });
-    expect(saved[tempCard].operator).toEqual({ inputs: [], operation: "median", parameter: "mean", parameters: [T.parameters[0].name] });
+    expect(saved[energyCard].operator).toEqual({ inputs: [], operation: "sum", parameter: "consumption" });
+    expect(saved[tempCard].operator).toEqual({ inputs: [], operation: "median", parameter: "mean" });
     const values = async () => {
       const now = Date.now();
       return json<Floor4Values>(`${api}/values?start=${now - 86_400_000}&end=${now}`);
@@ -213,7 +213,6 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
       await expect(at(`f4-clu-${card}`)).toHaveAttribute("data-value", c.id);
       await expect(at(`f4-clupar-${card}`)).toHaveAttribute("data-value", parameter);
       await expect(at(`f4-cluop-${card}`)).toHaveAttribute("data-value", operation);
-      await expect(at(`f4-param-${card}`)).toHaveAttribute("data-value", c.parameters.map((p) => p.name).join("|"));
     }
     await expect(at(`f4-period-${tempCard}`)).toHaveValue("yesterday");
     await expect(at("f4-edit-count")).toContainText(`${elements.length} elements · 2 mapped`);
@@ -229,7 +228,7 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     for (const parameter of PARAMETER_OPERATORS.map((o) => o.id).filter((p) => p !== "sum" && p !== "consumption")) {
       let first: number[] | null = null;
       for (const { id: operation } of OUTPUT_OPERATORS.filter((o) => o.id !== "sum")) {
-        const o = await outputs(tempCard, T, [T.parameters[0].name], parameter, operation);
+        const o = await outputs(tempCard, T, parameter, operation);
         const known = o.each.flatMap((x) => (x.value === null ? [] : [x.value]));
         first ??= known;
         expect(known, `${parameter}, ${operation}`).toEqual(first);
@@ -243,19 +242,12 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
         for (const x of o.each) if (["first", "last", "min", "max"].includes(parameter) && x.value !== null) expect(Date.parse(x.time!)).toBeGreaterThanOrEqual(o.period.startTime);
       }
     }
-    // Only the picked parameters count.
-    const all = await outputs(energyCard, M, names, "consumption", "sum");
-    const one = await outputs(energyCard, M, [names[0]], "consumption", "sum");
-    expect(new Set(one.each.map((o) => o.parameter))).toEqual(new Set([names[0]]));
-    expect(one.each.length).toBe(all.each.filter((o) => o.parameter === names[0]).length);
-    // What is not an operator, a parameter or an element of this floor is refused; a parameter the cluster does not have has no figure.
+    // What is not an operator or an element of this floor is refused.
     const bad = async (q: string) => (await request.get(`${api}/cluster-outputs?${q}`)).status();
-    expect(await bad(`element=${energyCard}&cluster=${M.id}&parameter=D67&operator=sum&name=x&period=today`)).toBe(400);
-    expect(await bad(`element=${energyCard}&cluster=${M.id}&parameter=mean&operator=instant&name=x&period=today`)).toBe(400);
-    expect(await bad(`element=${energyCard}&cluster=${M.id}&parameter=mean&operator=max&period=today`)).toBe(400);
-    expect(await bad(`element=nothing&cluster=${M.id}&parameter=mean&operator=max&name=x&period=today`)).toBe(404);
-    expect(await bad(`element=${energyCard}&cluster=5f0000000000000000000000&parameter=mean&operator=max&name=x&period=today`)).toBe(404);
-    expect((await outputs(energyCard, M, ["No such parameter"], "mean", "max")).final).toMatchObject({ value: null });
+    expect(await bad(`element=${energyCard}&cluster=${M.id}&parameter=D67&operator=sum&period=today`)).toBe(400);
+    expect(await bad(`element=${energyCard}&cluster=${M.id}&parameter=mean&operator=instant&period=today`)).toBe(400);
+    expect(await bad(`element=nothing&cluster=${M.id}&parameter=mean&operator=max&period=today`)).toBe(404);
+    expect(await bad(`element=${energyCard}&cluster=5f0000000000000000000000&parameter=mean&operator=max&period=today`)).toBe(404);
 
     // The chart of an element follows its operators.
     const now = Date.now();
@@ -278,12 +270,11 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     expect(after.sections.flatMap((s) => s.items).filter((i) => !itemName(i))).toEqual([]);
     expect((await values())[tempCard].value).toBeCloseTo(shownMedian, 6);
 
-    // A floor of another location has the panel it had: no parameter to pick, and its own Cluster Operators.
+    // A floor of another location has the panel it had: its own names and Cluster Operators.
     const other = await add(OTHER_NAME, "8");
     await open(`/gurgaon?floor=${other.id}`);
     const card = (await edit.locator("tbody tr[data-widget]").first().getAttribute("data-widget"))!;
     await at(`f4-mode-cluster-${card}`).click();
-    await expect(at(`f4-param-${card}`)).toHaveCount(0);
     await choose(`f4-clu-${card}`, T.id);
     await expect(at(`f4-cluster-panel-${card}`)).toHaveAttribute("data-cluster-state", "ready", { timeout: 60_000 });
     expect(await listed(`f4-cluop-${card}`)).toEqual(["Summation", "Minimum", "Maximum", "Mean", "Median"]);

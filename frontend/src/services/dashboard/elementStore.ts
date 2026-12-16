@@ -8,7 +8,6 @@ import { floorOfKey } from "./floors";
 import { NO_DELETE_STATUS, refusedDeletion, type Saver } from "./keptElements";
 import { readFloorSettings } from "./floorSettingsStore";
 import {
-  CLUSTER_PARAMETERS_MAX,
   CONDITION_VALUE_MAX,
   IMAGE_CONDITIONS_MAX,
   isClusterOperator,
@@ -18,7 +17,6 @@ import {
   isParameterOperator,
   OPERATOR_INPUTS_MAX,
   ownPresetOf,
-  PARAMETER_NAME_MAX,
   POPUP_AREAS_MAX,
   POPUP_LABEL_MAX,
   type ElementImage,
@@ -91,22 +89,14 @@ function cleanInputs(raw: unknown): ElementInput[] | null {
   }
   return kept;
 }
-/** The names of a cluster's parameters as they may be kept: undefined when none are sent (all are used), null when they cannot be used. */
-function cleanParameters(raw: unknown): string[] | undefined | null {
-  if (raw === undefined || raw === null) return undefined;
-  if (!Array.isArray(raw) || !raw.length || raw.length > CLUSTER_PARAMETERS_MAX) return null;
-  const names = raw.map((name) => plainText(name, PARAMETER_NAME_MAX));
-  return names.every(Boolean) ? [...new Set(names)] : null;
-}
 function cleanOperator(raw: unknown): ElementOperator | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const sent = raw as { inputs?: unknown; operation?: unknown; parameter?: unknown; parameters?: unknown };
+  const sent = raw as { inputs?: unknown; operation?: unknown; parameter?: unknown };
   const inputs = cleanInputs(sent.inputs ?? []);
   // A cluster: an Operator Parameter and a Cluster Operator, and no device or sensor.
   if (sent.parameter !== undefined && sent.parameter !== null) {
     const { parameter } = sent;
-    const parameters = cleanParameters(sent.parameters);
-    return inputs?.length === 0 && isClusterOperator(sent.operation) && isParameterOperator(parameter) && parameters !== null ? { inputs: [], operation: sent.operation, parameter, ...(parameters ? { parameters } : {}) } : null;
+    return inputs?.length === 0 && isClusterOperator(sent.operation) && isParameterOperator(parameter) ? { inputs: [], operation: sent.operation, parameter } : null;
   }
   if (!inputs || !isOperation(sent.operation)) return null;
   return { inputs, operation: sent.operation };

@@ -21,16 +21,16 @@ const shown = (value: number | null, unit: string) => (value === null ? "No read
 type Answer = { key: string; data: ClusterOutputs } | { key: string; why: string };
 
 /**
- * What the picked cluster, parameters and operators give now: the output of each parameter of each device, and the final
+ * What the picked cluster and operators give now: the output of each reading of the cluster, and the final
  * one. Worked out by the server as the element's own card is, when it is asked for; it is read again when a pick changes.
  */
-export function ClusterOutputsBox({ id, api, clusterID, parameters, parameter, operation, time, startOpen }: { id: string; api: string; clusterID: string; parameters: string[]; parameter: ParameterOperator; operation: Operation; time: OutputsTime; /** The picks were just made: their outputs are shown at once. */ startOpen: boolean }) {
+export function ClusterOutputsBox({ id, api, clusterID, parameter, operation, time, startOpen }: { id: string; api: string; clusterID: string; parameter: ParameterOperator; operation: Operation; time: OutputsTime; /** The picks were just made: their outputs are shown at once. */ startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [again, setAgain] = useState(0);
   const custom = time.global && time.selection.preset === "custom" ? time.selection.period : null;
   const preset = time.global ? time.selection.preset : time.period;
-  const query = new URLSearchParams([["element", id], ["cluster", clusterID], ["parameter", parameter], ["operator", operation], ...parameters.map((p) => ["name", p])]).toString();
+  const query = new URLSearchParams([["element", id], ["cluster", clusterID], ["parameter", parameter], ["operator", operation]]).toString();
   const key = `${again} ${query} ${time.global} ${preset} ${custom ? `${custom.startTime}/${custom.endTime}` : ""}`;
   const [start, end] = [custom?.startTime, custom?.endTime];
   const { global } = time;
@@ -59,7 +59,8 @@ export function ClusterOutputsBox({ id, api, clusterID, parameters, parameter, o
   const now = answer?.key === key ? answer : null;
   const data = now && "data" in now ? now.data : null;
   const [first, then] = [PARAMETER_OPERATORS.find((o) => o.id === parameter)?.label, OUTPUT_OPERATORS.find((o) => o.id === operation)?.label];
-  const single = parameters.length === 1;
+  // One parameter in the whole cluster: the devices' names say enough.
+  const single = new Set(data?.each.map((o) => o.parameter)).size === 1;
   return (
     <div data-testid={`f4-outputs-${id}`} data-state={!open ? "closed" : data ? "ready" : now ? "failed" : "reading"} className="mt-2 rounded-md border border-[#DFE5EE] bg-[#F8FAFC] text-[12px]">
       <button type="button" data-testid={`f4-outputs-open-${id}`} aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left font-semibold text-[#2F55D4] outline-none focus-visible:ring-2 focus-visible:ring-[#2F55D4]/30">

@@ -1412,7 +1412,7 @@ IOsense calls (read only; no cluster is made or changed):
 
 ## Bangalore floors: the calculation panel in EDIT (2026-12-15)
 
-The rows of EDIT are the elements of the floor's own layout (`floor4Widgets`). On floors of the locations in `OUTPUTS_PANEL` (`elementConfig.ts`: `bangalore`), a cluster row is set up as **Cluster → Parameter → Parameter Operator → Cluster Operator**, with its outputs shown before it is saved. Other locations keep their own panel (Operator Parameter, then Cluster Operator: Summation, Minimum, Maximum, Mean, Median).
+The rows of EDIT are the elements of the floor's own layout (`floor4Widgets`). On floors of the locations in `OUTPUTS_PANEL` (`elementConfig.ts`: `bangalore`), a cluster row is set up as **Cluster → Parameter Operator → Cluster Operator**, with its outputs shown before it is saved. (The field Parameter, which picked some of the cluster's parameters by name, was taken out on 2026-12-16 as the user asked: every reading of the cluster is used, as on the other floors.) Other locations keep their own panel (Operator Parameter, then Cluster Operator: Summation, Minimum, Maximum, Mean, Median).
 
 IOsense calls (read only; no cluster, device or sensor is made or changed):
 
@@ -1422,11 +1422,11 @@ IOsense calls (read only; no cluster, device or sensor is made or changed):
 | `findUserDevices` | PUT | `/api/account/devices/{page}/200` | `services/dashboard/accountDevices.ts` | What each member's device and sensor are called. The names are used for 10 minutes. |
 | `getLastDPsofDevicesAndSensorCalibrated`, `getWidgetData`, `getDataByTimeRangeWithCalibration` | as before | as before | `clusterFigures.ts`, `operations.ts`, `readings.ts` | The units, and the figures of the operators. |
 
-- **Parameter:** the members of the cluster grouped by the name of their sensor in IOsense (`ClusterView.parameters`), one or several. No Device ID or Sensor ID is shown or asked for. A sensor with no name is "Unnamed parameter". Saved by name: `floor-elements.json` `operator: { operation, inputs: [], parameter, parameters: [<name>] }`. Left out: all of them (as saved before). A saved parameter that the cluster no longer has is said to be missing; none is chosen in its place.
-- **Parameter Operator** (Sum, Mean, Median, Mode, Max, Min, Consumption, First Data Point, Last Data Point): one output for each picked parameter of each device, over the element's time.
+- **Cluster:** every member (device and sensor) of it is used. No parameter, Device ID or Sensor ID is asked for. The outputs are listed by the names of the device and its parameter; a sensor with no name is "Unnamed parameter". Saved in `floor-elements.json` as `operator: { operation, inputs: [], parameter }`.
+- **Parameter Operator** (Sum, Mean, Median, Mode, Max, Min, Consumption, First Data Point, Last Data Point): one output for each reading (a parameter of a device) of the cluster, over the element's time.
 - **Cluster Operator** (Summation, Minimum, Maximum, Mean, Median, Mode): combines these outputs. Median of an even number is the mean of the two in the middle. Mode: none when no output comes twice (the note says so); of several that come equally often, the lowest (the note says so).
-- **Refused, with the reason:** parameters of different units; Sum of levels or of meters that count up; Consumption of levels, power, current and flow; Summation of levels.
-- **Address:** `GET /api/floors/<id>/cluster-outputs?element=&cluster=&parameter=&operator=&name=<parameter>…` with `period=<own period>` or `start=&end=` (the Global Time Picker): `{ period, unit, each: [{ device, parameter, value, time }], final: { value, time, note } }`. It is the same calculation as the card's own figure; nothing is saved. 401 signed out, 404 for an element or cluster that is not there.
+- **Refused, with the reason:** a cluster whose readings have different units (another cluster has to be selected); Sum of levels or of meters that count up; Consumption of levels, power, current and flow; Summation of levels.
+- **Address:** `GET /api/floors/<id>/cluster-outputs?element=&cluster=&parameter=&operator=` with `period=<own period>` or `start=&end=` (the Global Time Picker): `{ period, unit, each: [{ device, parameter, value, time }], final: { value, time, note } }`. It is the same calculation as the card's own figure; nothing is saved. 401 signed out, 404 for an element or cluster that is not there.
 - **Test:** `frontend/src/tests/bangalorePanel.spec.ts` (each Cluster Operator checked against the individual outputs, for temperatures and meters of the account).
 
 ## Sub-users: View, Edit and Delete as three separate rights (2026-12-16)

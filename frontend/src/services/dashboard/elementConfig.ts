@@ -60,8 +60,8 @@ export const isClusterOperator = (v: unknown): v is Operation => v === LATEST_OP
 
 /**
  * The two ways EDIT sets up a cluster. "devices": the Operator Parameter and the Cluster Operator, for every reading of the
- * cluster. "outputs": the user also picks which of the cluster's parameters are used, and sees the output of each and the
- * final one. A location has the first one unless it is listed here.
+ * cluster. "outputs": the same, and the user sees the output of each reading and the final one. A location has the first
+ * one unless it is listed here.
  */
 export type ClusterPanel = "devices" | "outputs";
 const OUTPUTS_PANEL = new Set(["bangalore"]);
@@ -89,20 +89,7 @@ export interface ElementOperator {
   operation: Operation;
   /** Cluster mode: the Operator Parameter. `operation` is then the Cluster Operator. */
   parameter?: ParameterOperator;
-  /** Cluster mode: the parameters of the cluster that are used, by their names in IOsense; left out, all of them. */
-  parameters?: string[];
 }
-/** A parameter of a cluster: the sensors of its devices that have the same name in IOsense. */
-export interface ClusterParameter {
-  name: string;
-  /** How many devices of the cluster have it. */
-  devices: number;
-  units: string[];
-  /** Its readings are of energy meters that count up. */
-  counts: boolean;
-}
-export const CLUSTER_PARAMETERS_MAX = 50;
-export const PARAMETER_NAME_MAX = 120;
 /** A cluster as EDIT shows it. */
 export interface ClusterView {
   id: string;
@@ -113,7 +100,6 @@ export interface ClusterView {
   units: string[];
   /** Its readings are of energy meters that count up. */
   counts: boolean;
-  parameters: ClusterParameter[];
 }
 
 /** How a reading is compared with a condition's value. */
@@ -282,9 +268,9 @@ export const isEnergyUnit = (unit: string | undefined | null) => ENERGY_UNITS.ha
 /** Units of power, current and flow: a reading says how much at that moment, not how much was used. */
 const RATE_UNITS = new Set(["w", "kw", "mw", "va", "kva", "mva", "var", "kvar", "mvar", "a", "ma", "ka", "tr", "btu/h", "btu/hr", "kcal/h", "m3/h", "m3/hr", "m3/s", "l/s", "l/m", "lpm", "lps", "lph", "l/h", "cfm", "gpm", "m/s"]);
 
-/** What is wrong with a row's cluster, Operator Parameter or Cluster Operator, and which of the three to change ("inputs": the picked parameters). */
+/** What is wrong with a row's cluster, Operator Parameter or Cluster Operator, and which of the three to change. */
 export interface ClusterProblem {
-  field: "cluster" | "inputs" | "parameter" | "operator";
+  field: "cluster" | "parameter" | "operator";
   text: string;
 }
 const orOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : (names[0] ?? ""));
@@ -294,10 +280,7 @@ const orOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join
  */
 export function clusterProblem(parameter: ParameterOperator | "" | undefined, operation: Operation | "", { units, counts }: Pick<ClusterView, "units" | "counts">, panel: ClusterPanel = "devices"): ClusterProblem | null {
   const { parameterOperator, operators } = PANELS[panel];
-  if (units.length > 1)
-    return panel === "outputs"
-      ? { field: "inputs", text: `The picked parameters have different units (${units.join(", ")}), so they are not worked out together. Select parameters of one unit.` }
-      : { field: "cluster", text: `The readings of this cluster have different units (${units.join(", ")}), so they are not worked out together. Select another cluster.` };
+  if (units.length > 1) return { field: "cluster", text: `The readings of this cluster have different units (${units.join(", ")}), so they are not worked out together. Select another cluster.` };
   if (operation === "instant") return null;
   const unit = units[0] ?? "";
   if (parameter === "sum" && isLevelUnit(unit)) return { field: "parameter", text: `Readings in ${unit} are not added up: pick Mean, Median, Mode, Max or Min as the ${parameterOperator}.` };
@@ -305,17 +288,6 @@ export function clusterProblem(parameter: ParameterOperator | "" | undefined, op
   if (parameter === "consumption" && (isLevelUnit(unit) || RATE_UNITS.has(unitKey(unit)))) return { field: "parameter", text: `Readings in ${unit} have no consumption: pick another ${parameterOperator}.` };
   if (operation === "sum" && isLevelUnit(unit)) return { field: "operator", text: `Readings in ${unit} are not added up: pick ${orOf(operators.filter((o) => o.id !== "sum").map((o) => o.label))}.` };
   return null;
-}
-
-/** What is known of a cluster when only these of its parameters are used (null: all). `gone`: those it no longer has. */
-export function pickedView(view: ClusterView, parameters: string[] | null): Pick<ClusterView, "units" | "counts"> & { gone: string[] } {
-  if (!parameters) return { units: view.units, counts: view.counts, gone: [] };
-  const used = view.parameters.filter((p) => parameters.includes(p.name));
-  return {
-    units: [...new Map(used.flatMap((p) => p.units).map((u) => [unitKey(u), u])).values()],
-    counts: used.some((p) => p.counts),
-    gone: parameters.filter((name) => !view.parameters.some((p) => p.name === name)),
-  };
 }
 
 /** The outputs of a cluster as EDIT shows them before the mapping is saved: one for each parameter of each device, and the final one. */

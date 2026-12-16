@@ -2,12 +2,14 @@ import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { PeriodError } from "./data";
 import { operateClusterFigures, type ClusterSource } from "./clusterFigures";
-import { conditionMet, elementChanged, elementEffective, inputOperation, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
+import { clusterPanelOf, conditionMet, elementChanged, elementEffective, inputOperation, type ClusterPanel, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
 import { elementImageUrl, elementSettingsView } from "./elementStore";
 import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Value, type Floor4Values, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
 import { readFloor4Mapping } from "./floor4Mapping";
 import { getFloor4Values } from "./floor4Values";
+import { floorOfKey, organisationOfKey } from "./floors";
+import { findFloor } from "./floorStore";
 import { operate, type Operated, type OperatorSource } from "./operations";
 import { comparisonPeriod, periodProblem, presetPeriod, type Period } from "./period";
 
@@ -28,12 +30,17 @@ const compares = (w: Floor4Widget) => !!w.cluster || !!w.periodEnergy || (floor4
 /** The element shows energy used: meters of its cluster with no unit in IOsense are energy meters. */
 export const showsEnergy = (w: Floor4Widget) => floor4Daily(w) || w.cluster?.read === "consumption";
 
+/** How a cluster is set up on the floor of this key: by its location (the 4th floor's key has no added floor). */
+function panelOfKey(key: string | undefined): ClusterPanel {
+  return clusterPanelOf(key ? findFloor(organisationOfKey(key), floorOfKey(key))?.location : undefined);
+}
+
 /** What an element's figure is worked out from: its Cluster Operator's inputs, else what it is mapped to (a cluster by its Operator Parameter, or with none, as a whole). */
-function sourceOf(w: Floor4Widget, setting: ElementSetting | undefined, mapped: Floor4Source | undefined): OperatorSource | ClusterSource | null {
+function sourceOf(w: Floor4Widget, setting: ElementSetting | undefined, mapped: Floor4Source | undefined, panel: ClusterPanel): OperatorSource | ClusterSource | null {
   if (setting?.operator?.inputs.length) return { inputs: setting.operator.inputs };
   if (mapped?.mode === "cluster") {
     const parameter = setting?.operator?.parameter;
-    return parameter ? { clusterID: mapped.clusterID, name: mapped.name, parameter, parameters: setting?.operator?.parameters, energy: showsEnergy(w) } : { clusterID: mapped.clusterID, level: w.cluster?.read === "average" };
+    return parameter ? { clusterID: mapped.clusterID, name: mapped.name, parameter, panel, energy: showsEnergy(w) } : { clusterID: mapped.clusterID, level: w.cluster?.read === "average" };
   }
   if (mapped?.mode === "sensor") return { inputs: [{ devID: mapped.devID, sensor: mapped.sensor }] };
   return null;
@@ -49,9 +56,9 @@ const asValue = (o: Operated, operation: Operation, previous?: number | null): F
 });
 
 /** One element read by its settings: its operation over its period (and the earlier period, for a card that compares). */
-async function settingValue(token: string, w: Floor4Widget, setting: ElementSetting | undefined, mapped: Floor4Source | undefined, floorPreset: OwnPreset, picked: Period, now: number): Promise<Floor4Value> {
+async function settingValue(token: string, w: Floor4Widget, setting: ElementSetting | undefined, mapped: Floor4Source | undefined, floorPreset: OwnPreset, picked: Period, now: number, panel: ClusterPanel): Promise<Floor4Value> {
   const e = elementEffective(w, setting, floorPreset);
-  const source = sourceOf(w, setting, mapped);
+  const source = sourceOf(w, setting, mapped, panel);
   if (!source) return { value: null, unit: "", time: null, note: "Nothing is mapped." };
   const period = elementPeriod(e, picked, now);
   const operation = e.operation;
@@ -117,6 +124,7 @@ export async function getFloorValues(session: { token: string; organisation?: st
   const { settings, floorPreset } = elementSettingsView(session.organisation);
   const mapping = readFloor4Mapping(session.organisation);
   const widgets = floor4Widgets(readFloor4Layout(session.organisation));
+  const panel = panelOfKey(session.organisation);
   // An element in Image mode has an image and no value.
   const imaged = widgets.filter((w) => settings[w.id]?.image).map((w) => w.id);
   const changed = widgets.filter((w) => !imaged.includes(w.id) && (mapping[w.id] || settings[w.id]?.operator?.inputs.length) && elementChanged(w, settings[w.id], floorPreset));
@@ -124,7 +132,7 @@ export async function getFloorValues(session: { token: string; organisation?: st
   const rest = Object.fromEntries(Object.entries(mapping).filter(([id]) => !ids.has(id)));
   const [plain, own, images] = await Promise.all([
     Object.keys(rest).length ? getFloor4Values(session, picked, rest, rows) : Promise.resolve({} as Floor4Values),
-    Promise.all(changed.map(async (w): Promise<[string, Floor4Value]> => [w.id, await settingValue(session.token, w, settings[w.id], mapping[w.id], floorPreset, picked, now)])),
+    Promise.all(changed.map(async (w): Promise<[string, Floor4Value]> => [w.id, await settingValue(session.token, w, settings[w.id], mapping[w.id], floorPreset, picked, now, panel)])),
     imaged.length ? elementImages(session, settings, imaged) : Promise.resolve({} as Floor4Values),
   ]);
   return { ...plain, ...Object.fromEntries(own), ...images };
