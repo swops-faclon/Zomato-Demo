@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { BoxArrow } from "./BoxArrow";
+import { boxClass, type BoxLook } from "./boxLook";
 import { usePlacedList } from "./usePlacedList";
 
 export interface Choice {
@@ -17,7 +19,7 @@ const MAX_SHOWN = 200;
  * A box that opens a list with a search field. The list is drawn over the page (fixed), so the
  * scrolling table around the box does not cut it off. The first entry clears the choice.
  */
-export function SearchSelect({ testId, placeholder, choices, value, onChange, disabled, wide, label, missing, bad, short }: { testId: string; placeholder: string; choices: Choice[]; value: string; onChange: (value: string) => void; disabled?: boolean; wide?: boolean; /** What the box is for, for a screen reader. */ label?: string; /** What is written when the value is not in the list. */ missing?: string; /** The value cannot be used: the box is drawn in red. */ bad?: boolean; /** A short fixed list: no search field, and nothing to clear. */ short?: boolean }) {
+export function SearchSelect({ testId, placeholder, choices, value, onChange, disabled, label, missing, bad, ask, short, look = "form" }: { testId: string; placeholder: string; choices: Choice[]; value: string; onChange: (value: string) => void; disabled?: boolean; wide?: boolean; /** What the box is for, for a screen reader. */ label?: string; /** What is written when the value is not in the list. */ missing?: string; /** The value cannot be used: the box is drawn in red. */ bad?: boolean; /** The box to fill next. */ ask?: boolean; /** A short fixed list: no search field, and nothing to clear. */ short?: boolean; look?: BoxLook }) {
   const { at, open: place, close, button, list } = usePlacedList();
   const [query, setQuery] = useState("");
   const picked = choices.find((c) => c.value === value);
@@ -47,10 +49,10 @@ export function SearchSelect({ testId, placeholder, choices, value, onChange, di
         data-bad={bad || undefined}
         onClick={() => (at ? close() : open())}
         title={picked ? `${picked.label}${picked.hint ? ` (${picked.hint})` : ""}` : undefined}
-        className={`flex ${wide ? "w-full" : "w-full"} min-w-0 cursor-pointer items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[#2F55D4]/30 disabled:cursor-not-allowed disabled:bg-[#F7F8F9] ${bad ? "border-[#B42318]" : at ? "border-[#2F55D4]" : "border-[#CFD3D8]"} ${bad ? "text-[#B42318]" : picked ? "text-[#2B2B2B]" : "text-[#98A2B3]"} ${bad ? "bg-[#FFFBFA]" : "bg-white"}`}
+        className={boxClass({ look, open: !!at, filled: !!picked, bad, ask })}
       >
         <span className="min-w-0 truncate">{picked ? picked.label : value ? (missing ?? `${value} (not in your account)`) : placeholder}</span>
-        <span aria-hidden="true" className="shrink-0 text-[#646465]">▾</span>
+        <BoxArrow look={look} />
       </button>
       {at ? (
         <div ref={list} data-testid={`${testId}-list`} role="listbox" style={{ left: at.left, top: at.top, width: at.width }} className="fixed z-[70] flex max-h-[320px] flex-col rounded-md border border-[#CFD3D8] bg-white p-2 text-[13px] shadow-xl">

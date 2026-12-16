@@ -26,18 +26,18 @@ export function ClusterOutputFields({ id, api, d, clusters, state, time, onClust
   const ready = !!view && !gone.length && !problem && names.length > 0;
   return (
     <div data-testid={`f4-cluster-panel-${id}`} data-cluster-state={d.clusterID ? (state?.state ?? "") : ""} data-panel="outputs">
-      <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2.5">
+      <div className="grid grid-cols-2 items-start gap-2">
         <Field label="Cluster">
-          <SearchSelect testId={`f4-clu-${id}`} label="Cluster" placeholder="Select Cluster" choices={(clusters ?? []).map((c) => ({ value: c.id, label: c.name }))} value={d.clusterID} missing={clusters ? `${savedName || "Saved cluster"} (not available)` : savedName || "Reading…"} bad={missing || problem?.field === "cluster"} onChange={onCluster} disabled={!clusters} />
+          <SearchSelect look="table" testId={`f4-clu-${id}`} label="Cluster" placeholder="Select Cluster" choices={(clusters ?? []).map((c) => ({ value: c.id, label: c.name }))} value={d.clusterID} missing={clusters ? `${savedName || "Saved cluster"} (not available)` : savedName || "Reading…"} bad={missing || problem?.field === "cluster"} onChange={onCluster} disabled={!clusters} />
         </Field>
         <Field label="Parameter">
           <ParameterSelect testId={`f4-param-${id}`} choices={view?.parameters ?? []} value={d.parameters} onChange={(parameters) => onChange({ parameters })} reading={state?.state === "reading"} bad={gone.length > 0 || problem?.field === "inputs"} disabled={closed || !view} />
         </Field>
         <Field label={parameterOperator}>
-          <SearchSelect testId={`f4-clupar-${id}`} label={parameterOperator} placeholder="Select Operator" short choices={PARAMETER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.parameter} bad={problem?.field === "parameter"} onChange={(next) => onChange({ parameter: next as ParameterOperator })} disabled={closed} />
+          <SearchSelect look="table" testId={`f4-clupar-${id}`} label={parameterOperator} placeholder="Select Operator" short choices={PARAMETER_OPERATORS.map((o) => ({ value: o.id, label: o.label }))} value={d.parameter} bad={problem?.field === "parameter"} onChange={(next) => onChange({ parameter: next as ParameterOperator })} disabled={closed} />
         </Field>
         <Field label="Cluster Operator">
-          <SearchSelect testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={operators.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} missing={LATEST_OPERATOR.label} bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={closed} />
+          <SearchSelect look="table" testId={`f4-cluop-${id}`} label="Cluster Operator" placeholder="Select Operator" short choices={operators.map((o) => ({ value: o.id, label: o.label }))} value={d.operation} missing={LATEST_OPERATOR.label} bad={problem?.field === "operator"} onChange={(next) => onChange({ operation: next as Operation })} disabled={closed} />
         </Field>
       </div>
       {missing ? (

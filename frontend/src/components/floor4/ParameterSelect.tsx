@@ -1,6 +1,8 @@
 "use client";
 
 import type { ClusterParameter } from "@/services/dashboard/elementConfig";
+import { BoxArrow } from "./BoxArrow";
+import { boxClass } from "./boxLook";
 import { usePlacedList } from "./usePlacedList";
 
 /**
@@ -38,10 +40,10 @@ export function ParameterSelect({ testId, choices, value, onChange, disabled, ba
         aria-label={`Parameter: ${said}`}
         title={picked.join(", ") || undefined}
         onClick={() => (at ? close() : open(Math.min(320, 24 + (choices.length + 1) * 34), 280))}
-        className={`flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[#2F55D4]/30 disabled:cursor-not-allowed disabled:bg-[#F7F8F9] ${bad ? "border-[#B42318] bg-[#FFFBFA] text-[#B42318]" : `${at ? "border-[#2F55D4]" : "border-[#CFD3D8]"} bg-white ${picked.length ? "text-[#2B2B2B]" : "text-[#98A2B3]"}`}`}
+        className={boxClass({ look: "table", open: !!at, filled: picked.length > 0, bad })}
       >
         <span className="min-w-0 truncate">{reading && !value?.length ? "Reading…" : said}</span>
-        <span aria-hidden="true" className="shrink-0 text-[#646465]">▾</span>
+        <BoxArrow look="table" />
       </button>
       {at ? (
         <div ref={list} data-testid={`${testId}-list`} role="listbox" aria-multiselectable="true" aria-label="Parameters of the cluster" style={{ left: at.left, top: at.top, width: at.width }} className="fixed z-[70] max-h-[320px] overflow-y-auto rounded-md border border-[#CFD3D8] bg-white p-2 text-[13px] shadow-xl">

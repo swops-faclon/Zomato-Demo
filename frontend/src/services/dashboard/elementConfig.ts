@@ -5,7 +5,7 @@
  * - Connect to Global Time Picker: the element reads over the period picked on the page, or over its own.
  * - Cluster Operator: the element's value is worked out from one or more inputs (devices and sensors) by one of the
  *   Operations: Instantaneous, Average, Consumption, MIN, MAX.
- * - Enable Cluster / Image Mapping: in place of a device and sensor, the element shows one of the account's clusters: the
+ * - Cluster / Image Mapping: in place of a device and sensor, the element shows one of the account's clusters: the
  *   Operator Parameter works out each device of it (Sum, Mean, Median, …), and the Cluster Operator combines them
  *   (Summation, Minimum, Maximum, Mean, Median). Or it shows an image, which conditions on readings change.
  * - Configure Pop-up: a press on the element opens a pop-up drawn on a dashboard layout image, with values

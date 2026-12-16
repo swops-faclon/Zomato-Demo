@@ -4,7 +4,7 @@ import { FLOOR4_LAYOUT, type Floor4Mapping, type Floor4Values } from "../service
 import type { FloorRecord } from "../services/dashboard/floors";
 import { presetPeriod } from "../services/dashboard/period";
 
-// Enable Cluster / Image Mapping in EDIT: a cluster of the account with its Operator Parameter (Sum, Mean, Median, …) and
+// Cluster / Image Mapping in EDIT (Direct, Cluster or Image): a cluster of the account with its Operator Parameter (Sum, Mean, Median, …) and
 // Cluster Operator, or an image with conditions. Run on an added floor that starts from the standard layout, with the account's own clusters
 // and readings. Nothing is recorded: no screenshot and no video.
 
@@ -107,9 +107,10 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await openFloor();
     await openEdit();
 
-    // Every row has the switch. Off: Device ID, Sensor ID and Parameter; the last two wait for a device.
-    await expect(edit.locator('tbody [role="switch"][data-testid^="f4-cluster-"]')).toHaveCount(Number(await edit.getAttribute("data-rows")));
-    await expect(at("f4-row-zone-zoneA-temperature")).toContainText("Off: direct mapping");
+    // Every row has the one choice Direct, Cluster or Image. Direct: Device ID, Sensor ID and Parameter; the last two wait for a device.
+    await expect(edit.locator("tbody [role=radiogroup]")).toHaveCount(Number(await edit.getAttribute("data-rows")));
+    await expect(at("f4-row-zone-zoneA-temperature").getByRole("radio")).toHaveCount(3);
+    await expect(at("f4-mode-direct-zone-zoneA-temperature")).toBeChecked();
     await expect(at("f4-dev-zone-zoneA-temperature")).toBeEnabled();
     await expect(at("f4-sen-zone-zoneA-temperature")).toBeDisabled();
     await expect(at("f4-par-zone-zoneA-temperature")).toBeDisabled();
@@ -118,7 +119,7 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at("f4-par-zone-zoneF-temperature")).toHaveAttribute("data-value", TEMP.sensor);
 
     // The cluster saved before shows what its card does with it.
-    await expect(at("f4-cluster-kpi-consumption")).toHaveAttribute("aria-checked", "true");
+    await expect(at("f4-mode-cluster-kpi-consumption")).toBeChecked();
     await expect(at("f4-clu-kpi-consumption")).toHaveAttribute("data-value", E.id);
     await expect(at("f4-cluop-kpi-consumption")).toHaveAttribute("data-value", "sum");
     await expect(at("f4-clupar-kpi-consumption")).toHaveAttribute("data-value", "consumption");
@@ -126,11 +127,11 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at("f4-clupar-kpi-temperature")).toHaveAttribute("data-value", "mean");
     // Direct mapping has no Cluster Operator switch; the other switches of a row are there.
     await expect(edit.locator('[data-testid^="f4-operator-"]')).toHaveCount(0);
-    expect(await at("f4-row-zone-zoneA-temperature").getByRole("switch").evaluateAll((all) => all.map((s) => s.getAttribute("aria-label")))).toEqual(["Connect to Global Time Picker", "Configure Pop-up", "Zone A · Temperature: Enable Cluster / Image Mapping"]);
+    expect(await at("f4-row-zone-zoneA-temperature").getByRole("switch").evaluateAll((all) => all.map((s) => s.getAttribute("aria-label")))).toEqual(["Connect to Global Time Picker", "Configure Pop-up"]);
 
     // Cluster: Cluster, Operator Parameter, Cluster Operator, in this order, and no device or sensor.
     const zone = "zone-zoneA-temperature";
-    await at(`f4-cluster-${zone}`).click();
+    await at(`f4-mode-cluster-${zone}`).click();
     await expect(at(`f4-row-${zone}`)).toHaveAttribute("data-mode", "cluster");
     await expect(at(`f4-dev-${zone}`)).toHaveCount(0);
     await expect(at(`f4-sen-${zone}`)).toHaveCount(0);
@@ -171,7 +172,7 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await choose(`f4-cluop-${zone}`, "average");
 
     const map = async (id: string, cluster: ClusterView, parameter: string, operation: string) => {
-      await at(`f4-cluster-${id}`).click();
+      await at(`f4-mode-cluster-${id}`).click();
       await choose(`f4-clu-${id}`, cluster.id);
       await choose(`f4-cluop-${id}`, operation);
       await choose(`f4-clupar-${id}`, parameter);
@@ -186,7 +187,6 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     for (const id of [zone, "zone-zoneB-temperature", "zone-zoneC-temperature", "zone-zoneD-temperature"]) await at(`f4-period-${id}`).selectOption("today");
 
     // Image: a Default Image, and a condition that is met by the sensor's latest reading.
-    await at(`f4-cluster-${AHU}`).click();
     await at(`f4-mode-image-${AHU}`).click();
     await expect(at(`f4-status-${AHU}`)).toHaveText("Not mapped");
     await at(`f4-image-default-${AHU}-file`).setInputFiles({ name: "off.svg", mimeType: "image/svg+xml", buffer: picture("#D92D20") });
@@ -309,7 +309,7 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await expect(at(`f4-cluop-${zone}`)).toHaveAttribute("data-value", "average");
     await expect(at(`f4-clupar-${zone}`)).toHaveAttribute("data-value", "mean");
     await expect(at(`f4-status-${zone}`)).toHaveText("Mapped", { timeout: 60_000 });
-    await expect(at(`f4-mode-image-${AHU}`)).toHaveAttribute("aria-checked", "true");
+    await expect(at(`f4-mode-image-${AHU}`)).toBeChecked();
     await expect(at(`f4-condition-value-${AHU}-0`)).toHaveValue("-50");
     // A condition that is not met: the Default Image.
     await at(`f4-condition-op-${AHU}-0`).selectOption("<");
@@ -336,14 +336,14 @@ test("Cluster / Image Mapping on an added floor", async ({ page, baseURL }) => {
     await page.unroute(`**${api}/options`);
     await page.unroute(`**${api}/cluster?id=${T.id}`);
 
-    // Switched off, the row is mapped to a device and sensor again, and its cluster and operator are gone.
+    // Direct again, the row is mapped to a device and sensor again, and its cluster and operator are gone.
     await openEdit();
-    await at(`f4-cluster-${zone}`).click();
+    await at(`f4-mode-direct-${zone}`).click();
     await at(`f4-dev-${zone}`).click();
     await at(`f4-dev-${zone}-search`).fill(TEMP.devID);
     await at(`f4-dev-${zone}-list`).locator(`[data-value="${TEMP.devID}"]`).click();
     await choose(`f4-par-${zone}`, TEMP.sensor);
-    await at(`f4-cluster-${AHU}`).click();
+    await at(`f4-mode-direct-${AHU}`).click();
     await at("f4-save").click();
     await expect(edit).toHaveCount(0, { timeout: 60_000 });
     expect((await json<Floor4Mapping>(`${api}/mapping`))[zone]).toEqual({ mode: "sensor", ...TEMP });

@@ -11,7 +11,7 @@
  */
 import type { CalloutData, CalloutId, DashboardData } from "./types";
 import type { IconName } from "@/components/dashboard/icons";
-import { designWidgets, type FloorDesign } from "./design";
+import { CARDS_GROUP, designWidgets, ZONES_GROUP, type FloorDesign } from "./design";
 
 /** How a cluster is read for a data card: energy used, or the average of its members; and over which time. */
 export interface ClusterRead {
@@ -26,6 +26,10 @@ export type WidgetType = "Card" | "Widget" | "Table row" | "Status";
 export interface Floor4Widget {
   id: string;
   name: string;
+  /** What EDIT lists it under: the card it is on, "Cards" for a card that is one figure, "Zones" for the plan. */
+  group: string;
+  /** Its name under that heading: `name` without the heading's own words. */
+  short: string;
   type: WidgetType;
   /** Present on a data card: how it reads a cluster that is saved with no Cluster Operator of its own. */
   cluster?: ClusterRead;
@@ -281,30 +285,37 @@ const added = (figures: (number | null)[]) => {
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
 
+/** An element as the lists below give it: with no short name of its own, it is called by its name. */
+type ListedWidget = Omit<Floor4Widget, "group" | "short">;
+const under = (group: string, widgets: ListedWidget[]): Floor4Widget[] => widgets.map((w) => ({ ...w, group, short: w.name }));
+const cardTitle = (key: Floor4Group) => FLOOR4_GROUPS.find((g) => g.key === key)!.title;
+
 /** Every data-driven element of the 4th-floor page, read from its layout, in the order of the page. */
 export function floor4Widgets(layout: Floor4Layout = FLOOR4_LAYOUT): Floor4Widget[] {
   // A floor drawn from its design has the design's elements, and no other.
   if (layout.design) return designWidgets(layout.design);
   const { energy, hvac } = layout;
   return [
-    ...layout.kpis.map((k): Floor4Widget => ({ id: k.id, name: k.title, type: "Card", cluster: k.cluster })),
-    ...layout.zones.flatMap((z): Floor4Widget[] => [
+    ...under(CARDS_GROUP, layout.kpis.map((k): ListedWidget => ({ id: k.id, name: k.title, type: "Card", cluster: k.cluster }))),
+    ...under(ZONES_GROUP, layout.zones.flatMap((z): ListedWidget[] => [
       { id: zoneWidget(z.id, "temperature"), name: `${z.title} · Temperature`, type: "Widget" },
       { id: zoneWidget(z.id, "humidity"), name: `${z.title} · Humidity`, type: "Widget" },
+    ])),
+    ...under(energy.title, [
+      { id: energy.ebToday.id, name: energy.ebToday.label, type: "Card", cluster: energy.ebToday.cluster },
+      { id: energy.dgToday.id, name: energy.dgToday.label, type: "Card", cluster: energy.dgToday.cluster },
+      ...energy.rows.flatMap((r): ListedWidget[] => [
+        { id: rowWidget(r.id, "eb"), name: `${r.label} · EB (kWh)`, type: "Table row" },
+        { id: rowWidget(r.id, "dg"), name: `${r.label} · DG (kWh)`, type: "Table row" },
+      ]),
     ]),
-    { id: energy.ebToday.id, name: energy.ebToday.label, type: "Card", cluster: energy.ebToday.cluster },
-    { id: energy.dgToday.id, name: energy.dgToday.label, type: "Card", cluster: energy.dgToday.cluster },
-    ...energy.rows.flatMap((r): Floor4Widget[] => [
-      { id: rowWidget(r.id, "eb"), name: `${r.label} · EB (kWh)`, type: "Table row" },
-      { id: rowWidget(r.id, "dg"), name: `${r.label} · DG (kWh)`, type: "Table row" },
-    ]),
-    ...hvac.meters.map((m): Floor4Widget => ({ id: m.id, name: m.label, type: "Card", cluster: m.cluster })),
-    ...layout.ahuCsu.map((u): Floor4Widget => ({ id: u.id, name: u.label, type: "Status" })),
-    ...layout.vrv.flatMap((u): Floor4Widget[] => [
+    ...under(hvac.title, hvac.meters.map((m): ListedWidget => ({ id: m.id, name: m.label, type: "Card", cluster: m.cluster }))),
+    ...under(cardTitle("ahuCsu"), layout.ahuCsu.map((u): ListedWidget => ({ id: u.id, name: u.label, type: "Status" }))),
+    ...under(cardTitle("vrv"), layout.vrv.flatMap((u): ListedWidget[] => [
       { id: vrvWidget(u.id, "temperature"), name: `${u.label} · Room Temperature`, type: "Widget" },
       { id: vrvWidget(u.id, "error"), name: `${u.label} · Error`, type: "Widget" },
-    ]),
-    ...layout.yoga.map((l): Floor4Widget => ({ id: yogaWidget(l.id), name: `${l.label} · Total`, type: "Widget" })),
+    ])),
+    ...under(cardTitle("yoga"), layout.yoga.map((l): ListedWidget => ({ id: yogaWidget(l.id), name: `${l.label} · Total`, type: "Widget" }))),
   ];
 }
 

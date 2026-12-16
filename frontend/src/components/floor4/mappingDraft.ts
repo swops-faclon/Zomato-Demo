@@ -1,6 +1,6 @@
 /**
  * What a row of the EDIT table holds while the table is open, and what it is saved as. An element is mapped in one of
- * three ways: a device and sensor (Enable Cluster / Image Mapping off), a cluster, or an image.
+ * three ways: Direct (a device and sensor), Cluster or Image.
  */
 import type { Floor4Source, Floor4Widget } from "@/services/dashboard/floor4";
 import { clusterProblem, pickedView, type ClusterPanel, type ClusterProblem, type ClusterView, type ElementOperator, type ElementSetting, type ImageCondition, type Operation, type ParameterOperator } from "@/services/dashboard/elementConfig";
@@ -9,7 +9,7 @@ import { clusterProblem, pickedView, type ClusterPanel, type ClusterProblem, typ
 export type ConditionDraft = Omit<ImageCondition, "operator"> & { operator: ImageCondition["operator"] | "" };
 
 export interface Draft {
-  /** Enable Cluster / Image Mapping. */
+  /** Cluster / Image Mapping: off is Direct. */
   on: boolean;
   kind: "cluster" | "image";
   /** Direct mapping. */
@@ -57,11 +57,14 @@ export const conditionDone = (c: ConditionDraft): c is ImageCondition => !!c.dev
 
 export interface RowStatus {
   text: string;
-  tone: "good" | "wait" | "bad";
+  /** "none": nothing is mapped, and nothing was begun. */
+  tone: "none" | "good" | "wait" | "bad";
   /** Something was begun and is not finished: it cannot be saved as it is. */
   open: boolean;
 }
 const status = (text: string, tone: RowStatus["tone"], open = false): RowStatus => ({ text, tone, open });
+
+const NOT_MAPPED = status("Not mapped", "none");
 
 /** What each field is called where a row's status names it. */
 const FIELDS: Record<ClusterPanel, Record<ClusterProblem["field"], string>> = {
@@ -71,12 +74,12 @@ const FIELDS: Record<ClusterPanel, Record<ClusterProblem["field"], string>> = {
 
 /** Where a row stands. `states`: the clusters read so far. */
 export function rowStatus(d: Draft, states: ClusterStates, panel: ClusterPanel = "devices"): RowStatus {
-  if (!d.on) return d.devID && d.sensor ? status("Mapped", "good") : d.devID ? status("Select a sensor", "wait", true) : status("Not mapped", "wait");
+  if (!d.on) return d.devID && d.sensor ? status("Mapped", "good") : d.devID ? status("Select a sensor", "wait", true) : NOT_MAPPED;
   if (d.kind === "image") {
     if (d.conditions.some((c) => !conditionDone(c))) return status("Complete the condition", "wait", true);
-    return d.image || d.conditions.length ? status("Mapped", "good") : status("Not mapped", "wait");
+    return d.image || d.conditions.length ? status("Mapped", "good") : NOT_MAPPED;
   }
-  if (!d.clusterID) return status("Not mapped", "wait");
+  if (!d.clusterID) return NOT_MAPPED;
   const known = states[d.clusterID];
   // What was saved stays as it is until another one is picked; it does not keep the other rows from being saved.
   if (known?.state === "missing") return status("Cluster missing", "bad", !clusterUnchanged(d));

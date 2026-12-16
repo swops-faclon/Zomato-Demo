@@ -169,12 +169,13 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   const panel = page.getByTestId("f4-edit-panel");
   await expect(panel).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
   const widgets = floor4Widgets();
-  await expect(panel.locator("tbody tr")).toHaveCount(widgets.length);
+  await expect(panel.locator("tbody tr[data-widget]")).toHaveCount(widgets.length);
   for (const w of widgets) {
-    await expect(page.getByTestId(`f4-row-${w.id}`).locator("b")).toHaveText(w.name);
+    await expect(page.getByTestId(`f4-row-${w.id}`).locator("b")).toHaveText(w.short);
+    await expect(page.getByTestId(`f4-row-${w.id}`)).toHaveAttribute("data-name", w.name);
     await expect(page.getByTestId(`f4-row-${w.id}`)).toHaveAttribute("data-type", w.type);
-    // Every row has Enable Cluster / Image Mapping, off until it is turned on.
-    await expect(page.getByTestId(`f4-cluster-${w.id}`)).toHaveAttribute("aria-checked", "false");
+    // Every row is Direct until Cluster or Image is picked.
+    await expect(page.getByTestId(`f4-mode-direct-${w.id}`)).toBeChecked();
   }
   await expect(page.getByTestId("f4-edit-count")).toHaveText(`${widgets.length} elements · 0 mapped`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/floor4-edit-empty.png` });
@@ -195,9 +196,9 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   await page.getByTestId("f4-sen-zone-zoneA-temperature-list").locator(`[data-value="${device.sensors[0].sensorId}"]`).click();
   await expect(page.getByTestId("f4-row-zone-zoneA-temperature")).toHaveAttribute("data-mapped", "true");
 
-  // Enable Cluster / Image Mapping ON: one list with the entire name of every cluster, then its operator and parameter.
+  // Cluster: one list with the entire name of every cluster, then its operator and parameter.
   const cluster = options.clusters[0];
-  await page.getByTestId("f4-cluster-kpi-consumption").click();
+  await page.getByTestId("f4-mode-cluster-kpi-consumption").click();
   await expect(page.getByTestId("f4-dev-kpi-consumption")).toHaveCount(0);
   await page.getByTestId("f4-clu-kpi-consumption").click();
   await expect(page.getByTestId("f4-clu-kpi-consumption-list").locator(`[data-value="${cluster.id}"]`)).toHaveText(cluster.name);
@@ -235,7 +236,7 @@ test("main dashboard, signed in: EDIT lists every element of the 4th-floor layou
   await expect(panel).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
   await expect(page.getByTestId("f4-dev-zone-zoneA-temperature")).toHaveAttribute("data-value", device.devID);
   await expect(page.getByTestId("f4-sen-zone-zoneA-temperature")).toHaveAttribute("data-value", device.sensors[0].sensorId);
-  await expect(page.getByTestId("f4-cluster-kpi-consumption")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("f4-mode-cluster-kpi-consumption")).toBeChecked();
   await expect(page.getByTestId("f4-clu-kpi-consumption")).toHaveAttribute("data-value", cluster.id);
   await expect(page.getByTestId("f4-edit-count")).toHaveText(`${widgets.length} elements · 2 mapped`);
   // Clearing both unmaps them without touching any other row.
@@ -334,7 +335,7 @@ test("main dashboard, signed in: EDIT LAYOUT adds, renames and removes elements,
   await page.getByTestId("f4-edit").click();
   const table = page.getByTestId("f4-edit-panel");
   await expect(table).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
-  await expect(table.locator("tbody tr")).toHaveCount(widgets.length);
+  await expect(table.locator("tbody tr[data-widget]")).toHaveCount(widgets.length);
   await expect(page.getByTestId("f4-row-energy-row-sdb-s1-eb").locator("b")).toHaveText("Incomer One · EB (kWh)");
   await expect(page.getByTestId("f4-row-energy-row-sdb-s1-eb")).toHaveAttribute("data-mapped", "true");
   const added = saved.energy.rows[2];

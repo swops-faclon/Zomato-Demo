@@ -3,14 +3,11 @@
 import { OPERATIONS, type ElementInput, type Operation } from "@/services/dashboard/elementConfig";
 import { SearchSelect, type Choice } from "./SearchSelect";
 
-/** An ON / OFF switch in the EDIT table's style (as its Cluster switch). */
+/** An ON / OFF switch of the EDIT table. Its column says what it is for: the label is for a screen reader. */
 export function Switch({ testId, label, checked, onChange, disabled, title }: { testId: string; label: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; title?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} title={title} data-testid={testId} disabled={disabled} onClick={() => onChange(!checked)} className="flex shrink-0 cursor-pointer items-center gap-1.5 outline-none disabled:cursor-not-allowed disabled:opacity-50">
-      <span className={`relative inline-block h-[16px] w-[28px] rounded-full transition-colors ${checked ? "bg-[#2F55D4]" : "bg-[#CBD5E2]"}`}>
-        <span className={`absolute top-[2px] h-[12px] w-[12px] rounded-full bg-white shadow transition-[left] ${checked ? "left-[14px]" : "left-[2px]"}`} />
-      </span>
-      <span className="whitespace-nowrap text-[11px] font-semibold text-[#646465]">{label}</span>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} title={title} data-testid={testId} disabled={disabled} onClick={() => onChange(!checked)} className={`relative block h-[18px] w-[32px] shrink-0 cursor-pointer rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#2F55D4]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${checked ? "bg-[#2F55D4]" : "bg-[#C6CFDA]"}`}>
+      <span aria-hidden="true" className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-[0_1px_1px_rgba(0,0,0,0.25)] transition-[left] ${checked ? "left-[16px]" : "left-[2px]"}`} />
     </button>
   );
 }

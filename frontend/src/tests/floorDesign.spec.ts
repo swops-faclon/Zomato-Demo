@@ -213,7 +213,7 @@ test("signed in: the uploaded dashboard design becomes the floor's page (its car
   await page.getByTestId("f4-edit").click();
   const edit = page.getByTestId("f4-edit-panel");
   await expect(edit).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
-  for (const name of ["Total Consumption · Meter A", "Chiller Water · Flow Rate", "UPS · UPS 2", "Reception · Temperature", "Reception · Humidity"]) await expect(edit).toContainText(name);
+  for (const name of ["Total Consumption · Meter A", "Chiller Water · Flow Rate", "UPS · UPS 2", "Reception · Temperature", "Reception · Humidity"]) await expect(edit.locator(`tr[data-name="${name}"]`)).toHaveCount(1);
   // An AHU of a units card can have the 5th floor's pop-up settings, as an AHU of the standard layout.
   await expect(page.getByTestId(`f4-popup-${design.sections[1].items[0].id}`)).toBeVisible();
   await expect(page.getByTestId(`f4-popup-${design.sections[3].items[0].id}`)).toHaveCount(0);
@@ -685,7 +685,7 @@ test("signed in: a whole dashboard design (headline cards, a table, units with t
   await page.getByTestId("f4-edit").click();
   const edit = page.getByTestId("f4-edit-panel");
   await expect(edit).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
-  for (const name of [...WHOLE_ELEMENTS, "Lab · Temperature", "Dining · Humidity"]) await expect(edit).toContainText(name);
+  for (const name of [...WHOLE_ELEMENTS, "Lab · Temperature", "Dining · Humidity"]) await expect(edit.locator(`tr[data-name="${name}"]`)).toHaveCount(1);
   await page.getByTestId("f4-edit-close").click();
 
   // EDIT DESIGN: a row of the table and a unit are renamed: the places under them take the name and keep their ids.

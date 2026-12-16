@@ -1371,9 +1371,9 @@ No new IOsense call. The user's "universal image-based 3D floor" prompt: any upl
 - **Design reader** (`designReader.ts`): a card's header band may be up to a tenth of the picture high (it was 140 px, so a design exported at twice its size lost its tiles), and an outlined plan painted in several tints is no longer taken for a card. The saved pictures of the existing floors read as before.
 - Test: `frontend/src/tests/floorModel3d.spec.ts`, no screenshots, two floors drawn for the test (`planDrawings.ts`), one in Mumbai and one in a location made by the test: what is read of each, the 3D page against the dashboard with a real sensor, the editor, versions, 409, a view-only sub-user, another picture, an unclear picture, a deleted floor, and the 5th floor as it was.
 
-## EDIT: Enable Cluster / Image Mapping (2026-12-15)
+## EDIT: Cluster / Image Mapping (2026-12-15)
 
-Every row of the EDIT table (the 4th floor and every added floor of every location) has the switch **Enable Cluster / Image Mapping**. Off: Device ID, Sensor ID, Parameter, as before. On: **Cluster** (Cluster, Operator Parameter, Cluster Operator) or **Image** (a Default Image and images given by conditions).
+Every row of the EDIT table (the 4th floor and every added floor of every location) has the one choice **Direct / Cluster / Image** (since 2026-12-16; before, a switch "Enable Cluster / Image Mapping" and then Cluster or Image). **Direct**: Device ID, Sensor ID, Parameter, as before. **Cluster** (Cluster, Operator Parameter, Cluster Operator) or **Image** (a Default Image and images given by conditions).
 
 IOsense calls (read only; no cluster is made or changed):
 
@@ -1454,3 +1454,14 @@ No new IOsense call. The user's rule: each right is given by itself for each loc
 | `PUT /api/floors/<id>/model` with `discard`, `POST …/model` (read the picture again) | need Delete as well, as they drop the draft |
 
 Tests: `frontend/src/tests/subUserPermissions.spec.ts` (every combination on the page and by direct request, other floors and locations, addresses written another way, the built-in floors, the 3D editor, a change while the page is open, the Admin unchanged). It records nothing.
+
+## EDIT: one layout of the Edit data mapping window for all floors (2026-12-16)
+
+No new IOsense call, and nothing is saved in another way: the window reads and writes the same routes as before. The user's choice (the suggested design of 2026-12-16): the layout is common to every floor of every location.
+
+- **One window** (`frontend/src/components/editing/MappingWindow.tsx`): title, count, tabs, search, column names, headings, statuses and footer. `Floor4Edit.tsx` (every floor with a layout, and every floor added later) and `Floor5Edit.tsx` (Gurgaon 5th floor) draw only their rows in it.
+- **Sizes** are those of the chosen design, in px, on every screen (1180 px wide, rows of 42 px). The dashboard's own spaces are in rem and grow with the screen; `SIZES` in `MappingWindow.tsx` gives the window its own.
+- **Rows** (`frontend/src/components/floor4/MappingRow.tsx`): a Direct element is one line, and the field names are in the head once. Cluster, Image, an own time period or a pop-up open the row for what they need.
+- **Headings**: `group` and `short` of every element come from the floor's own layout (`floor4Widgets`, `designWidgets`): the card's title, "Cards" for cards that are one figure, "Zones" for the plan. The element's full name is still what is saved, searched and named in a message.
+- **The Gurgaon 5th floor keeps its own fields** (device, sensors and clusters against the built-in configuration); it has no Direct / Cluster / Image choice, time picker or pop-up switch.
+- Test: `frontend/src/tests/mappingWindow.spec.ts` (the window measured on the 4th floor, the 5th floor and an added floor of Gurgaon, Mumbai and Bangalore, and on four screen sizes). It records nothing.

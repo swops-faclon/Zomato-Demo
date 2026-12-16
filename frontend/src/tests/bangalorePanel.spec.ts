@@ -84,7 +84,11 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     await open(`/bangalore?floor=${floor.id}`);
 
     // The rows are the elements of this floor's design: each once, by its own name and type, and nothing else.
-    expect(await edit.locator("tbody tr[data-widget]").evaluateAll((rows) => rows.map((r) => [r.getAttribute("data-widget"), r.querySelector("b")?.textContent, r.getAttribute("data-type")]))).toEqual(elements.map((w) => [w.id, w.name, w.type]));
+    // They stand under the headings of their cards, in the order the cards first come, by their names under that heading.
+    const headings = [...new Set(elements.map((w) => w.group))];
+    const ordered = headings.flatMap((g) => elements.filter((w) => w.group === g));
+    expect(await edit.locator("tbody tr[data-group]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-group")))).toEqual(headings);
+    expect(await edit.locator("tbody tr[data-widget]").evaluateAll((rows) => rows.map((r) => [r.getAttribute("data-widget"), r.getAttribute("data-name"), r.querySelector("b")?.textContent, r.getAttribute("data-type")]))).toEqual(ordered.map((w) => [w.id, w.name, w.short, w.type]));
     expect(new Set(elements.map((w) => w.name)).size).toBe(elements.length);
     for (const w of elements) {
       await expect(at(`f4-status-${w.id}`)).toHaveText("Not mapped");
@@ -112,7 +116,7 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     const [M, T] = [meters!, warm!];
 
     // Cluster: the cluster, its parameters, the two operators; no device and no sensor is asked for or shown.
-    await at(`f4-cluster-${energyCard}`).click();
+    await at(`f4-mode-cluster-${energyCard}`).click();
     const panel = at(`f4-cluster-panel-${energyCard}`);
     await expect(panel).toHaveAttribute("data-panel", "outputs");
     expect(await panel.locator("button[data-value]").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")?.split(":")[0]))).toEqual(["Cluster", "Parameter", "Parameter Operator", "Cluster Operator"]);
@@ -169,7 +173,7 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     await expect(box).not.toContainText(/\bD\d+\b/);
 
     // Temperatures: a cluster with one parameter needs no choice of it. They are not added up.
-    await at(`f4-cluster-${tempCard}`).click();
+    await at(`f4-mode-cluster-${tempCard}`).click();
     await choose(`f4-clu-${tempCard}`, T.id);
     await expect(at(`f4-param-${tempCard}`)).toHaveAttribute("data-value", T.parameters[0].name, { timeout: 60_000 });
     await choose(`f4-clupar-${tempCard}`, "mean");
@@ -278,7 +282,7 @@ test("Bangalore: the panel has the elements of its own design, and works out a c
     const other = await add(OTHER_NAME, "8");
     await open(`/gurgaon?floor=${other.id}`);
     const card = (await edit.locator("tbody tr[data-widget]").first().getAttribute("data-widget"))!;
-    await at(`f4-cluster-${card}`).click();
+    await at(`f4-mode-cluster-${card}`).click();
     await expect(at(`f4-param-${card}`)).toHaveCount(0);
     await choose(`f4-clu-${card}`, T.id);
     await expect(at(`f4-cluster-panel-${card}`)).toHaveAttribute("data-cluster-state", "ready", { timeout: 60_000 });

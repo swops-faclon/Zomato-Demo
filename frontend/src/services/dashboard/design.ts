@@ -265,8 +265,12 @@ export const DESIGN_STATUS_WORDS: [RegExp, DesignStatus][] = [
 ];
 export const statusOfWord = (word: string): DesignStatus | null => DESIGN_STATUS_WORDS.find(([re]) => re.test(word))?.[1] ?? null;
 
+/** What EDIT lists the cards that are one figure under, and the readings of the plan. */
+export const CARDS_GROUP = "Cards";
+export const ZONES_GROUP = "Zones";
+
 /** The data-driven elements of a design, in the order of the page: every tile of every card, then every name on the plan. */
-export function designWidgets(design: FloorDesign): { id: string; name: string; type: "Card" | "Widget" | "Status"; periodEnergy?: true }[] {
+export function designWidgets(design: FloorDesign): { id: string; name: string; group: string; short: string; type: "Card" | "Widget" | "Status"; periodEnergy?: true }[] {
   const seen = new Map<string, number>();
   const named = (name: string) => {
     const n = (seen.get(name.toLowerCase()) ?? 0) + 1;
@@ -275,18 +279,26 @@ export function designWidgets(design: FloorDesign): { id: string; name: string; 
   };
   return [
     ...design.sections.flatMap((s) =>
-      s.items.map((i) => ({
-        id: i.id,
+      s.items.map((i) => {
         // A card that is one figure is called by its title alone.
-        name: named(i.value && s.items.length === 1 && i.label === s.title ? s.title : `${s.title} · ${itemName(i)}`),
-        // An AHU, CSU or UPS tile shows its run status (1 ON, 0 OFF), as the 5th floor's status cards.
-        type: s.kind === "fields" ? ("Widget" as const) : isStatusUnit(designUnitKind(s, i)) ? ("Status" as const) : ("Card" as const),
-        ...(s.kind === "energy" ? { periodEnergy: true as const } : {}),
-      })),
+        const alone = i.value && s.items.length === 1 && i.label === s.title;
+        const name = named(alone ? s.title : `${s.title} · ${itemName(i)}`);
+        return {
+          id: i.id,
+          name,
+          group: alone || !s.title.trim() ? CARDS_GROUP : s.title,
+          short: alone ? name : name.slice(`${s.title} · `.length),
+          // An AHU, CSU or UPS tile shows its run status (1 ON, 0 OFF), as the 5th floor's status cards.
+          type: s.kind === "fields" ? ("Widget" as const) : isStatusUnit(designUnitKind(s, i)) ? ("Status" as const) : ("Card" as const),
+          ...(s.kind === "energy" ? { periodEnergy: true as const } : {}),
+        };
+      }),
     ),
-    ...design.areas.flatMap((a) => [
-      { id: areaWidget(a.id), name: named(`${a.name} · Temperature`), type: "Widget" as const },
-      { id: areaHumidityWidget(a.id), name: named(`${a.name} · Humidity`), type: "Widget" as const },
-    ]),
+    ...design.areas.flatMap((a) =>
+      [
+        { id: areaWidget(a.id), name: named(`${a.name} · Temperature`) },
+        { id: areaHumidityWidget(a.id), name: named(`${a.name} · Humidity`) },
+      ].map((w) => ({ ...w, group: ZONES_GROUP, short: w.name, type: "Widget" as const })),
+    ),
   ];
 }

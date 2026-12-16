@@ -61,7 +61,7 @@ export function ClusterOutputsBox({ id, api, clusterID, parameters, parameter, o
   const [first, then] = [PARAMETER_OPERATORS.find((o) => o.id === parameter)?.label, OUTPUT_OPERATORS.find((o) => o.id === operation)?.label];
   const single = parameters.length === 1;
   return (
-    <div data-testid={`f4-outputs-${id}`} data-state={!open ? "closed" : data ? "ready" : now ? "failed" : "reading"} className="mt-2 rounded border border-[#E3E8EF] bg-[#F8FAFC] text-[12px]">
+    <div data-testid={`f4-outputs-${id}`} data-state={!open ? "closed" : data ? "ready" : now ? "failed" : "reading"} className="mt-2 rounded-md border border-[#DFE5EE] bg-[#F8FAFC] text-[12px]">
       <button type="button" data-testid={`f4-outputs-open-${id}`} aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left font-semibold text-[#2F55D4] outline-none focus-visible:ring-2 focus-visible:ring-[#2F55D4]/30">
         <span>{open ? "Hide outputs" : "Show outputs"}</span>
         <span className="font-normal text-[#646465]">{preset === "custom" && custom ? describePeriod(custom) : presetLabel(preset)}{global ? " · Global Time Picker" : ""}</span>

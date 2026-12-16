@@ -162,8 +162,8 @@ test("every edit panel: Close (X) at the top right, no closing by a press outsid
       await at("f4-edit-tab-mapping").click();
     };
     const row = "zone-zoneA-temperature";
-    const toggle = `f4-cluster-${row}`;
-    const toggled = { change: () => at(toggle).click(), shown: async () => (await at(toggle).getAttribute("aria-checked"))! };
+    const toggle = `f4-mode-cluster-${row}`;
+    const toggled = { change: () => at(toggle).click(), shown: async () => String(await at(toggle).isChecked()) };
     await checkPanel(page, { name: "EDIT", open: openEdit, panel: "f4-edit-panel", ...ids("f4-edit"), ...toggled });
 
     // The windows over the EDIT table close alone: the table, and what was changed in it, stays.

@@ -147,8 +147,9 @@ function UnsavedQuestion({ onSave, onDiscard, onContinue }: { onSave: () => void
 /**
  * The ✕ of an edit panel. `corner`: kept in the top right corner of a header whose content can go on to a second line
  * (the header is `relative` and leaves the room with `pr-[64px]`); else it is the last item of the header's line.
+ * `drawn`: the ✕ as the Edit data mapping window draws it.
  */
-export function EditClose({ testId, onClose, disabled, corner, className = "" }: { testId: string; onClose: () => void; disabled?: boolean; corner?: boolean; className?: string }) {
+export function EditClose({ testId, onClose, disabled, corner, drawn, className = "" }: { testId: string; onClose: () => void; disabled?: boolean; corner?: boolean; drawn?: boolean; className?: string }) {
   return (
     <button
       type="button"
@@ -157,9 +158,15 @@ export function EditClose({ testId, onClose, disabled, corner, className = "" }:
       data-testid={testId}
       onClick={onClose}
       disabled={disabled}
-      className={`${corner ? "absolute right-5 top-4" : `shrink-0 ${className}`} flex h-[32px] w-[32px] cursor-pointer items-center justify-center rounded border border-[#CFD3D8] bg-white text-[16px] font-semibold leading-none text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50`}
+      className={`${drawn ? "absolute right-[20px] top-[20px] rounded-[6px]" : corner ? "absolute right-5 top-4 rounded" : `shrink-0 rounded ${className}`} flex h-[32px] w-[32px] cursor-pointer items-center justify-center border border-[#CFD3D8] bg-white text-[16px] font-semibold leading-none text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50`}
     >
-      ✕
+      {drawn ? (
+        <svg viewBox="0 0 12 12" aria-hidden="true" className="h-[12px] w-[12px]" fill="none" stroke="#1F2933" strokeWidth={1.7} strokeLinecap="round">
+          <path d="M1.5 1.5l9 9M10.5 1.5l-9 9" />
+        </svg>
+      ) : (
+        "✕"
+      )}
     </button>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { useEditPanel } from "@/components/editing/EditPanel";
+import { GroupRow, groupsOf, MAPPING_SCROLL, MappingHead, MappingStatus, MappingWindow } from "@/components/editing/MappingWindow";
 import { sameDraft } from "@/components/editing/sameDraft";
 import type { Floor5Unit } from "@/services/dashboard/floor5Config";
 import type { Floor5View } from "@/services/dashboard/floor5Store";
@@ -34,10 +35,19 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
 /** The list with the value in use added when the IOsense list does not have it, so the box always shows what is read now. */
 const withCurrent = (choices: Choice[], value: string): Choice[] => (!value || choices.some((c) => c.value === value) ? choices : [{ value, label: value, hint: "in use" }, ...choices]);
 
-const pill = "whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold";
+/** What a unit or a cluster reads: the built-in configuration, or a change that can be put back. */
+function BuiltInStatus({ changed, testId, title, onPutBack }: { changed: boolean; testId: string; title: string; onPutBack: () => void }) {
+  if (!changed) return <MappingStatus tone="good">Built-in</MappingStatus>;
+  return (
+    <div className="flex items-start gap-2">
+      <MappingStatus tone="wait">Changed</MappingStatus>
+      <button type="button" data-testid={testId} title={title} onClick={onPutBack} className="cursor-pointer text-[12px] font-semibold leading-[16px] text-[#2F55D4] outline-none hover:underline focus-visible:underline">Put back</button>
+    </div>
+  );
+}
 
 /**
- * The EDIT table of the 5th floor: every unit of the floor with the device it reads and the sensor
+ * The EDIT table of the Gurgaon 5th floor, in the window all floors share (MappingWindow): every unit of the floor with the device it reads and the sensor
  * of each of its readings, and the clusters of the headline figures. It opens with the floor's
  * configuration as it is now (the built-in one, with this organisation's saved changes). Saving
  * keeps only what differs from the built-in configuration; "Built-in" puts a unit back. The devices,
@@ -112,112 +122,102 @@ export function Floor5Edit({ onSaved, onClose }: { onSaved: (view: Floor5View) =
   const clusters = (view?.clusters ?? []).filter((c) => !words || `${c.label} cluster`.toLowerCase().includes(words));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C26]/45 p-4" data-testid="f5-edit-overlay">
-      <section role="dialog" aria-modal="true" aria-labelledby="f5-edit-title" data-testid="f5-edit-panel" data-units={view?.units.length ?? 0} data-ready={ready} data-changed={changedCount} className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-[10px] bg-white text-[#2B2B2B] shadow-2xl">
-        <header className="relative flex shrink-0 flex-wrap items-center gap-3 border-b border-[#E5E5E5] py-3 pl-5 pr-[64px]">
-          <div className="min-w-0">
-            <h2 id="f5-edit-title" className="text-[17px] font-semibold leading-tight">Edit data mapping · 5th Floor</h2>
-            <p className="text-[12.5px] text-[#646465]">Each unit of the 5th floor, with the device and sensors it reads now.</p>
-          </div>
-          <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search units…" aria-label="Search units" data-testid="f5-edit-filter" className="ml-auto w-[220px] rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#2F55D4]" />
-          <span data-testid="f5-edit-count" className="shrink-0 rounded-full bg-[#E8F7EE] px-3 py-1 text-[12px] font-semibold text-[#15803D]">{view?.units.length ?? 0} units · {changedCount} changed</span>
-          <EditClose testId="f5-edit-close" onClose={close} disabled={saving} corner />
-        </header>
-        <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full min-w-[980px] border-collapse text-[13px]">
-            <thead className="sticky top-0 z-10 bg-[#F3F4F5] text-left text-[12px] text-[#646465]">
-              <tr>
-                <th className="px-5 py-2.5 font-semibold">Unit / Reading</th>
-                <th className="px-3 py-2.5 font-semibold">Group</th>
-                <th className="w-[300px] px-3 py-2.5 font-semibold">Device ID / Cluster</th>
-                <th className="w-[260px] px-3 py-2.5 font-semibold">Sensor ID</th>
-                <th className="px-3 py-2.5 pr-5 font-semibold">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clusters.map((c) => {
-                const id = draft.clusters[c.key] ?? c.id;
-                const changed = id !== c.builtIn.id;
-                return (
-                  <tr key={c.key} data-testid={`f5-cluster-${c.key}`} data-changed={changed} className="border-t border-[#EEF0F2]">
-                    <td className="px-5 py-2">
-                      <b className="block font-semibold">{c.label}</b>
-                      <small className="text-[11px] text-[#98A2B3]">Built-in: {c.builtIn.name}</small>
-                    </td>
-                    <td className="px-3 py-2"><span className="whitespace-nowrap rounded bg-[#EEF2FF] px-2 py-0.5 text-[12px] font-semibold text-[#2F55D4]">Cluster</span></td>
-                    <td colSpan={2} className="px-3 py-2">
-                      <SearchSelect testId={`f5-clu-${c.key}`} placeholder="Select Cluster" choices={withCurrent(clusterChoices, id).map((x) => (x.value === c.builtIn.id && x.label === x.value ? { ...x, label: c.builtIn.name } : x))} value={id} onChange={(next) => setDraft((d) => ({ ...d, clusters: { ...d.clusters, [c.key]: next || c.builtIn.id } }))} disabled={!ready} wide />
-                    </td>
-                    <td className="px-3 py-2 pr-5">
-                      {changed ? (
-                        <button type="button" data-testid={`f5-cluster-reset-${c.key}`} title="Put back the built-in cluster" onClick={() => setDraft((d) => ({ ...d, clusters: { ...d.clusters, [c.key]: c.builtIn.id } }))} className={`${pill} cursor-pointer bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]`}>Changed · put back</button>
-                      ) : (
-                        <span className={`${pill} bg-[#E8F7EE] text-[#15803D]`}>Built-in</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {units.map((u) => {
-                const d = draft.units[u.id] ?? builtIn(u);
-                const changed = unitChanged(u);
-                const sensors = sensorChoices(d.devID);
-                return (
-                  <Fragment key={u.id}>
-                    <tr data-testid={`f5-unit-${u.id}`} data-unit={u.id} data-changed={changed} data-device={d.devID} className="border-t border-[#DDE1E6] bg-[#FAFBFC]">
-                      <td className="px-5 py-2">
-                        <b className="block font-semibold">{u.name}</b>
-                        <small className="text-[11px] text-[#98A2B3]">ID: {u.id}{u.builtInDevID ? ` · built-in device ${u.builtInDevID}` : " · no built-in device"}</small>
-                      </td>
-                      <td className="px-3 py-2"><span className="whitespace-nowrap rounded bg-[#EEF2FF] px-2 py-0.5 text-[12px] font-semibold text-[#2F55D4]">{u.group}</span></td>
-                      <td className="px-3 py-2">
-                        <SearchSelect testId={`f5-dev-${u.id}`} placeholder="Select Device" choices={withCurrent(deviceChoices, d.devID)} value={d.devID} onChange={(devID) => setUnit(u.id, { devID: devID || u.builtInDevID })} disabled={!ready} />
-                      </td>
-                      <td className="px-3 py-2 text-[#98A2B3]">{u.fields.length ? `${u.fields.length} reading${u.fields.length === 1 ? "" : "s"}` : "The readings of its page"}</td>
-                      <td className="px-3 py-2 pr-5">
-                        {changed ? (
-                          <button type="button" data-testid={`f5-reset-${u.id}`} title="Put back the built-in device and sensors of this unit" onClick={() => setUnit(u.id, builtIn(u))} className={`${pill} cursor-pointer bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]`}>Changed · put back</button>
-                        ) : (
-                          <span className={`${pill} bg-[#E8F7EE] text-[#15803D]`}>Built-in</span>
-                        )}
-                      </td>
-                    </tr>
-                    {u.fields.map((f) => {
-                      const sensor = d.sensors[f.key] ?? f.builtIn;
-                      return (
-                        <tr key={f.key} data-testid={`f5-row-${u.id}-${f.key}`} data-sensor={sensor} data-changed={sensor !== f.builtIn} className="border-t border-[#EEF0F2]">
-                          <td className="py-1.5 pl-9 pr-5 text-[#2B2B2B]">{f.label}</td>
-                          <td className="px-3 py-1.5" />
-                          <td className="px-3 py-1.5 text-[12px] text-[#98A2B3]">Built-in sensor {f.builtIn}</td>
-                          <td className="px-3 py-1.5">
-                            <SearchSelect testId={`f5-sen-${u.id}-${f.key}`} placeholder="Select Sensor" choices={withCurrent(sensors, sensor)} value={sensor} onChange={(next) => setSensor(u.id, f.key, next || f.builtIn)} disabled={!ready || !d.devID} />
-                          </td>
-                          <td className="px-3 py-1.5 pr-5 text-[12px] text-[#92400E]">{sensor !== f.builtIn ? "Changed" : ""}</td>
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
-                );
-              })}
-              {ready && units.length + clusters.length === 0 ? (
-                <tr><td colSpan={5} className="px-5 py-6 text-[#646465]">No unit of the floor matches the search.</td></tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-        <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
-          {error ? (
-            <p role="alert" data-testid="f5-edit-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p>
-          ) : (
-            <p className="min-w-0 flex-1">{ready ? "Only what differs from the built-in configuration is saved. The 3D page reads the same configuration." : "Reading devices and clusters from IOsense…"}</p>
-          )}
-          <button type="button" data-testid="f5-edit-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
-          <button type="button" data-testid="f5-save" disabled={!ready || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">
-            {saving ? "Saving…" : "Save mapping"}
-          </button>
-        </footer>
-      </section>
-      {question}
-    </div>
+    <MappingWindow
+      testId="f5-edit"
+      saveId="f5-save"
+      data={{ "data-units": view?.units.length ?? 0, "data-ready": ready, "data-changed": changedCount }}
+      title="Edit data mapping · 5th Floor"
+      about="Each unit of the 5th floor, with the device and sensors it reads now."
+      count={{ text: `${view?.units.length ?? 0} units · ${changedCount} changed` }}
+      tabs={[{ id: "mapping", label: "Data mapping", on: true }]}
+      search={{ value: filter, onChange: setFilter, label: "Search units" }}
+      error={error}
+      note={ready ? "Only what differs from the built-in configuration is saved. The 3D page reads the same configuration." : "Reading devices and clusters from IOsense…"}
+      onClose={close}
+      saving={saving}
+      save={{ onSave: save, ready }}
+      over={question}
+    >
+      <div className={MAPPING_SCROLL}>
+        <table className="w-full min-w-[980px] table-fixed border-collapse">
+          <colgroup>
+            <col />
+            <col className="w-[312px]" />
+            <col className="w-[272px]" />
+            <col className="w-[172px]" />
+          </colgroup>
+          <MappingHead>
+            <th className="py-2 pl-6 font-semibold">Unit / Reading</th>
+            <th className="py-2 pl-3 font-semibold">Device ID / Cluster</th>
+            <th className="py-2 pl-3 font-semibold">Sensor ID</th>
+            <th className="py-2 pl-3 pr-3 font-semibold">Status</th>
+          </MappingHead>
+          <tbody className="text-[13px]">
+            {clusters.length ? <GroupRow title="Clusters" columns={4} /> : null}
+            {clusters.map((c) => {
+              const id = draft.clusters[c.key] ?? c.id;
+              const changed = id !== c.builtIn.id;
+              return (
+                <tr key={c.key} data-testid={`f5-cluster-${c.key}`} data-changed={changed} className="border-t border-[#EDF0F4] align-top [tr[data-group]+&]:border-t-transparent">
+                  <td className="py-[5px] pl-6">
+                    <b className="block font-semibold leading-[1.3]">{c.label}</b>
+                    <small className="block text-[11px] leading-[1.3] text-[#77828F]">Built-in: {c.builtIn.name}</small>
+                  </td>
+                  <td colSpan={2} className="py-[5px] pl-3">
+                    <SearchSelect look="table" testId={`f5-clu-${c.key}`} placeholder="Select Cluster" choices={withCurrent(clusterChoices, id).map((x) => (x.value === c.builtIn.id && x.label === x.value ? { ...x, label: c.builtIn.name } : x))} value={id} onChange={(next) => setDraft((d) => ({ ...d, clusters: { ...d.clusters, [c.key]: next || c.builtIn.id } }))} disabled={!ready} />
+                  </td>
+                  <td className="py-3 pl-3 pr-3">
+                    <BuiltInStatus changed={changed} testId={`f5-cluster-reset-${c.key}`} title="Put back the built-in cluster" onPutBack={() => setDraft((d) => ({ ...d, clusters: { ...d.clusters, [c.key]: c.builtIn.id } }))} />
+                  </td>
+                </tr>
+              );
+            })}
+            {groupsOf(units, (u) => u.group).map((g) => (
+              <Fragment key={g.title}>
+                <GroupRow title={g.title} columns={4} />
+                {g.rows.map((u) => {
+                  const d = draft.units[u.id] ?? builtIn(u);
+                  const changed = unitChanged(u);
+                  const sensors = sensorChoices(d.devID);
+                  return (
+                    <Fragment key={u.id}>
+                      <tr data-testid={`f5-unit-${u.id}`} data-unit={u.id} data-changed={changed} data-device={d.devID} className="border-t border-[#DFE4EA] align-top [tr[data-group]+&]:border-t-transparent">
+                        <td className="py-[5px] pl-6">
+                          <b className="block break-words font-semibold leading-[1.3]">{u.name}</b>
+                          <small className="block break-words text-[11px] leading-[1.3] text-[#77828F]">ID: {u.id}{u.builtInDevID ? ` · built-in device ${u.builtInDevID}` : " · no built-in device"}</small>
+                        </td>
+                        <td className="py-[5px] pl-3">
+                          <SearchSelect look="table" testId={`f5-dev-${u.id}`} placeholder="Select Device" choices={withCurrent(deviceChoices, d.devID)} value={d.devID} onChange={(devID) => setUnit(u.id, { devID: devID || u.builtInDevID })} disabled={!ready} />
+                        </td>
+                        <td className="py-3 pl-3 text-[12px] leading-[16px] text-[#5B6673]">{u.fields.length ? `${u.fields.length} reading${u.fields.length === 1 ? "" : "s"}` : "The readings of its page"}</td>
+                        <td className="py-3 pl-3 pr-3">
+                          <BuiltInStatus changed={changed} testId={`f5-reset-${u.id}`} title="Put back the built-in device and sensors of this unit" onPutBack={() => setUnit(u.id, builtIn(u))} />
+                        </td>
+                      </tr>
+                      {u.fields.map((f) => {
+                        const sensor = d.sensors[f.key] ?? f.builtIn;
+                        return (
+                          <tr key={f.key} data-testid={`f5-row-${u.id}-${f.key}`} data-sensor={sensor} data-changed={sensor !== f.builtIn} className="border-t border-[#EDF0F4]">
+                            <td className="py-[4px] pl-10 text-[12.5px] text-[#40566D]">{f.label}</td>
+                            <td className="py-[4px] pl-3 text-[12px] text-[#77828F]">Built-in sensor {f.builtIn}</td>
+                            <td className="py-[4px] pl-3">
+                              <SearchSelect look="table" testId={`f5-sen-${u.id}-${f.key}`} placeholder="Select Sensor" choices={withCurrent(sensors, sensor)} value={sensor} onChange={(next) => setSensor(u.id, f.key, next || f.builtIn)} disabled={!ready || !d.devID} />
+                            </td>
+                            <td className="py-[4px] pl-3 pr-3">{sensor !== f.builtIn ? <MappingStatus tone="wait">Changed</MappingStatus> : null}</td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })}
+              </Fragment>
+            ))}
+            {ready && units.length + clusters.length === 0 ? (
+              <tr><td colSpan={4} className="px-6 py-6 text-[#5B6673]">No unit of the floor matches the search.</td></tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+    </MappingWindow>
   );
 }
