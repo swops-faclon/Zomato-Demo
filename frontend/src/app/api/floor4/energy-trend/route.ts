@@ -15,7 +15,7 @@ import { IOsenseError } from "@/services/iosense";
  * GET /api/floor4/energy-trend?meter=<row or tile id>&source=eb|dg&start=<epoch ms>&end=<epoch ms>
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const meter = params.get("meter") ?? "";

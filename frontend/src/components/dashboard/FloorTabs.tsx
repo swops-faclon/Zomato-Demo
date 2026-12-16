@@ -56,6 +56,9 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
   }, [read, served, goneKey]);
   const pages = [...(location.builtIn ? FLOOR_PAGES : []).filter((p) => !gone.includes(String(p.floor)) && mayOn(viewer, location.id, String(p.floor), "view")).map((p) => ({ ...p, record: null as (typeof floors)[number] | null })), ...floors.map((f) => ({ floor: f.number, label: f.name, href: floorHref(f), record: f }))].sort((a, b) => a.floor - b.floor);
   const here = floors.find((f) => f.number === floor);
+  // The name of an added floor is the Edit right's, and taking the floor away is the Delete right's: each by itself.
+  const mayEdit = !!here && mayOn(viewer, location.id, here.id, "edit");
+  const mayRemove = !!here && mayOn(viewer, location.id, here.id, "delete");
   const going = pending ? target : null;
   const open = (e: MouseEvent, page: { floor: number; href: string }) => {
     // A press with a modifier key (new tab, new window) is the browser's own.
@@ -94,14 +97,18 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
             +
           </button>
         ) : null}
-        {signedIn && here && mayOn(viewer, location.id, here.id, "edit") ? (
+        {signedIn && here && mayEdit ? (
           <button type="button" data-testid="floor-settings" aria-haspopup="dialog" onClick={() => setSettings(true)} className="ml-auto shrink-0 cursor-pointer rounded border border-[#CBD5E2] bg-white px-3 py-1 text-[13px] font-semibold text-[#40566D] hover:bg-[#F1F5FA]">
             Floor settings
+          </button>
+        ) : signedIn && here && mayRemove ? (
+          <button type="button" data-testid="floor-delete" aria-haspopup="dialog" onClick={() => setSettings(true)} className="ml-auto shrink-0 cursor-pointer rounded border border-[#B42318] bg-white px-3 py-1 text-[13px] font-semibold text-[#B42318] hover:bg-[#FDF5F4]">
+            Delete Floor
           </button>
         ) : null}
         {going !== null ? <span role="status" className="sr-only">Loading {pages.find((p) => p.floor === going)?.label}…</span> : null}
       </nav>
-      {adding ? (
+      {adding && mayManage(viewer) ? (
         <AddFloorDialog
           floors={floors}
           location={location}
@@ -115,9 +122,11 @@ export function FloorTabs({ floor, live = true }: { floor: number; /** False on 
           }}
         />
       ) : null}
-      {settings && here ? (
+      {settings && here && (mayEdit || mayRemove) ? (
         <FloorSettingsDialog
           floor={here}
+          mayEdit={mayEdit}
+          mayRemove={mayRemove}
           taken={pages.filter((p) => p.floor !== here.number).map((p) => p.label.toLowerCase())}
           onClose={() => setSettings(false)}
           onRenamed={(_renamed, all) => {

@@ -138,8 +138,8 @@ export function cleanAccess(raw: unknown): Access {
     for (const [key, grant] of Object.entries((typeof place.floors === "object" && place.floors !== null ? place.floors : {}) as Record<string, unknown>)) {
       if (/^(4|5|fl[a-f0-9]{10})$/.test(key)) floors[key] = cleanGrant(grant);
     }
-    // The two ways into the location. A setting from before these ticks has neither value: both are open, as then.
-    access[id] = { all: cleanGrant(place.all), floors, dashboard: place.dashboard !== false, threeD: place.threeD !== false };
+    // The two ways into the location: its dashboards unless the tick was taken away, its 3D view only when it was ticked.
+    access[id] = { all: cleanGrant(place.all), floors, dashboard: place.dashboard !== false, threeD: place.threeD === true };
   }
   return access;
 }

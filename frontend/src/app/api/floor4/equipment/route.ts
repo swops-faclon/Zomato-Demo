@@ -12,7 +12,7 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
  * unit id). `?settings=1` gives the settings only.
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const equipment = readFloor4Equipment(session.organisation);
   if (new URL(request.url).searchParams.get("settings")) return NextResponse.json({ success: true, data: { equipment, runs: {}, vrv: {}, yoga: {} } }, noStore);
@@ -27,13 +27,13 @@ export async function GET(request: Request) {
 
 /** PUT /api/floor4/equipment { unit, config | null }: saves one unit's pop-up settings. Nothing is sent to a device. */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { unit?: unknown; config?: unknown } | null;
     return NextResponse.json({ success: true, data: await saveFloor4Popup(session, body?.unit, body?.config) }, noStore);
   } catch (e) {
-    if (e instanceof MappingError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    if (e instanceof MappingError) return NextResponse.json({ success: false, error: e.message }, { status: e.status });
     if (e instanceof IOsenseError && e.isAuthError) return NextResponse.json({ success: false, error: "Session expired" }, { status: 401 });
     console.error("[floor4] could not save the pop-up settings:", (e as Error)?.message);
     return NextResponse.json({ success: false, error: "The settings could not be saved." }, { status: 502 });

@@ -3,6 +3,7 @@
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { useEffect, useMemo, useState } from "react";
 import { AHU_FIELDS, CSU_BTU_FIELDS, fillAhuSensors, fillPurifiers, POPUP_FIELDS, POPUP_NAME, shiftSensor, YOGA_NAME_MAX, YOGA_PURIFIER_MAX, type Floor4Equipment, type Floor4PopupConfig, type PopupField, type PopupKind, type PopupUnit } from "@/services/dashboard/floor4Equipment";
 import { SearchSelect, type Choice } from "./SearchSelect";
@@ -35,6 +36,8 @@ const NOTE: Record<PopupKind, string> = {
  */
 export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { unit: PopupUnit; /** Every unit that can have a pop-up, to copy from. */ units: PopupUnit[]; devices: Device[]; onSaved: (equipment: Floor4Equipment) => void; onClose: () => void }) {
   const { api } = useFloor();
+  // Edit does not delete: the settings of a pop-up are taken away by a person with the Delete right only.
+  const { remove: mayRemove } = useMayHere();
   const [saved, setSaved] = useState<Floor4Equipment | null>(null);
   const [kind, setKind] = useState<PopupKind>(unit.kinds[0]);
   const [devID, setDevID] = useState("");
@@ -332,7 +335,7 @@ export function Floor4PopupForm({ unit, units, devices, onSaved, onClose }: { un
         </div>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#E5E5E5] px-5 py-3 text-[12.5px] text-[#646465]">
           {error ? <p role="alert" data-testid="f4-popup-form-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p data-testid="f4-popup-form-note" className="min-w-0 flex-1">{note || (saved ? "A reading with no sensor shows no value in the pop-up." : "Reading the saved settings…")}</p>}
-          {saved?.[unit.id] ? <button type="button" data-testid="f4-popup-form-remove" disabled={saving} onClick={() => void send(null)} className={small}>Remove pop-up settings</button> : null}
+          {saved?.[unit.id] && mayRemove ? <button type="button" data-testid="f4-popup-form-remove" disabled={saving} onClick={() => void send(null)} className={small}>Remove pop-up settings</button> : null}
           <button type="button" data-testid="f4-popup-form-cancel" onClick={close} className="cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Cancel</button>
           <button type="button" data-testid="f4-popup-form-save" disabled={!saved || saving} onClick={save} className="cursor-pointer rounded border border-[#1F2933] bg-[#1F2933] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#111827] disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Saving…" : "Save pop-up"}</button>
         </footer>

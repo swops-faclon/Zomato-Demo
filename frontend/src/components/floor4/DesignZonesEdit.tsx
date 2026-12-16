@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { sameDraft } from "@/components/editing/sameDraft";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { DESIGN_AREA_MAX, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, type DesignArea, type DesignBox, type DesignReading, type DesignSlot, type FloorDesign } from "@/services/dashboard/design";
 import { FLOOR4_ZONE_COLORS, type Floor4Layout, type Floor4Mapping } from "@/services/dashboard/floor4";
 import { zoneAccent } from "@/services/dashboard/zoneColors";
@@ -62,6 +63,9 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
   // The zones as the window opened with them.
   const [opened] = useState(() => draftsOf(design.areas));
   const [drafts, setDrafts] = useState<Draft[]>(opened);
+  // Edit does not delete: without the Delete right, what the floor has already cannot be taken away here; what is only drawn in this window can.
+  const { remove: mayRemove } = useMayHere();
+  const savedZone = (key: string) => opened.find((o) => o.key === key);
   const [selected, setSelected] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<string | null>(null);
   const [image, setImage] = useState(firstImage);
@@ -407,7 +411,7 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
                 <div className="flex items-center gap-2">
                   <input type="text" value={d.name} maxLength={DESIGN_LABEL_MAX} autoFocus={!d.id && selected === d.key} placeholder="Type the name of the new zone…" aria-label={`Zone ${i + 1}: name`} data-testid={`design-zones-name-${d.key}`} onChange={(e) => { const next = e.target.value; change(d.key, (o) => ({ name: next, box: o.showName ? { ...o.box, w: tenth(Math.max(next.length, 2) * o.box.h * 0.6) } : o.box })); }} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13.5px] outline-none focus:border-[#2F55D4]" />
                   {d.id ? null : <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[11.5px] font-bold text-[#15803D]">NEW</span>}
-                  <button type="button" data-testid={`design-zones-remove-${d.key}`} onClick={() => { setError(""); if (drawing === d.key) setDrawing(null); setDrafts((all) => all.filter((o) => o.key !== d.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]">Remove</button>
+                  {mayRemove || !savedZone(d.key) ? <button type="button" data-testid={`design-zones-remove-${d.key}`} onClick={() => { setError(""); if (drawing === d.key) setDrawing(null); setDrafts((all) => all.filter((o) => o.key !== d.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]">Remove</button> : null}
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-[#646465]">
                   <span data-testid={`design-zones-boundary-${d.key}`} className="mr-auto">{drawing === d.key ? `Boundary: ${d.outline.length} corners so far` : d.outline.length ? `Boundary: ${d.outline.length} corners` : "No boundary"}</span>
@@ -430,7 +434,7 @@ export function DesignZonesEdit({ api, name, design, image: firstImage, onImage,
                     d.slots[k] ? (
                       <span key={k} className="inline-flex items-center gap-1 rounded border border-[#CFD3D8] bg-white px-2 py-0.5 font-semibold text-[#2B2B2B]">
                         {READING_NAME[k]} box
-                        <button type="button" aria-label={`Remove the ${READING_NAME[k].toLowerCase()} box of ${d.name || "the new zone"}`} data-testid={`design-zones-slot-remove-${d.key}-${k}`} onClick={() => setSlot(d.key, k, null)} className="cursor-pointer px-0.5 text-[#B42318] hover:text-[#7A271A]">✕</button>
+                        {mayRemove || !savedZone(d.key)?.slots[k] ? <button type="button" aria-label={`Remove the ${READING_NAME[k].toLowerCase()} box of ${d.name || "the new zone"}`} data-testid={`design-zones-slot-remove-${d.key}-${k}`} onClick={() => setSlot(d.key, k, null)} className="cursor-pointer px-0.5 text-[#B42318] hover:text-[#7A271A]">✕</button> : null}
                       </span>
                     ) : (
                       <button key={k} type="button" data-testid={`design-zones-add-slot-${d.key}-${k}`} disabled={!!drawing} onClick={() => { setSlot(d.key, k, newSlot(d, k)); setSelected(d.key); }} className="cursor-pointer rounded border border-[#2F55D4] bg-white px-2 py-0.5 font-semibold text-[#2F55D4] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40">+ {READING_NAME[k]} box</button>

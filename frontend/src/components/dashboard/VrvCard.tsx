@@ -18,6 +18,7 @@ export function VrvCard({
   tileTestId,
   setPoints,
   onSetPoint,
+  readOnly = false,
 }: {
   units: VrvUnit[];
   onUnitClick?: (label: string, index: number) => void;
@@ -31,6 +32,8 @@ export function VrvCard({
    */
   setPoints?: Record<string, number>;
   onSetPoint?: (key: string, value: number) => void;
+  /** The person may not edit this floor: the set points are shown without their edit button. */
+  readOnly?: boolean;
 }) {
   return (
     <Panel title="VRV System Status" testId={testId} className={className}>
@@ -89,6 +92,7 @@ export function VrvCard({
                   label={unit.label}
                   value={setPoints ? (setPoints[key] ?? SET_POINT_DEFAULT) : undefined}
                   onChange={onSetPoint ? (value) => onSetPoint(key, value) : undefined}
+                  readOnly={readOnly}
                 />
               </div>
             </div>

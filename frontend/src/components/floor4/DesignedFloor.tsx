@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import { formatNumber } from "@/components/dashboard/format";
 import { ICONS } from "@/components/dashboard/icons";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { areaHumidityWidget, areaWidget, type DesignArea, type DesignReading, type DesignStatus, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Mapping, Floor4Values } from "@/services/dashboard/floor4";
 import type { YogaLocation } from "@/services/dashboard/types";
@@ -63,6 +64,7 @@ export function DesignedFloor({
   /** A button of the floor plan, shown in its card when the design draws one around it (at the right of the legend's row). */
   planTool?: ReactNode;
 }) {
+  const { edit: mayEdit } = useMayHere();
   const space = useRef<HTMLDivElement>(null);
   // How the design is laid on the page (fitTo); null until the space is measured.
   const [measured, setMeasured] = useState<Fit | null>(null);
@@ -101,7 +103,7 @@ export function DesignedFloor({
     // Image mode (EDIT): the element's image is shown in place of a value.
     const image = values[id]?.image;
     if (image !== undefined) return { text: "", tone: "image", image, title: image ? "Shows an image." : "No condition is met, so no image is shown." };
-    if (!mapping[id]) return { text: "—", tone: "empty" as const, title: "Not mapped yet: map it to a device and sensor with EDIT." };
+    if (!mapping[id]) return { text: "—", tone: "empty" as const, title: mayEdit ? "Not mapped yet: map it to a device and sensor with EDIT." : "Not mapped yet." };
     const v = values[id];
     if (!v) return { text: loading ? "…" : "—", tone: "empty" as const, title: loading ? "Reading…" : "No reading" };
     if (v.value === null) return { text: "—", tone: "empty" as const, title: v.note || "No reading" };

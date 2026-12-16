@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
-import { getSession } from "@/auth/session";
+import { getFloor5Session } from "@/services/dashboard/floorScope";
 import { PeriodError } from "@/services/dashboard/data";
 import { getZoneTrend, isZoneId } from "@/services/dashboard/zoneTrend";
 import { IOsenseError } from "@/services/iosense";
@@ -11,7 +11,7 @@ import { IOsenseError } from "@/services/iosense";
  * pop-up's own and has nothing to do with the dashboard's time picker.
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloor5Session("view");
   if (!session) {
     return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   }

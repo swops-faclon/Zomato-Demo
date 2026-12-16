@@ -51,7 +51,15 @@ export function readFloor4Mapping(organisation: string | undefined): Floor4Mappi
   return mapping;
 }
 
-export class MappingError extends Error {}
+export class MappingError extends Error {
+  constructor(
+    message: string,
+    /** The status of the answer: 403 when the person may not delete (keptElements.ts). */
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 /** What the signed-in user can map to: the devices (with their sensors) and the clusters of that user's own organisation. */
 export interface Floor4Options {

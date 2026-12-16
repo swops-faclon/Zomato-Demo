@@ -9,7 +9,7 @@ import { NoDashboards } from "@/components/floors/FloorTools";
 import { GoneDashboards } from "@/components/floors/GoneDashboards";
 import { LocationProvider } from "@/components/locations/LocationContext";
 import { isSecurityModeOn } from "@/security/mode";
-import { can, opens, viewerInfo, viewerOf } from "@/security/viewer";
+import { accessMark, can, opens, seesAny, viewerInfo, viewerOf } from "@/security/viewer";
 import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
 import { findFloor, readLocationFloors } from "@/services/dashboard/floorStore";
 import { FLOOR_ID, floorHref } from "@/services/dashboard/floors";
@@ -55,9 +55,9 @@ async function FloorPage({ location: asked, searchParams }: { location: Promise<
     return null;
   })();
   const shell = (children: React.ReactNode) => (
-    <LocationProvider location={location} locations={readLocations(organisation)} viewer={viewerInfo(viewer)}>
-      {/* The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for. */}
-      <div data-security={isSecurityModeOn() ? "on" : "off"} className="contents">
+    <LocationProvider location={location} locations={readLocations(organisation).filter((l) => seesAny(viewer, l.id))} viewer={viewerInfo(viewer)}>
+      {/* The marks the watch reads (security/SecurityWatch.tsx): the setting of Security Mode and the access this page was made for. */}
+      <div data-security={isSecurityModeOn() ? "on" : "off"} data-grants={accessMark(viewer)} className="contents">
         <GoneDashboards value={gone}>{children}</GoneDashboards>
       </div>
     </LocationProvider>

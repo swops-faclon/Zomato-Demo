@@ -11,7 +11,7 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
  * Cluster Operator, Configure Pop-up) and the duration the floor's time picker opens with.
  */
 export async function GET() {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   return NextResponse.json({ success: true, data: elementSettingsView(session.organisation) }, noStore);
 }
@@ -22,7 +22,7 @@ export async function GET() {
  * nothing is sent to a device, and the device / sensor mapping is not changed.
  */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { elements?: Record<string, { operator?: { inputs?: { devID: string; sensor: string }[] } | null }> } | null;
@@ -37,7 +37,7 @@ export async function PUT(request: Request) {
     saveElementSettings(session, sent);
     return NextResponse.json({ success: true, data: elementSettingsView(session.organisation) }, noStore);
   } catch (e) {
-    if (e instanceof ElementError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    if (e instanceof ElementError) return NextResponse.json({ success: false, error: e.message }, { status: e.status });
     if (e instanceof IOsenseError && e.isAuthError) return NextResponse.json({ success: false, error: "Session expired" }, { status: 401 });
     console.error("[elements] could not save the settings:", (e as Error)?.message);
     return NextResponse.json({ success: false, error: "The settings could not be saved." }, { status: 502 });

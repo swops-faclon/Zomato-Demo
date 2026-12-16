@@ -31,7 +31,7 @@ import { announceFloorChange, onFloorChange } from "@/components/floorSync";
 const REFRESH_MS = 60_000;
 
 /** What the floor-plan window (the same one as the 4th floor's) needs to know of the 5th floor. */
-const PLAN_EDIT: PlanEditFloor = { name: "5th Floor", planApi: "/api/floor5/plan", imageApi: "/api/floor5/image", firstImage: FLOOR5_PLAN_IMAGE, firstZones: BUILT_IN_ZONES, maxZones: FLOOR5_ZONE_MAX };
+const PLAN_EDIT: PlanEditFloor = { key: "5", name: "5th Floor", planApi: "/api/floor5/plan", imageApi: "/api/floor5/image", firstImage: FLOOR5_PLAN_IMAGE, firstZones: BUILT_IN_ZONES, maxZones: FLOOR5_ZONE_MAX };
 
 /** Reads fresh values from the server; an expired session goes back to sign-in. */
 export async function fetchDashboard(period: Period, signal: AbortSignal): Promise<DashboardData> {
@@ -232,12 +232,13 @@ export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKE
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
           <EnergyCard energy={visible.energy} onSourceClick={openEnergy} />
           <HvacCard hvac={visible.hvac} />
-          <VrvCard units={data.vrv} onUnitClick={setOpenUnit} setPoints={setPoints} onSetPoint={keepSetPoint} />
+          <VrvCard units={data.vrv} onUnitClick={setOpenUnit} setPoints={setPoints} onSetPoint={keepSetPoint} readOnly={!mayEdit} />
         </div>
       </div>
-      {editing ? <Floor5Edit onSaved={saved} onClose={closeEdit} /> : null}
-      {arranging ? <Floor5LayoutEdit onSaved={() => { saved(); closeArrange(); }} onClose={closeArrange} /> : null}
-      {planning ? (
+      {/* An editing window closes too when Edit is taken back while it is open. */}
+      {editing && mayEdit ? <Floor5Edit onSaved={saved} onClose={closeEdit} /> : null}
+      {arranging && mayEdit ? <Floor5LayoutEdit onSaved={() => { saved(); closeArrange(); }} onClose={closeArrange} /> : null}
+      {planning && mayEdit ? (
         <Floor4PlanEdit
           floor={PLAN_EDIT}
           layout={{ zones: data.plan?.zones ?? BUILT_IN_ZONES }}
@@ -248,7 +249,7 @@ export function Dashboard({ initialData, live, timeSettings = DEFAULT_TIME_PICKE
         />
       ) : null}
       {openZone ? <ZoneDetail key={openZone} zone={openZone} config={zoneConfig} live={live && (!zoneConfig || zoneConfig.sensors.every((s) => s.devID && s.sensor))} onClose={closeZone} /> : null}
-      {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} setPoint={setPoints[unit.label] ?? SET_POINT_DEFAULT} /> : null}
+      {unit ? <UnitDetail unit={unit} live={live} onClose={closeUnit} setPoint={setPoints[unit.label] ?? SET_POINT_DEFAULT} readOnly={!mayEdit} /> : null}
       {sourceRow && openSource && energyPrefs[openSource] ? (
         <EnergyDetail
           key={openSource}

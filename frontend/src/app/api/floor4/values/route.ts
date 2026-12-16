@@ -10,7 +10,7 @@ import { IOsenseError } from "@/services/iosense";
  * asked range; without it (the main dashboard), what the meter used today.
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const start = params.get("start");

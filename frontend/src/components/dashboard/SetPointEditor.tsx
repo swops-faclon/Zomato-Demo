@@ -49,12 +49,15 @@ export function SetPointEditor({
   label,
   value: held,
   onChange,
+  readOnly = false,
 }: {
   testId: string;
   label: string;
   /** When the page keeps the value (so the unit's pop-up can show it), it gives the value and takes each save. */
   value?: number;
   onChange?: (value: number) => void;
+  /** The value only, with no way to change it (a person who may not edit the floor). */
+  readOnly?: boolean;
 }) {
   const [own, setOwn] = useState(SET_POINT_DEFAULT);
   const value = held ?? own;
@@ -93,7 +96,9 @@ export function SetPointEditor({
       onKeyDown={(e) => e.stopPropagation()}
     >
       {saved ? <SavedToast onClose={() => setSaved(0)} /> : null}
-      {draft === null ? (
+      {readOnly ? (
+        <span className="font-semibold text-[#2B2B2B]">{value} °C</span>
+      ) : draft === null ? (
         <>
           <span className="font-semibold text-[#2B2B2B]">{value} °C</span>
           <button

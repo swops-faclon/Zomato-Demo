@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getSessionFor, seenFloors } from "@/services/dashboard/floorScope";
 import { FloorSettingsError } from "@/services/dashboard/floorSettings";
-import { readFloors } from "@/services/dashboard/floorStore";
 import { createDashboard, deleteDashboard, readFloorSettings, settingsFloor } from "@/services/dashboard/floorSettingsStore";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
@@ -15,15 +14,17 @@ type Context = { params: Promise<{ floor: string }> };
  * floor goes whole; a built-in floor (4, 5) is marked as having no dashboard and is shown nowhere.
  * No other dashboard is touched, and nothing is changed in IOsense. A second request for a
  * dashboard that is deleted already changes nothing (an added floor is then not found: 404).
+ * A sub-user needs the Delete right of this floor (Edit does not give it).
  */
 export async function DELETE(_request: Request, { params }: Context) {
-  const session = await getSession();
+  const { floor: asked } = await params;
+  const session = await getSessionFor(asked, "delete");
   if (!session) return signedOut();
-  const floor = settingsFloor(session.organisation, (await params).floor);
+  const floor = settingsFloor(session.organisation, asked);
   if (!floor) return unknown();
   try {
     if (!readFloorSettings(session.organisation, floor).dashboardDeleted) deleteDashboard(session, floor);
-    return NextResponse.json({ success: true, data: { dashboardDeleted: true, floors: readFloors(session.organisation) } }, noStore);
+    return NextResponse.json({ success: true, data: { dashboardDeleted: true, floors: await seenFloors(session.organisation) } }, noStore);
   } catch (e) {
     if (e instanceof FloorSettingsError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
     console.error("[floor settings] could not delete the dashboard:", (e as Error)?.message);
@@ -33,9 +34,10 @@ export async function DELETE(_request: Request, { params }: Context) {
 
 /** POST /api/floor-settings/<floor>/dashboard: starts a new dashboard on a floor whose dashboard was deleted. */
 export async function POST(_request: Request, { params }: Context) {
-  const session = await getSession();
+  const { floor: asked } = await params;
+  const session = await getSessionFor(asked, "edit");
   if (!session) return signedOut();
-  const floor = settingsFloor(session.organisation, (await params).floor);
+  const floor = settingsFloor(session.organisation, asked);
   if (!floor) return unknown();
   try {
     createDashboard(session, floor);

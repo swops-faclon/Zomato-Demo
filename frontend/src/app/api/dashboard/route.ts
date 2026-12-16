@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
-import { getSession } from "@/auth/session";
+import { getFloor5Session } from "@/services/dashboard/floorScope";
 import { getDashboardData, PeriodError } from "@/services/dashboard/data";
 import { IOsenseError } from "@/services/iosense";
 
@@ -10,7 +10,7 @@ import { IOsenseError } from "@/services/iosense";
  * consumption figures; without them it is the current month.
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await getFloor5Session("view");
   if (!session) {
     return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   }

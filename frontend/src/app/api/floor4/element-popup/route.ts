@@ -10,11 +10,12 @@ import { IOsenseError } from "@/services/iosense";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const signedOut = () => NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
-const bad = (error: string) => NextResponse.json({ success: false, error }, { status: 400 });
+const bad = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status });
 const elementOf = (request: Request) => new URL(request.url).searchParams.get("element") ?? "";
 
 function failed(e: unknown, what: string) {
-  if (e instanceof ElementError || e instanceof PeriodError) return bad(e.message);
+  if (e instanceof ElementError) return bad(e.message, e.status);
+  if (e instanceof PeriodError) return bad(e.message);
   if (e instanceof IOsenseError && e.isAuthError) return NextResponse.json({ success: false, error: "Session expired" }, { status: 401 });
   console.error(`[elements] ${what}:`, (e as Error)?.message);
   return NextResponse.json({ success: false, error: `The pop-up ${what === "values" ? "values could not be read from IOsense" : "could not be saved"}.` }, { status: 502 });
@@ -26,7 +27,7 @@ function failed(e: unknown, what: string) {
  * the element reads (the picked one when it is connected to the Global Time Picker, else its own).
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return signedOut();
   const params = new URL(request.url).searchParams;
   const element = elementOf(request);
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
  * (in place of the earlier image's). Configure Pop-up is on.
  */
 export async function POST(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     if (Number(request.headers.get("content-length") ?? 0) > FLOOR4_IMAGE_MAX + 64 * 1024) throw new ElementError("The image is larger than 5 MB.");
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
 
 /** PUT /api/floor4/element-popup { element, areas }: saves the areas of the element's pop-up and what each shows. */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     const body = (await request.json().catch(() => null)) as { element?: unknown; areas?: unknown } | null;
@@ -104,7 +105,7 @@ export async function PUT(request: Request) {
 
 /** DELETE /api/floor4/element-popup?element=<id>: takes the element's pop-up away; a press on it works as before. */
 export async function DELETE(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("delete");
   if (!session) return signedOut();
   try {
     deletePopup(session, elementOf(request));

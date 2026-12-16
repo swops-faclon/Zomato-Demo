@@ -258,7 +258,7 @@ export function NoDashboards() {
         {location.builtIn ? (
           <div className="max-w-[520px] text-center text-[#192839]">
             <h1 className="text-[20px] font-semibold">No dashboard</h1>
-            <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">Every dashboard was deleted. Add a floor with the + button above to start a new one.</p>
+            <p className="mt-2 text-[14px] leading-relaxed text-[#40566D]">{manage ? "Every dashboard was deleted. Add a floor with the + button above to start a new one." : "There is no dashboard here that you may open. The master user (Admin) gives the access."}</p>
           </div>
         ) : (
           <div className="max-w-[560px] text-center text-[#192839]">

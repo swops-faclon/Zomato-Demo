@@ -2,7 +2,7 @@ import "server-only";
 import type { Viewer } from "@/security/viewer";
 import { can, opens, seesAny } from "@/security/viewer";
 import { everyonesAccess } from "@/security/subUsers";
-import { grantOf } from "@/security/grants";
+import { allows } from "@/security/grants";
 import { addKind, designKinds, equipmentKind, knownKind, sumKinds, type EquipmentKinds } from "./equipmentKinds";
 import { floor4EquipmentList, type Floor4Layout } from "./floor4";
 import { readFloor4Equipment } from "./floor4EquipmentStore";
@@ -130,7 +130,7 @@ export function locationsOverview(organisation: string | undefined, viewer: View
     }
     if (organisation) for (const floor of floorsOf(added, location.id)) floors.push(layoutFloor(organisation, floor.id, floor.name, floor.number, floorHref(floor)));
     const seen = floors.filter((f) => can(viewer, location.id, f.key, "view")).sort((a, b) => a.number - b.number);
-    if (withSubUsers) for (const f of seen) f.subUsers = subs.filter((u) => grantOf(u.access, location.id, f.key).view).length;
+    if (withSubUsers) for (const f of seen) f.subUsers = subs.filter((u) => allows(u.access, location.id, f.key, "view")).length;
     return {
       id: location.id,
       name: location.name,
@@ -148,7 +148,7 @@ export function locationsOverview(organisation: string | undefined, viewer: View
       kinds: sumKinds(seen.map((f) => f.kinds)),
       zones: seen.reduce((n, f) => n + f.zones, 0),
       free: location.levels.length - floorsOf(added, location.id).length,
-      ...(withSubUsers ? { subUsers: subs.filter((u) => seen.some((f) => grantOf(u.access, location.id, f.key).view)).length } : {}),
+      ...(withSubUsers ? { subUsers: subs.filter((u) => seen.some((f) => allows(u.access, location.id, f.key, "view"))).length } : {}),
     };
   });
 }

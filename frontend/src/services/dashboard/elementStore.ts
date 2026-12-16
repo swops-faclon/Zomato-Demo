@@ -5,6 +5,7 @@ import path from "node:path";
 import { floor4Widgets } from "./floor4";
 import { FLOOR4_IMAGE_MAX, planImageKind, PLAN_IMAGE_KINDS, readFloor4Layout } from "./floor4Layout";
 import { floorOfKey } from "./floors";
+import { NO_DELETE_STATUS, refusedDeletion, type Saver } from "./keptElements";
 import { readFloorSettings } from "./floorSettingsStore";
 import {
   CLUSTER_PARAMETERS_MAX,
@@ -40,7 +41,15 @@ import {
 const file = () => process.env.FLOOR_ELEMENTS_FILE || path.join(process.cwd(), "data", "floor-elements.json");
 const imageDir = () => path.join(path.dirname(file()), "floor-element-images");
 
-export class ElementError extends Error {}
+export class ElementError extends Error {
+  constructor(
+    message: string,
+    /** The status of the answer: 403 when the person may not delete (keptElements.ts). */
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 type Saved = Record<string, Record<string, unknown>>;
 function readAll(): Record<string, Saved> {
@@ -315,10 +324,20 @@ export function forgetElements(key: string) {
 const savedPopup = (key: string, element: string) => (readAll()[key]?.[element] as { popup?: { image?: { file?: string } } } | undefined)?.popup;
 
 /**
+ * Refuses a save that would take away an area of the pop-up that shows a value, when the person has not the Delete
+ * right. An area nothing was mapped to yet (as it was read from the picture) is no more than a suggestion.
+ */
+function keepAreas(session: Saver, key: string, element: string, after: PopupArea[]) {
+  const before = (readElementSettings(key)[element]?.popup?.areas ?? []).filter((a) => a.operator);
+  const why = refusedDeletion(session, new Map(before.map((a) => [a.id, a.label])), new Set(after.map((a) => a.id)));
+  if (why) throw new ElementError(why, NO_DELETE_STATUS);
+}
+
+/**
  * Saves an element's pop-up layout image and the areas read on it (they take the place of the earlier ones, which
  * belonged to the earlier image). Configure Pop-up is on. Returns the element's pop-up.
  */
-export function savePopupImage(session: { organisation?: string }, element: string, bytes: Buffer, size: { w: number; h: number }, areas: PopupArea[]): ElementPopup {
+export function savePopupImage(session: Saver, element: string, bytes: Buffer, size: { w: number; h: number }, areas: PopupArea[]): ElementPopup {
   const key = known(session);
   if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
   if (!bytes.length) throw new ElementError("The file is empty.");
@@ -326,6 +345,8 @@ export function savePopupImage(session: { organisation?: string }, element: stri
   const kind = planImageKind(bytes);
   if (!kind) throw new ElementError("Use a PNG, JPG or SVG image.");
   if (!(size.w > 0 && size.h > 0)) throw new ElementError("The picture has no size that could be read.");
+  const kept = areas.flatMap((a) => cleanArea(a, size) ?? []).slice(0, POPUP_AREAS_MAX);
+  keepAreas(session, key, element, kept);
   const dir = imageDir();
   mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
   const name = imageName(key, element, kind.ext);
@@ -333,14 +354,13 @@ export function savePopupImage(session: { organisation?: string }, element: stri
   writeFileSync(/* turbopackIgnore: true */ draft, bytes, { mode: 0o600 });
   renameSync(/* turbopackIgnore: true */ draft, path.join(dir, name));
   for (const other of PLAN_IMAGE_KINDS) if (other.ext !== kind.ext) rmSync(/* turbopackIgnore: true */ path.join(dir, imageName(key, element, other.ext)), { force: true });
-  const kept = areas.flatMap((a) => cleanArea(a, size) ?? []).slice(0, POPUP_AREAS_MAX);
   // The pop-up stays on or off as it was: Save pop-up (or Configure Pop-up and Save mapping) turns it on.
   writeKey(key, (old) => ({ ...old, [element]: { ...(old[element] ?? {}), popup: { on: !!(old[element] as { popup?: { on?: unknown } } | undefined)?.popup?.on, image: { file: name, type: kind.type, at: Date.now(), w: size.w, h: size.h }, areas: kept } } }));
   return readElementSettings(key)[element].popup as ElementPopup;
 }
 
 /** Saves the areas of an element's pop-up (and that Configure Pop-up is on). Returns the element's pop-up. */
-export function savePopupAreas(session: { organisation?: string }, element: string, sent: unknown): ElementPopup {
+export function savePopupAreas(session: Saver, element: string, sent: unknown): ElementPopup {
   const key = known(session);
   if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
   const popup = savedPopup(key, element) as { image?: { w?: number; h?: number; file?: string } } | undefined;
@@ -354,6 +374,7 @@ export function savePopupAreas(session: { organisation?: string }, element: stri
     if (areas.some((a) => a.id === area.id)) throw new ElementError("Two areas of the pop-up have the same id.");
     areas.push(area);
   }
+  keepAreas(session, key, element, areas);
   writeKey(key, (old) => ({ ...old, [element]: { ...(old[element] ?? {}), popup: { ...(old[element] as { popup?: object }).popup, on: true, areas } } }));
   return readElementSettings(key)[element].popup as ElementPopup;
 }

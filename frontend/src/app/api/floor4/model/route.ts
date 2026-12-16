@@ -34,7 +34,7 @@ const view = async (key: string | undefined) => NextResponse.json({ success: tru
  * GET …/model?lines=<time>: the lines of the plan, as a picture.
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return signedOut();
   if (new URL(request.url).searchParams.has("lines")) {
     const png = floorModelLines(session.organisation);
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 
 /** POST …/model: reads the floor's picture again. With the form field "file": reads another picture of the same floor and adds to the draft what it shows. */
 export async function POST(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     if (!(request.headers.get("content-type") ?? "").startsWith("multipart/form-data")) await readFloorModelAgain(session);
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
 
 /** PUT …/model { action: "draft" | "publish" | "restore" | "discard", model?, version?, stamp }: what an administrator does with the model. Geometry and places only: no device, sensor or mapping is read or changed. */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     changeFloorModel(session, await request.json().catch(() => null), (await person(session.organisation)).name);

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getFloorSession } from "@/services/dashboard/floorScope";
+import { getEditorSession } from "@/services/dashboard/floorScope";
 import { clusterView } from "@/services/dashboard/clusterMembers";
 import { floor4Options } from "@/services/dashboard/floor4Mapping";
 import { IOsenseError } from "@/services/iosense";
@@ -11,7 +11,7 @@ import { IOsenseError } from "@/services/iosense";
  * changed in IOsense.
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getEditorSession();
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const id = new URL(request.url).searchParams.get("id") ?? "";
   if (!/^[\w-]{1,120}$/.test(id)) return NextResponse.json({ success: false, error: "Send the id of a cluster." }, { status: 400 });

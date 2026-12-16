@@ -3,6 +3,7 @@
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { FLOOR4_AREA_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW as VIEW, FLOOR4_ZONE_BOX as BOX, FLOOR4_ZONE_COLORS, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Layout, type Floor4Mapping } from "@/services/dashboard/floor4";
 import { floor4ZoneAt, FLOOR4_LABEL_MAX, FLOOR4_CATEGORY_MAX } from "@/services/dashboard/floor4";
@@ -38,6 +39,8 @@ const corner = (x: number, y: number): [number, number] => [Math.round(within(x,
  * each corner dragged, a corner added on a side, or a corner taken away. A zone that stays keeps its id, and so the mapping of its two readings.
  */
 export interface PlanEditFloor {
+  /** The floor as the rights are given for it ("5"); left out: the floor the window is drawn for (FloorContext). */
+  key?: string;
   name: string;
   planApi: string;
   imageApi: string;
@@ -52,6 +55,8 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
   const here = useFloor();
   const floor: PlanEditFloor | undefined = given ?? (here.record ? { name: here.name, planApi: `${here.api}/plan`, imageApi: `${here.api}/image`, firstImage: "", firstZones: [], maxZones: FLOOR4_ZONE_MAX } : undefined);
   const noFirst = !given && !!here.record;
+  // Without the Delete right only what was added in this window, and is not saved yet, can be taken out again.
+  const { remove: mayRemove } = useMayHere(given?.key);
   const maxZones = floor?.maxZones ?? FLOOR4_ZONE_MAX;
   // The zones and the equipment as the window opened with them.
   const [opened] = useState(() => ({ zones: draftsOf(layout.zones), equips: equipment ? equipDraftsOf(equipment) : [] }));
@@ -416,7 +421,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
                 <div className="flex items-center gap-2">
                   <input type="text" value={z.title} maxLength={FLOOR4_ZONE_NAME_MAX} autoFocus={!z.id && selected === z.key} placeholder="Type the name of the new zone…" aria-label={`Zone ${i + 1}: name`} data-testid={`f4-plan-name-${i}`} onChange={(e) => change(z.key, { title: e.target.value })} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13.5px] outline-none focus:border-[#2F55D4]" />
                   {z.id ? null : <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[11.5px] font-bold text-[#15803D]">NEW</span>}
-                  <button type="button" data-testid={`f4-plan-remove-${i}`} disabled={zones.length <= (noFirst ? 0 : 1)} onClick={() => { setError(""); if (drawing === z.key) setDrawing(null); setZones((all) => all.filter((o) => o.key !== z.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">Remove</button>
+                  {mayRemove || !z.id ? <button type="button" data-testid={`f4-plan-remove-${i}`} disabled={zones.length <= (noFirst ? 0 : 1)} onClick={() => { setError(""); if (drawing === z.key) setDrawing(null); setZones((all) => all.filter((o) => o.key !== z.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">Remove</button> : null}
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-[#646465]">
                   <span data-testid={`f4-plan-boundary-${i}`} className="mr-auto">{drawing === z.key ? `Boundary: ${z.area.length} corners so far` : z.area.length ? `Boundary: ${z.area.length} corners` : "No boundary"}</span>
@@ -436,7 +441,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
                 </div>
               </div>
             ))}
-            {noFirst ? null : <button type="button" data-testid="f4-plan-reset" onClick={() => { setError(""); setDrawing(null); setZones(draftsOf(floor?.firstZones ?? FLOOR4_LAYOUT.zones)); }} className="mt-1 cursor-pointer self-start rounded border border-[#CFD3D8] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Back to the first zones</button>}
+            {noFirst || !mayRemove ? null : <button type="button" data-testid="f4-plan-reset" onClick={() => { setError(""); setDrawing(null); setZones(draftsOf(floor?.firstZones ?? FLOOR4_LAYOUT.zones)); }} className="mt-1 cursor-pointer self-start rounded border border-[#CFD3D8] bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5]">Back to the first zones</button>}
             </div>
             {equipment && tab === "equipment" ? (
               <div data-testid="f4-plan-equipment" data-count={equips.length} className="flex min-w-0 flex-col gap-3">
@@ -457,7 +462,7 @@ export function Floor4PlanEdit({ layout, image, onImage, onSaved, onClose, floor
                           <div key={d.key} data-testid={`f4-plan-equip-${d.key}`} data-placed={d.x !== null} onFocus={() => setPicked(d.key)} className={`rounded-lg border px-2.5 py-2 ${picked === d.key ? "border-[#2F55D4] bg-[#F7F9FF]" : "border-[#E5E5E5]"}`}>
                             <div className="flex items-center gap-2">
                               <input type="text" value={d.label} maxLength={FLOOR4_LABEL_MAX} autoFocus={!d.label && picked === d.key} placeholder="Type the name…" aria-label={`${kind.name}: name`} data-testid={`f4-plan-equip-name-${d.key}`} onChange={(e) => setEquip(d.key, { label: e.target.value })} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2.5 py-1.5 text-[13.5px] outline-none focus:border-[#2F55D4]" />
-                              <button type="button" data-testid={`f4-plan-equip-remove-${d.key}`} onClick={() => { setError(""); setEquips((all) => all.filter((o) => o.key !== d.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]">Remove</button>
+                              {mayRemove || !opened.equips.some((o) => o.key === d.key) ? <button type="button" data-testid={`f4-plan-equip-remove-${d.key}`} onClick={() => { setError(""); setEquips((all) => all.filter((o) => o.key !== d.key)); }} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]">Remove</button> : null}
                             </div>
                             {d.group === "extras" ? <input type="text" value={d.category} maxLength={FLOOR4_CATEGORY_MAX} placeholder="Kind (for example: Pump, Panel)" aria-label={`${d.label || "Equipment"}: kind`} data-testid={`f4-plan-equip-category-${d.key}`} onChange={(e) => setEquip(d.key, { category: e.target.value })} className="mt-1.5 w-full rounded border border-[#CFD3D8] px-2.5 py-1 text-[12.5px] outline-none focus:border-[#2F55D4]" /> : null}
                             <div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-[#646465]">

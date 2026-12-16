@@ -9,7 +9,7 @@ import { pruneFloor4Mapping } from "@/services/dashboard/floor4Mapping";
  * with it. It writes this app's own settings only; nothing is sent to a device.
  */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as { zones?: unknown } | null;
@@ -17,7 +17,7 @@ export async function PUT(request: Request) {
     const mapping = pruneFloor4Mapping(session.organisation as string);
     return NextResponse.json({ success: true, data: { layout, mapping } }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    if (e instanceof LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    if (e instanceof LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: e.status });
     console.error("[floor4] could not save the floor plan:", (e as Error)?.message);
     return NextResponse.json({ success: false, error: "The floor plan could not be saved." }, { status: 500 });
   }

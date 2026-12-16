@@ -7,7 +7,7 @@ import { pruneFloor4Mapping } from "@/services/dashboard/floor4Mapping";
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const signedOut = () => NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
 const failed = (e: unknown, what: string) => {
-  if (e instanceof LayoutError || e instanceof DesignReadError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+  if (e instanceof LayoutError || e instanceof DesignReadError) return NextResponse.json({ success: false, error: e.message }, { status: e instanceof LayoutError ? e.status : 400 });
   console.error(`[design-zones] could not ${what}:`, (e as Error)?.message);
   return NextResponse.json({ success: false, error: `The zones could not be ${what === "read" ? "read from the picture" : "saved"}.` }, { status: 500 });
 };
@@ -18,7 +18,7 @@ const failed = (e: unknown, what: string) => {
  * check. Nothing is saved. A zone with the name of one the floor has keeps its id.
  */
 export async function POST() {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     const design = readFloorDesign(session.organisation);
@@ -38,7 +38,7 @@ export async function POST() {
  * the user drew them. A zone left out is taken away, with its mapping; the design's cards do not change.
  */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     const layout = saveDesignZones(session, await request.json().catch(() => null));

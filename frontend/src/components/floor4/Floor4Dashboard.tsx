@@ -88,7 +88,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   // A sub-user without Edit on this floor gets no editing button (the server refuses the change in any case).
-  const mayEdit = useMay(tool.key).edit;
+  const { edit: mayEdit, remove: mayRemove } = useMay(tool.key);
   const [layout, setLayout] = useState(initialLayout);
   const [image, setImage] = useState(initialImage);
   const [arranging, setArranging] = useState(false);
@@ -117,7 +117,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
   const [autoRead, setAutoRead] = useState(false);
   const untouched = !!floor && !!image && !design && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0;
   useEffect(() => {
-    if (!live || !untouched || !floor) return;
+    if (!live || !untouched || !floor || !mayEdit) return;
     const key = `bms-layout-read-${floor.id}`;
     try {
       if (sessionStorage.getItem(key)) return;
@@ -137,7 +137,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [live, untouched, floor, api]);
+  }, [live, untouched, floor, api, mayEdit]);
   // The zone whose pop-up (readings and trend chart) is open; it has its own period, as on the 5th floor.
   const [openZone, setOpenZone] = useState<CalloutId | null>(null);
   const closeZone = useCallback(() => setOpenZone(null), []);
@@ -509,10 +509,10 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
         <>
           {!design.sections.length && !design.areas.length ? (
             <div data-testid="design-plan-only" className="flex shrink-0 flex-wrap items-center gap-3 rounded bg-white px-4 py-2.5 text-[13.5px] text-[#40566D]">
-              <p className="min-w-0 flex-1">Only the floor plan was found in the uploaded picture: no card and no name could be read on it. Upload the picture of the floor’s dashboard design with <b>EDIT DESIGN</b>, build the layout by hand (zones and equipment), or start with the standard dashboard layout.</p>
+              <p className="min-w-0 flex-1">Only the floor plan was found in the uploaded picture: no card and no name could be read on it.{mayEdit ? <> Upload the picture of the floor’s dashboard design with <b>EDIT DESIGN</b>, {mayRemove ? "build the layout by hand (zones and equipment), " : ""}or start with the standard dashboard layout.</> : null}</p>
               {live && mayEdit ? (
                 <>
-                  <button type="button" data-testid="f4-design-off" disabled={starting} onClick={buildByHand} className={button}>Build it by hand</button>
+                  {mayRemove ? <button type="button" data-testid="f4-design-off" disabled={starting} onClick={buildByHand} className={button}>Build it by hand</button> : null}
                   <button type="button" data-testid="f4-template" disabled={starting} onClick={startStandard} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">{starting ? "Starting…" : "Use the standard dashboard layout"}</button>
                 </>
               ) : null}
@@ -577,7 +577,7 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           {showEnergy ? <EnergyCard energy={data.energy} onSourceClick={openRow} onBoxClick={openBox} /> : null}
           {floor && layout.zones.length === 0 && floor4EquipmentList(layout).length === 0 ? (
             <div data-testid="floor-no-equipment" className="rounded bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#40566D]">
-              <p>This floor has no zone and no equipment yet. Start with the standard dashboard layout (six zones, the energy, HVAC, AHU / CSU, VRV and Yoga cards and the plan drawing), or add your own with <b>EDIT FLOOR LAYOUT</b> and <b>EDIT LAYOUT</b>. Then map the devices and sensors with <b>EDIT</b>.</p>
+              <p>This floor has no zone and no equipment yet.{mayEdit ? <> Start with the standard dashboard layout (six zones, the energy, HVAC, AHU / CSU, VRV and Yoga cards and the plan drawing), or add your own with <b>EDIT FLOOR LAYOUT</b> and <b>EDIT LAYOUT</b>. Then map the devices and sensors with <b>EDIT</b>.</> : null}</p>
               {live && mayEdit ? <button type="button" data-testid="f4-template" disabled={starting} onClick={startStandard} className="mt-2 cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">{starting ? "Starting…" : "Use the standard dashboard layout"}</button> : null}
               {startError ? <p role="alert" data-testid="f4-template-error" className="mt-2 text-[#B42318]">{startError}</p> : null}
             </div>
@@ -585,16 +585,17 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
           {/* A card is shown for the equipment the floor has. (The 4th floor has at least one of each.) */}
           {hvac.meters.length ? <HvacCard hvac={data.hvac} onMeterClick={openMeter} /> : null}
           {layout.ahuCsu.length ? <Floor4AhuCard layout={layout} values={values} live={live} onOpen={openAhu} /> : null}
-          {layout.vrv.length ? <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} /> : null}
+          {layout.vrv.length ? <Floor4VrvCard layout={layout} units={vrvUnits} onOpen={openVrv} setPoints={setPoints} onSetPoint={keepSetPoint} readOnly={!mayEdit} /> : null}
           {!layout.yoga.length ? null : yogaShown ? <YogaCard locations={yogaShown} live={live} historyApi={`${api}/yoga-off-history`} className="lg:flex-[248]" /> : <Floor4YogaCard layout={layout} values={values} onOpen={openYoga} />}
         </div>}
       </div>
       )}
-      {zoning && designPlan ? <DesignZonesEdit api={api} name={info.name} design={designPlan} image={image} onImage={onImage} onSaved={onDesignSaved} onClose={() => setZoning(false)} /> : null}
-      {designing ? <DesignEdit api={api} name={info.name} design={design} onSaved={onDesignSaved} onClose={() => setDesigning(false)} /> : null}
-      {editing ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} picked={selection} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onElements={setElementView} onClose={() => setEditing(false)} /> : null}
+      {/* An editing window closes too when Edit is taken back while it is open. */}
+      {zoning && designPlan && mayEdit ? <DesignZonesEdit api={api} name={info.name} design={designPlan} image={image} onImage={onImage} onSaved={onDesignSaved} onClose={() => setZoning(false)} /> : null}
+      {designing && mayEdit ? <DesignEdit api={api} name={info.name} design={design} onSaved={onDesignSaved} onClose={() => setDesigning(false)} /> : null}
+      {editing && mayEdit ? <Floor4Edit start={floor && !design ? "info" : "mapping"} layout={layout} mapping={mapping} image={image} picked={selection} onImage={onImage} onSaved={onSaved} onEquipment={() => { announceFloorChange(level); setAhuRead((n) => n + 1); }} onElements={setElementView} onClose={() => setEditing(false)} /> : null}
       {zoneOpenId && zoneConfig ? <ZoneDetail key={zoneOpenId} zone={zoneOpenId as CalloutId} config={zoneConfig} source={`${api}/zone-trend`} live={live && zoneConfig.sensors.length > 0} onClose={closeZone} /> : null}
-      {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} /> : null}
+      {vrvShown ? <UnitDetail key={openVrvUnit} unit={vrvShown} live={live} onClose={closeVrv} setPoint={setPoints[`f4-${openVrvUnit}`] ?? SET_POINT_DEFAULT} readOnly={!mayEdit} /> : null}
       {ahuShown ? (
         <AhuDetail key={ahuShown.id} title={ahuShown.label} place={info.name} item={{ label: ahuShown.label, state: null, tone: "neutral" }} run={ahus.runs[ahuShown.id]} live={live} trendApi={`${api}/ahu-trend`} unitId={ahuShown.id} onClose={closeAhu} />
       ) : null}
@@ -630,8 +631,8 @@ export function Floor4Dashboard({ timeSettings = DEFAULT_TIME_PICKER, base, live
       ) : null}
       {trendOpen ? <Floor4TrendDetail key={trendOpen.parts.map((p) => p[0]).join(",")} title={trendOpen.title} lines={trendLines} live={live} start={trendOpen.parts.length === 1 ? ownTime(trendOpen.parts[0][0])?.selection : undefined} onClose={closeTrend} /> : null}
       {popupOpen && popupShown?.image ? <ElementPopupView key={popupOpen} element={{ id: popupOpen, name: widgets.find((w) => w.id === popupOpen)?.name ?? popupOpen }} popup={popupShown} selection={selection} live={live} onClose={closePopup} /> : null}
-      {planning ? <Floor4PlanEdit layout={layout} equipment={layout} autoRead={autoRead} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => { setPlanning(false); setAutoRead(false); }} /> : null}
-      {arranging ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
+      {planning && mayEdit ? <Floor4PlanEdit layout={layout} equipment={layout} autoRead={autoRead} image={image} onImage={onImage} onSaved={onLayoutSaved} onClose={() => { setPlanning(false); setAutoRead(false); }} /> : null}
+      {arranging && mayEdit ? <Floor4LayoutEdit layout={layout} onSaved={onLayoutSaved} onClose={() => setArranging(false)} /> : null}
     </div>
     </FloorProvider>
   );

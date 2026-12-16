@@ -5,6 +5,7 @@ import { endExpiredSession } from "@/auth/dal";
 import { floor5ConfigFor } from "@/services/dashboard/floor5Store";
 import { getSession } from "@/auth/session";
 import { UpsDashboard } from "@/components/ups/UpsDashboard";
+import { onlyWithDashboard } from "@/security/pageGuard";
 import { getUpsDetail, upsUnit } from "@/services/dashboard/upsData";
 import type { UpsDetail } from "@/services/dashboard/ups";
 import { IOsenseError } from "@/services/iosense";
@@ -15,6 +16,7 @@ import { IOsenseError } from "@/services/iosense";
  */
 async function UpsLoader({ params }: { params: Promise<{ unit: string }> }) {
   const { unit: id } = await params;
+  await onlyWithDashboard("5");
   if (!upsUnit(id)) notFound();
   const session = await getSession();
   // Live values: always read at request time.

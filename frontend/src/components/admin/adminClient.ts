@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Access } from "@/security/grants";
+import { allows, opensSurface, type Access, type Need } from "@/security/grants";
 import type { SubUser } from "@/security/subUsers";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
 
@@ -45,12 +45,24 @@ export interface IOsensePeople {
 export function summary(access: Access, locations: LocationOverview[]): string {
   const parts = locations
     .map((l) => {
-      const place = access[l.id];
-      const seen = l.floors.filter((f) => ((place?.floors[f.key] ?? place?.all)?.view ?? false)).length;
-      return seen ? `${l.name} · ${seen === l.floors.length && place?.all.view ? "all floors" : `${seen} ${seen === 1 ? "floor" : "floors"}`}` : place?.all.view ? `${l.name}` : "";
+      const whole = allows(access, l.id, null, "view");
+      const seen = l.floors.filter((f) => allows(access, l.id, f.key, "view")).length;
+      return seen ? `${l.name} · ${seen === l.floors.length && whole ? "all floors" : `${seen} ${seen === 1 ? "floor" : "floors"}`}` : whole ? `${l.name}` : "";
     })
     .filter(Boolean);
   return parts.length ? parts.join(", ") : "No access yet";
+}
+
+const RIGHTS: [Need, string][] = [["view", "View"], ["edit", "Edit"], ["delete", "Delete"]];
+/** What an access lets a person do, in words: for each location they can open, the ways into it and each floor with its rights. */
+export function assigned(access: Access, locations: LocationOverview[]): { id: string; name: string; ways: string; floors: { key: string; name: string; rights: string }[] }[] {
+  const rights = (id: string, floor: string | null) => RIGHTS.filter(([need]) => allows(access, id, floor, need)).map(([, label]) => label).join(", ");
+  return locations.flatMap((l) => {
+    const ways = [opensSurface(access, l.id, "dashboard") ? "Dashboard" : "", opensSurface(access, l.id, "threeD") ? "3D View" : ""].filter(Boolean).join(", ");
+    if (!ways) return [];
+    const floors = l.floors.map((f) => ({ key: f.key, name: f.name, rights: rights(l.id, f.key) })).filter((f) => f.rights);
+    return [{ id: l.id, name: l.name, ways, floors: floors.length ? floors : [{ key: "all", name: "Whole location", rights: rights(l.id, null) }] }];
+  });
 }
 
 /** The master account's sub-users from IOsense; reload() asks IOsense again, reload(true) only rebuilds the list (with the access as it is now) from the last reading. */

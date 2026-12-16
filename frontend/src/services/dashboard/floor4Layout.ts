@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { floorOfKey } from "./floors";
+import { layoutElements, NO_DELETE_STATUS, refusedDeletion, type Saver } from "./keptElements";
 import { DESIGN_AREA_MAX, DESIGN_KINDS, DESIGN_LABEL_MAX, DESIGN_OUTLINE_MAX, DESIGN_READINGS, legendAfter, type DesignArea, type DesignBox, type DesignSlot, type DesignZone, type FloorDesign } from "./design";
 import { applyFloor4Custom, floor4Custom, floor4EquipmentList, FLOOR4_CATEGORY_MAX, FLOOR4_EXTRA_MAX, FLOOR4_AREA_MAX, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, FLOOR4_LAYOUT, FLOOR4_PLAN_VIEW, FLOOR4_ZONE_BOX, FLOOR4_ZONE_MAX, FLOOR4_ZONE_NAME_MAX, type Floor4Custom, type Floor4Extra, type Floor4Item, type Floor4Layout, type Floor4Place, type Floor4Zone } from "./floor4";
 
@@ -55,7 +56,15 @@ function writeOrg(organisation: string, change: (old: SavedOrg) => SavedOrg) {
   renameSync(/* turbopackIgnore: true */ draft, target);
 }
 
-export class LayoutError extends Error {}
+export class LayoutError extends Error {
+  constructor(
+    message: string,
+    /** The status of the answer: 403 when the person may not delete (keptElements.ts). */
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 const FIRST = floor4Custom();
 /**
@@ -318,6 +327,12 @@ function cleanPlaces(raw: unknown, layout: Floor4Layout, strict: boolean): Recor
   return places;
 }
 
+/** Refuses a save that would take an element off the floor when the person has not the Delete right. */
+function keep(session: Saver, before: Floor4Layout, after: Floor4Layout) {
+  const why = refusedDeletion(session, layoutElements(before), layoutElements(after));
+  if (why) throw new LayoutError(why, NO_DELETE_STATUS);
+}
+
 /**
  * The zones, lists and places are a floor's layout built by hand. A floor drawn from a design with cards
  * is changed with EDIT DESIGN, so they are refused there; a floor whose design is its plan alone (no card)
@@ -334,12 +349,13 @@ function byHand(organisation: string): Partial<SavedOrg> {
  * Saves where the equipment stands on the plan, and the equipment with no dashboard card (EDIT FLOOR
  * LAYOUT). `extras` left out keeps the saved ones. Names and places only: no device, sensor or mapping is read or changed.
  */
-export function saveFloor4Places(session: { organisation?: string }, sent: { places?: unknown; extras?: unknown }): Floor4Layout {
+export function saveFloor4Places(session: Saver, sent: { places?: unknown; extras?: unknown }): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the floor layout cannot be saved. Sign in again with a new SSO token.");
   const drop = byHand(session.organisation);
   const layout = readFloor4Layout(session.organisation);
   const extras = sent.extras === undefined ? layout.extras : cleanExtras(sent.extras, true);
   const places = cleanPlaces(sent.places ?? {}, { ...layout, design: null, extras }, true);
+  keep(session, layout, { ...layout, design: null, extras });
   writeOrg(session.organisation, (old) => ({ ...old, ...drop, extras, places }));
   return readFloor4Layout(session.organisation);
 }
@@ -353,19 +369,23 @@ export function keepFloor4Detected(organisation: string, detected: unknown) {
 }
 
 /** Saves the zones of the floor plan an organisation's user sent, and gives the layout with them. */
-export function saveFloor4Zones(session: { organisation?: string }, sent: unknown): Floor4Layout {
+export function saveFloor4Zones(session: Saver, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the floor plan cannot be saved. Sign in again with a new SSO token.");
   const drop = byHand(session.organisation);
-  const zones = cleanZones(sent, readFloor4Layout(session.organisation).zones, true, added(session.organisation)) as Floor4Zone[];
+  const layout = readFloor4Layout(session.organisation);
+  const zones = cleanZones(sent, layout.zones, true, added(session.organisation)) as Floor4Zone[];
+  keep(session, layout, { ...layout, design: null, zones: zones as Floor4Layout["zones"] });
   writeOrg(session.organisation, (old) => ({ ...old, ...drop, zones }));
   return readFloor4Layout(session.organisation);
 }
 
 /** Saves the lists an organisation's user sent, and gives the layout made from them. */
-export function saveFloor4Layout(session: { organisation?: string }, sent: unknown): Floor4Layout {
+export function saveFloor4Layout(session: Saver, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the layout cannot be saved. Sign in again with a new SSO token.");
   const drop = byHand(session.organisation);
-  const custom = clean(sent, floor4Custom(readFloor4Layout(session.organisation)), true, added(session.organisation)) as Floor4Custom;
+  const layout = readFloor4Layout(session.organisation);
+  const custom = clean(sent, floor4Custom(layout), true, added(session.organisation)) as Floor4Custom;
+  keep(session, layout, { ...applyFloor4Custom(custom, layout.zones), extras: layout.extras });
   writeOrg(session.organisation, (old) => ({ ...old, ...drop, custom }));
   return readFloor4Layout(session.organisation);
 }
@@ -396,9 +416,12 @@ export function startFloorFromStandard(session: { organisation?: string }): { la
  * The floor's own lists, zones and equipment places go: the design is its whole layout. Names and layout
  * only: no device, sensor or mapping is read or changed here.
  */
-export function saveFloorDesign(session: { organisation?: string }, design: FloorDesign, picture: Buffer): Floor4Layout {
+export function saveFloorDesign(session: Saver, design: FloorDesign, picture: Buffer): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the design cannot be saved. Sign in again with a new SSO token.");
   if (!added(session.organisation)) throw new LayoutError("Only a floor that was added can be drawn from a design.");
+  const now = readFloor4Layout(session.organisation);
+  // A floor that is still empty (only the headline cards every new floor starts with) loses nothing by its first design.
+  if (now.design || now.zones.length || floor4EquipmentList(now).length) keep(session, now, { ...now, design });
   saveFloor4Image(session, picture);
   writeOrg(session.organisation, (old) => ({ ...old, design, custom: undefined, zones: [], places: {}, extras: [], detected: undefined }));
   return readFloor4Layout(session.organisation);
@@ -408,12 +431,13 @@ export function saveFloorDesign(session: { organisation?: string }, design: Floo
  * Changes a floor's design as its user checked it: the names of its cards, tiles and plan names, what
  * each card's tiles are, and which of them stay. Places and colours stay as the design draws them.
  * `sent` is { sections: [{ id, title, kind, items: [{ id, label }], notes: [{ id, text }] }], areas: [{ id, name }] }:
- * a card, tile or name that is left out is taken away. `notes` are the headings of a table or a unit: the places under
+ * a card, tile or name that is left out is taken away (which needs the Delete right). `notes` are the headings of a table or a unit: the places under
  * a heading that is changed (or a tile that is the unit of others) take its new name, and keep their id and mapping.
  */
-export function editFloorDesign(session: { organisation?: string }, sent: unknown): Floor4Layout {
+export function editFloorDesign(session: Saver, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the design cannot be saved. Sign in again with a new SSO token.");
-  const design = readFloor4Layout(session.organisation).design;
+  const floor = readFloor4Layout(session.organisation);
+  const { design } = floor;
   if (!design) throw new LayoutError("This floor is not drawn from a design. Upload a design first.");
   const body = (typeof sent === "object" && sent !== null ? sent : {}) as { sections?: unknown; areas?: unknown };
   if (!Array.isArray(body.sections) || !Array.isArray(body.areas)) throw new LayoutError("Send the design's cards and plan names as lists.");
@@ -446,6 +470,7 @@ export function editFloorDesign(session: { organisation?: string }, sent: unknow
     return [{ ...s, title, kind, items, ...(notes ? { notes } : {}) }];
   });
   const areas = design.areas.flatMap((a) => (sentAreas.has(a.id) ? [{ ...a, name: named(sentAreas.get(a.id)?.name, "name on the plan") }] : []));
+  keep(session, floor, { ...floor, design: { ...design, sections, areas } });
   writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, sections, areas, legend: legendAfter(design, areas) } }));
   return readFloor4Layout(session.organisation);
 }
@@ -454,11 +479,12 @@ export function editFloorDesign(session: { organisation?: string }, sent: unknow
  * Saves the zones of a design floor as the user drew them (EDIT FLOOR LAYOUT): `sent` is { areas: [{ id, name, box,
  * zone: { color, outline }, slots: { temperature: { box, textX }, humidity }, showName }] }, in the design's units.
  * An area sent with the id of one of the design's areas keeps it, and with it its mapping; one left out is taken
- * away. The cards and tiles of the design do not change. Layout only: no device or sensor is read or changed.
+ * away (which needs the Delete right). The cards and tiles of the design do not change. Layout only: no device or sensor is read or changed.
  */
-export function saveDesignZones(session: { organisation?: string }, sent: unknown): Floor4Layout {
+export function saveDesignZones(session: Saver, sent: unknown): Floor4Layout {
   if (!session.organisation) throw new LayoutError("Your organisation is not known, so the zones cannot be saved. Sign in again with a new SSO token.");
-  const design = readFloor4Layout(session.organisation).design;
+  const floor = readFloor4Layout(session.organisation);
+  const { design } = floor;
   if (!design) throw new LayoutError("This floor is not drawn from a design. Upload a design first.");
   const list = (typeof sent === "object" && sent !== null ? (sent as { areas?: unknown }).areas : undefined) as unknown;
   if (!Array.isArray(list)) throw new LayoutError("Send the zones as a list.");
@@ -474,6 +500,7 @@ export function saveDesignZones(session: { organisation?: string }, sent: unknow
     used.add(id);
     return areaShape({ id, name, box: e.box as DesignBox, zone: e.zone, slots: e.slots, showName: e.showName === true }, design.frame, true) as DesignArea;
   });
+  keep(session, floor, { ...floor, design: { ...design, areas } });
   writeOrg(session.organisation, (old) => ({ ...old, design: { ...design, areas, legend: legendAfter(design, areas) } }));
   return readFloor4Layout(session.organisation);
 }

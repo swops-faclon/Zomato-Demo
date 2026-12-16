@@ -37,7 +37,7 @@ const WALLS: { id: WallKind; label: string }[] = [{ id: "outer", label: "Outer w
 const kinds = <T extends string>(list: { kind: T; label: string }[]) => list.map((k) => ({ id: k.kind, label: k.label }));
 
 /** The properties of what is selected on the plan. `set` records one step that Undo takes back. */
-export function PartPanel({ model, selected, corner, onSet, onRemove, onSelect }: { model: FloorModel; selected: Part[]; corner: number | null; onSet: (next: FloorModel) => void; onRemove: () => void; onSelect: (parts: Part[]) => void }) {
+export function PartPanel({ model, selected, corner, removable, mayRemove, onSet, onRemove, onSelect }: { model: FloorModel; selected: Part[]; corner: number | null; /** What is selected may be taken away. */ removable: boolean; /** The person has the Delete right on this floor. */ mayRemove: boolean; onSet: (next: FloorModel) => void; onRemove: () => void; onSelect: (parts: Part[]) => void }) {
   const m = metres(model);
   if (selected.length > 1) {
     const count = new Map<string, number>();
@@ -47,7 +47,7 @@ export function PartPanel({ model, selected, corner, onSet, onRemove, onSelect }
         <h3>{selected.length} things selected</h3>
         <p>{[...count].map(([name, n]) => `${name}: ${n}`).join(" · ")}</p>
         <p>Drag one of them to move them all.</p>
-        <button type="button" className="me-danger" data-testid="me-remove" onClick={onRemove}>Remove them</button>
+        {removable ? <button type="button" className="me-danger" data-testid="me-remove" onClick={onRemove}>Remove them</button> : null}
       </section>
     );
   }
@@ -88,7 +88,7 @@ export function PartPanel({ model, selected, corner, onSet, onRemove, onSelect }
         <Choice<RoomKind> label="Use" id="me-room-kind" value={room.kind} list={kinds(ROOM_KINDS)} onSet={(v) => set({ kind: v })} />
         <NumberBox label="Width (about)" id="me-room-w" value={w * m} min={0.5} max={200} onSet={(v) => onSet(sizeRoom(model, part.id, v / m, d))} />
         <NumberBox label="Depth (about)" id="me-room-d" value={d * m} min={0.5} max={200} onSet={(v) => onSet(sizeRoom(model, part.id, w, v / m))} />
-        {inside ? <button type="button" className="me-plain" data-testid="me-room-clear" onClick={() => onSet(clearRoom(model, part.id))}>Take its furniture and people out ({inside})</button> : null}
+        {inside && mayRemove ? <button type="button" className="me-plain" data-testid="me-room-clear" onClick={() => onSet(clearRoom(model, part.id))}>Take its furniture and people out ({inside})</button> : null}
         {corner !== null && room.outline.length > 3 ? <button type="button" className="me-plain" onClick={() => onSet(removeCorner(model, part, corner))}>Remove this corner</button> : null}
       </>
     );
@@ -131,7 +131,7 @@ export function PartPanel({ model, selected, corner, onSet, onRemove, onSelect }
         <NumberBox label="Width" id="me-box-w" value={box.w * m} min={0.2} max={60} onSet={(v) => set({ w: v / m })} />
         <NumberBox label="Depth" id="me-box-d" value={box.d * m} min={0.2} max={60} onSet={(v) => set({ d: v / m })} />
         {k === "stairs" ? <Choice<"x" | "y"> label="Steps lie" id="me-stairs-along" value={(e as FloorModel["stairs"][number]).along} list={[{ id: "x", label: "Left to right" }, { id: "y", label: "Top to bottom" }]} onSet={(v) => set({ along: v })} /> : null}
-        {k === "table" && box.kind !== "cabinet" ? <button type="button" className="me-plain" onClick={() => onSet({ ...model, seats: [...model.seats.filter((s) => s.table !== box.id), ...chairsFor(model, box, true)] })}>Set its chairs again</button> : null}
+        {k === "table" && box.kind !== "cabinet" && mayRemove ? <button type="button" className="me-plain" onClick={() => onSet({ ...model, seats: [...model.seats.filter((s) => s.table !== box.id), ...chairsFor(model, box, true)] })}>Set its chairs again</button> : null}
       </>
     );
   }
@@ -139,7 +139,7 @@ export function PartPanel({ model, selected, corner, onSet, onRemove, onSelect }
     <section className="me-box" data-testid="me-part" data-count={1} data-kind={k}>
       <h3>{PART_LABEL[k]}</h3>
       {fields}
-      <button type="button" className="me-danger" data-testid="me-remove" onClick={onRemove}>Remove this {PART_LABEL[k].toLowerCase()}</button>
+      {removable ? <button type="button" className="me-danger" data-testid="me-remove" onClick={onRemove}>Remove this {PART_LABEL[k].toLowerCase()}</button> : null}
     </section>
   );
 }
@@ -193,11 +193,11 @@ export function EquipmentPanel({ tree, zones, places, model, names, placing, sel
   );
 }
 
-export function ZonesPanel({ zones, places, tree, names, canEdit, onEdit }: { zones: ModelZone[]; places: Record<string, EquipmentPlace>; tree: FloorTree; names: Record<string, string>; canEdit: boolean; onEdit: () => void }) {
+export function ZonesPanel({ zones, places, tree, names, canEdit, mayRemove, onEdit }: { zones: ModelZone[]; places: Record<string, EquipmentPlace>; tree: FloorTree; names: Record<string, string>; canEdit: boolean; mayRemove: boolean; onEdit: () => void }) {
   return (
     <>
       <p className="me-hint">The zones are those of the floor’s main dashboard, so both pages always have the same ones.</p>
-      <button type="button" className="me-strong" data-testid="me-edit-zones" disabled={!canEdit} onClick={onEdit}>Draw, rename, add or remove zones</button>
+      <button type="button" className="me-strong" data-testid="me-edit-zones" disabled={!canEdit} onClick={onEdit}>{mayRemove ? "Draw, rename, add or remove zones" : "Draw, rename or add zones"}</button>
       {zones.length ? null : <p className="me-empty">No zone yet. Draw the zones of this floor before you publish its model.</p>}
       {zones.map((z) => {
         const mine = tree.equipment.filter((e) => places[e.id]?.zone === z.id);
@@ -215,7 +215,7 @@ export function ZonesPanel({ zones, places, tree, names, canEdit, onEdit }: { zo
 }
 
 const COUNT_LABEL: [keyof ModelCounts, string][] = [["zones", "Zones"], ["rooms", "Rooms"], ["walls", "Walls and partitions"], ["doors", "Doors"], ["columns", "Columns"], ["stairs", "Stairs"], ["lifts", "Lifts"], ["tables", "Tables and desks"], ["seats", "Chairs"], ["people", "People"]];
-export function CheckPanel({ model, zones, view, busy, onReadAgain, onPicture }: { model: FloorModel; zones: ModelZone[]; view: FloorModelView; busy: boolean; onReadAgain: () => void; onPicture: (file: File) => void }) {
+export function CheckPanel({ model, zones, view, busy, mayRead, onReadAgain, onPicture }: { model: FloorModel; zones: ModelZone[]; view: FloorModelView; busy: boolean; /** Reading again takes the place of the draft, so it is the Delete right's. */ mayRead: boolean; onReadAgain: () => void; onPicture: (file: File) => void }) {
   const counts = countModel(model, zones.length);
   const [sure, setSure] = useState(false);
   const { report } = view;
@@ -239,26 +239,26 @@ export function CheckPanel({ model, zones, view, busy, onReadAgain, onPicture }:
           Add another picture
           <input type="file" data-testid="me-picture" accept="image/png,image/jpeg,image/svg+xml" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onPicture(file); }} />
         </label>
-        {sure ? (
+        {!mayRead ? null : sure ? (
           <div className="me-row">
             <button type="button" className="me-danger" data-testid="me-read-yes" disabled={busy} onClick={() => { setSure(false); onReadAgain(); }}>Yes, read it again</button>
             <button type="button" className="me-plain" onClick={() => setSure(false)}>No</button>
           </div>
         ) : <button type="button" className="me-plain" data-testid="me-read" disabled={busy} onClick={() => setSure(true)}>Read the floor’s picture again</button>}
-        {sure ? <p className="me-warn">The new reading takes the place of the draft. The published model and the places of the equipment stay.</p> : null}
+        {mayRead && sure ? <p className="me-warn">The new reading takes the place of the draft. The published model and the places of the equipment stay.</p> : null}
       </section>
     </>
   );
 }
 
-export function HistoryPanel({ view, busy, onRestore }: { view: FloorModelView; busy: boolean; onRestore: (version: number) => void }) {
+export function HistoryPanel({ view, busy, mayRestore, onRestore }: { view: FloorModelView; busy: boolean; /** An earlier version takes the place of the draft and of what was added since, so it is the Delete right's. */ mayRestore: boolean; onRestore: (version: number) => void }) {
   if (!view.history?.length) return <p className="me-empty">Nothing is published yet. Every published version is kept here, the last ten.</p>;
   return view.history.map((h) => (
     <div key={h.version} className="me-zone" data-testid={`me-version-${h.version}`}>
       <b>Version {h.version}{h.version === view.version ? " · published" : ""}</b>
       <small>{new Date(h.at).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} · {h.how === "read" ? "read from the picture" : `edited${h.by ? ` by ${h.by}` : ""}`}</small>
       <small>{h.counts.zones} zones · {h.counts.rooms} rooms · {h.counts.walls} walls · {h.counts.tables} tables · {h.counts.people} people</small>
-      {h.version === view.version && !view.waiting ? null : h.earlier ? <small>Of an earlier picture of the floor</small> : <button type="button" className="me-plain" disabled={busy} data-testid={`me-restore-${h.version}`} onClick={() => onRestore(h.version)}>Bring this version back as a draft</button>}
+      {!mayRestore || (h.version === view.version && !view.waiting) ? null : h.earlier ? <small>Of an earlier picture of the floor</small> : <button type="button" className="me-plain" disabled={busy} data-testid={`me-restore-${h.version}`} onClick={() => onRestore(h.version)}>Bring this version back as a draft</button>}
     </div>
   ));
 }

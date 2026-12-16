@@ -3,6 +3,7 @@
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { sameDraft } from "@/components/editing/sameDraft";
 import { useFloor } from "@/components/floors/FloorContext";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { useState } from "react";
 import { floor4Custom, FLOOR4_GROUPS, FLOOR4_LABEL_MAX, type Floor4Group, type Floor4Layout, type Floor4Mapping, type KpiKind } from "@/services/dashboard/floor4";
 
@@ -25,6 +26,8 @@ const small = "cursor-pointer rounded border border-[#CFD3D8] bg-white px-1.5 py
  */
 export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4Layout; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping) => void; onClose: () => void }) {
   const { api, name: floorName, record } = useFloor();
+  // Without the Delete right only a piece added in this window, not saved yet, can be taken out again.
+  const { remove: mayRemove } = useMayHere();
   // An added floor has only the equipment that is installed on it: a list (but the headline cards) can be empty.
   const least = (key: Floor4Group) => (record && key !== "kpis" ? 0 : 1);
   // The lists as the window opened with them.
@@ -115,9 +118,11 @@ export function Floor4LayoutEdit({ layout, onSaved, onClose }: { layout: Floor4L
               </select>
             ) : null}
             {d.id ? null : <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[11.5px] font-bold text-[#15803D]">NEW</span>}
-            <button type="button" data-testid={`f4-layout-remove-${key}-${i}`} disabled={list.length <= least(key)} title={list.length <= least(key) ? `Keep at least one ${group.one}` : undefined} onClick={() => change(key, (old) => old.filter((o) => o.key !== d.key))} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">
-              Remove
-            </button>
+            {mayRemove || !d.id ? (
+              <button type="button" data-testid={`f4-layout-remove-${key}-${i}`} disabled={list.length <= least(key)} title={list.length <= least(key) ? `Keep at least one ${group.one}` : undefined} onClick={() => change(key, (old) => old.filter((o) => o.key !== d.key))} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">
+                Remove
+              </button>
+            ) : null}
           </div>
         ))}
       </div>

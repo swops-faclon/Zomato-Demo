@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { DESIGN_KINDS, DESIGN_LABEL_MAX, itemName, type DesignKind, type FloorDesign } from "@/services/dashboard/design";
 import type { Floor4Layout, Floor4Mapping } from "@/services/dashboard/floor4";
 
@@ -27,6 +28,8 @@ const draftOf = (design: FloorDesign | null): Draft => ({
  */
 export function DesignEdit({ api, name, design, onSaved, onClose }: { api: string; name: string; design: FloorDesign | null; onSaved: (layout: Floor4Layout, mapping: Floor4Mapping, image?: string | null) => void; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(design));
+  // Edit does not delete: cards, tiles and names are taken off the page by a person with the Delete right only.
+  const { remove: mayRemove } = useMayHere();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"" | "reading" | "saving">("");
   const [error, setError] = useState("");
@@ -145,7 +148,7 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
                   <div key={s.id} data-testid={`design-edit-card-${s.id}`} className="rounded border border-[#CBD5E2] p-3">
                     <div className="flex items-center gap-2">
                       <input aria-label="Card title" data-testid={`design-edit-title-${s.id}`} value={s.title} maxLength={DESIGN_LABEL_MAX} onChange={(e) => setSection(s.id, { title: e.target.value })} className={`${field} font-semibold`} />
-                      <button type="button" data-testid={`design-edit-drop-card-${s.id}`} onClick={() => setDraft((d) => ({ ...d, sections: d.sections.filter((x) => x.id !== s.id) }))} className={small} title="Take this card off the page">Remove</button>
+                      {mayRemove ? <button type="button" data-testid={`design-edit-drop-card-${s.id}`} onClick={() => setDraft((d) => ({ ...d, sections: d.sections.filter((x) => x.id !== s.id) }))} className={small} title="Take this card off the page">Remove</button> : null}
                     </div>
                     <select aria-label="What the tiles are" data-testid={`design-edit-kind-${s.id}`} value={s.kind} onChange={(e) => setSection(s.id, { kind: e.target.value as DesignKind })} className={`${field} mt-2 text-[12.5px]`}>
                       {DESIGN_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
@@ -166,7 +169,7 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
                         <li key={i.id} className="flex items-center gap-2">
                           {i.group && !i.bare ? <span className="shrink-0 text-[12.5px] text-[#40566D]">{i.group} ·</span> : null}
                           {i.bare ? <span data-testid={`design-edit-item-${i.id}`} className="min-w-0 flex-1 truncate px-1 text-[13px]">{itemName(i)}</span> : <input aria-label="Tile name" data-testid={`design-edit-item-${i.id}`} value={i.label} maxLength={DESIGN_LABEL_MAX} onChange={(e) => setSection(s.id, { items: s.items.map((x) => (x.id === i.id ? { ...x, label: e.target.value } : x)) })} className={field} />}
-                          <button type="button" aria-label={`Remove ${itemName(i)}`} onClick={() => setSection(s.id, { items: s.items.filter((x) => x.id !== i.id) })} className={small}>✕</button>
+                          {mayRemove ? <button type="button" aria-label={`Remove ${itemName(i)}`} onClick={() => setSection(s.id, { items: s.items.filter((x) => x.id !== i.id) })} className={small}>✕</button> : null}
                         </li>
                       ))}
                     </ul>
@@ -180,7 +183,7 @@ export function DesignEdit({ api, name, design, onSaved, onClose }: { api: strin
                 {draft.areas.map((a) => (
                   <li key={a.id} className="flex items-center gap-2">
                     <input aria-label="Name on the plan" data-testid={`design-edit-area-${a.id}`} value={a.name} maxLength={DESIGN_LABEL_MAX} onChange={(e) => setDraft((d) => ({ ...d, areas: d.areas.map((x) => (x.id === a.id ? { ...x, name: e.target.value } : x)) }))} className={field} />
-                    <button type="button" aria-label={`Remove ${a.name}`} onClick={() => setDraft((d) => ({ ...d, areas: d.areas.filter((x) => x.id !== a.id) }))} className={small}>✕</button>
+                    {mayRemove ? <button type="button" aria-label={`Remove ${a.name}`} onClick={() => setDraft((d) => ({ ...d, areas: d.areas.filter((x) => x.id !== a.id) }))} className={small}>✕</button> : null}
                   </li>
                 ))}
               </ul>

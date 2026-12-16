@@ -1,0 +1,16 @@
+import "server-only";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { can, opens, viewerOf } from "./viewer";
+import { HOME_LOCATION } from "@/services/dashboard/locations";
+
+/**
+ * For a page that belongs to one of the built-in floors' dashboards but has an address of its own (the UPS pages are
+ * the 5th floor's): a sub-user who may not see that dashboard is sent to the locations page. The route guard (proxy.ts)
+ * asks the same before the page is reached; the page asks again, so no way of writing its address gets round it.
+ */
+export async function onlyWithDashboard(floor: "4" | "5"): Promise<void> {
+  const store = await cookies();
+  const viewer = viewerOf((name) => store.get(name)?.value);
+  if (viewer?.kind === "blocked" || (viewer?.kind === "sub" && !(can(viewer, HOME_LOCATION, floor, "view") && opens(viewer, HOME_LOCATION, "dashboard")))) redirect("/?denied=1");
+}

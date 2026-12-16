@@ -13,13 +13,13 @@ import { DetectError, detectConfigured, detectFloor, readDetected } from "@/serv
 export const maxDuration = 300;
 
 export async function GET() {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   return NextResponse.json({ success: true, data: { configured: detectConfigured(), detected: readDetected(session.organisation) } }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST() {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     const detected = await detectFloor(session);

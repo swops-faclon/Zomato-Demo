@@ -357,12 +357,17 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   expect((await app.json()).error).toContain("IOsense SSO only");
   // Access: all of Mumbai to view, one floor of Bangalore to edit.
   await page.getByTestId("access-mumbai-all-view").check();
-  // Mumbai: the dashboards only, not the 3D view. Bangalore: both.
-  await expect(page.getByTestId("access-mumbai-threeD")).toBeChecked();
-  await page.getByTestId("access-mumbai-threeD").uncheck();
+  // Mumbai: the dashboards only. The 3D view is given by its own tick, so it is not there by itself. Bangalore: both.
+  await expect(page.getByTestId("access-mumbai-dashboard")).toBeChecked();
+  await expect(page.getByTestId("access-mumbai-threeD")).not.toBeChecked();
   await expect(page.getByTestId("access-bangalore-dashboard")).toBeChecked();
+  await page.getByTestId("access-bangalore-threeD").check();
+  // Edit gives Edit only: the table says that it needs View, and View is ticked by the master user.
   await page.getByTestId(`access-bangalore-${bangalore[0].id}-edit`).check();
-  await expect(page.getByTestId(`access-bangalore-${bangalore[0].id}-view`)).toBeChecked();
+  await expect(page.getByTestId(`access-bangalore-${bangalore[0].id}-view`)).not.toBeChecked();
+  await expect(page.getByTestId(`access-bangalore-${bangalore[0].id}-idle`)).toHaveText("Edit works only with View");
+  await page.getByTestId(`access-bangalore-${bangalore[0].id}-view`).check();
+  await expect(page.getByTestId(`access-bangalore-${bangalore[0].id}-idle`)).toHaveCount(0);
   await page.getByTestId("access-save").click();
   await expect(page.getByTestId("access-saved")).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-access.png`, fullPage: true });
@@ -415,7 +420,8 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   }
   await view.goto("/test?location=bangalore");
   await expect(view.getByTestId("t3-page")).toHaveAttribute("data-location", "bangalore", { timeout: 90_000 });
-  await expect(view.locator('[data-testid^="t3-floor-"]')).toHaveCount(3);
+  // Their own floor only: the other two are not listed.
+  await expect(view.locator('[data-testid^="t3-floor-"]')).toHaveCount(1);
   // Pages that were not given lead back to the locations page.
   for (const url of ["/gurgaon?floor=4", "/admin", "/ups"]) {
     await view.goto(url);

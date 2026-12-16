@@ -7,6 +7,7 @@ import { DesignZonesEdit } from "@/components/floor4/DesignZonesEdit";
 import { Floor4PlanEdit } from "@/components/floor4/Floor4PlanEdit";
 import { FLOOR4_PLAN_IMAGE } from "@/components/floor4/plan";
 import { useFloor } from "@/components/floors/FloorContext";
+import { useMayHere } from "@/components/floors/useMayHere";
 import type { Floor4Layout, Floor4Mapping } from "@/services/dashboard/floor4";
 import type { FloorModel, FloorModelView } from "@/services/dashboard/floorModel";
 import { floorTree, modelZones, placesOf, planMap } from "@/services/dashboard/floorTree";
@@ -31,6 +32,8 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "seat", label: "Chair", hint: "Press on the plan: a chair with someone in it." },
   { id: "person", label: "Person", hint: "Press on the plan: someone standing." },
 ];
+/** The same without the removal, for a person who may edit and not delete. */
+const SELECT_HINT = "Press a part to select it, or drag a frame round several. Drag what is selected to move it.";
 const TABS = [
   { id: "part", label: "Selected" },
   { id: "equipment", label: "Equipment" },
@@ -52,6 +55,8 @@ const short = (label: string) => {
  * shown from above with the model drawn over the floor's own picture. Walls, rooms, doors, furniture and people are
  * changed here; zones are changed in the same zone editor as on the main dashboard, and equipment is only given its
  * place and zone. A draft is kept until it is published; only the published model is shown to everyone.
+ * Edit does not delete: a person without the Delete right adds, moves and changes parts, and is offered nothing that
+ * takes a saved one away (a part, the draft, an earlier version or a new reading in its place). The server refuses it as well.
  */
 export function ModelEditor({ api, floor, layout, mapping, image, view, onView, onPreview, onFloorSaved, onClose }: {
   api: string;
@@ -69,6 +74,7 @@ export function ModelEditor({ api, floor, layout, mapping, image, view, onView, 
   onClose: () => void;
 }) {
   const { name } = useFloor();
+  const { remove: mayRemove } = useMayHere();
   // What the server last gave, and the model being changed. A newer one from the server is taken as long as nothing here was changed.
   const [base, setBase] = useState<{ stamp: number; model: FloorModel | null }>({ stamp: view.stamp, model: view.draft ?? view.model });
   const [model, setModel] = useState<FloorModel | null>(base.model);
@@ -140,17 +146,21 @@ export function ModelEditor({ api, floor, layout, mapping, image, view, onView, 
     setCorner(null);
     if (parts.length) setTab(parts.length === 1 && parts[0].k === "equipment" ? "equipment" : "part");
   }, []);
+  // What may be taken off the plan: anything with the Delete right; otherwise a part drawn here and not saved yet, the corner of an
+  // outline (its shape is changed, nothing is deleted) and the place given to a piece of equipment.
+  const removable = useMemo(() => mayRemove || selected.every((p) => p.k === "equipment" || p.k === "boundary" || !base.model || !hasPart(base.model, p)), [mayRemove, selected, base.model]);
   const removeSelected = useCallback(() => {
     if (!model || !selected.length) return;
     const only = selected[0];
     // With a corner selected, Delete takes that corner, not the whole room.
     if (corner !== null && selected.length === 1 && (only.k === "room" || only.k === "boundary")) set(removeCorner(model, only, corner));
     else if (only.k !== "boundary") {
+      if (!removable) return;
       set(remove(model, selected));
       setPicked([]);
     }
     setCorner(null);
-  }, [model, selected, corner, set]);
+  }, [model, selected, corner, removable, set]);
 
   /** Asks the server for something, and shows what came of it. */
   const ask = async (what: string, init: RequestInit, after: string): Promise<boolean> => {
@@ -269,7 +279,7 @@ export function ModelEditor({ api, floor, layout, mapping, image, view, onView, 
           <span className="me-grow" />
           <button type="button" className="me-plain" data-testid="me-undo" disabled={!past.length} onClick={undo} title="Undo (Ctrl+Z)">Undo</button>
           <button type="button" className="me-plain" data-testid="me-redo" disabled={!ahead.length} onClick={redo} title="Redo (Ctrl+Y)">Redo</button>
-          {view.waiting && view.model ? <button type="button" className="me-plain" data-testid="me-discard" disabled={busy} onClick={() => void put("discard", {}, "Dropping the draft…", "The draft was dropped. The published model is shown.")}>Drop the draft</button> : null}
+          {view.waiting && view.model && mayRemove ? <button type="button" className="me-plain" data-testid="me-discard" disabled={busy} onClick={() => void put("discard", {}, "Dropping the draft…", "The draft was dropped. The published model is shown.")}>Drop the draft</button> : null}
           <button type="button" className="me-plain" data-testid="me-preview" disabled={!model || busy} onClick={look}>Preview in 3D</button>
           <button type="button" className="me-plain" data-testid="me-save" disabled={!model || !dirty || busy} onClick={() => void saveDraft()}>Save draft</button>
           <button type="button" className="me-strong" data-testid="me-publish" disabled={!model || busy || (!dirty && !view.waiting && view.version > 0)} onClick={() => void publish()}>Publish</button>
@@ -298,7 +308,7 @@ export function ModelEditor({ api, floor, layout, mapping, image, view, onView, 
         ) : (
           <div className="me-body">
             <nav className="me-tools" aria-label="Tools">
-              {TOOLS.map((t) => <button key={t.id} type="button" data-testid={`me-tool-${t.id}`} aria-pressed={tool === t.id} title={t.hint} onClick={() => pickTool(t.id)}>{t.label}</button>)}
+              {TOOLS.map((t) => <button key={t.id} type="button" data-testid={`me-tool-${t.id}`} aria-pressed={tool === t.id} title={t.id === "select" && !mayRemove ? SELECT_HINT : t.hint} onClick={() => pickTool(t.id)}>{t.label}</button>)}
               {tool === "room" ? <label className="me-check"><input type="checkbox" checked={roomWalls} onChange={(e) => setRoomWalls(e.target.checked)} /> With partitions</label> : null}
               <fieldset>
                 <legend>Show</legend>
@@ -312,18 +322,18 @@ export function ModelEditor({ api, floor, layout, mapping, image, view, onView, 
                   if (part) select([part]);
                   if (placing) setPlacing(null);
                 }} />
-              <p className="me-tip" data-testid="me-tip">{placing ? `Press on the plan where ${tree.equipment.find((e) => e.id === placing)?.label ?? "it"} stands. Esc cancels.` : TOOLS.find((t) => t.id === tool)?.hint}</p>
+              <p className="me-tip" data-testid="me-tip">{placing ? `Press on the plan where ${tree.equipment.find((e) => e.id === placing)?.label ?? "it"} stands. Esc cancels.` : tool === "select" && !mayRemove ? SELECT_HINT : TOOLS.find((t) => t.id === tool)?.hint}</p>
             </div>
             <aside className="me-side">
               <div className="me-tabs" role="tablist">
                 {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`me-tab-${t.id}`} onClick={() => setTab(t.id)}>{t.label}{t.id === "check" && view.report?.questions.length ? ` (${view.report.questions.length})` : ""}</button>)}
               </div>
               <div className="me-panel" role="tabpanel">
-                {tab === "part" ? <PartPanel model={model} selected={selected.filter((p) => p.k !== "equipment" || selected.length > 1)} corner={corner} onSet={set} onRemove={removeSelected} onSelect={select} /> : null}
+                {tab === "part" ? <PartPanel model={model} selected={selected.filter((p) => p.k !== "equipment" || selected.length > 1)} corner={corner} removable={removable} mayRemove={mayRemove} onSet={set} onRemove={removeSelected} onSelect={select} /> : null}
                 {tab === "equipment" ? <EquipmentPanel tree={tree} zones={zones} places={places} model={model} names={names} placing={placing} selected={selected.find((p) => p.k === "equipment")?.id ?? null} onPlace={setPlacing} onSet={set} onSelect={(id) => setPicked([{ k: "equipment", id }])} /> : null}
-                {tab === "zones" ? <ZonesPanel zones={zones} places={places} tree={tree} names={names} canEdit={!busy && (!design || !!design.plan)} onEdit={() => setZoning(true)} /> : null}
-                {tab === "check" ? <CheckPanel model={model} zones={zones} view={view} busy={busy} onReadAgain={() => void readAgain()} onPicture={(file) => void addPicture(file)} /> : null}
-                {tab === "history" ? <HistoryPanel view={view} busy={busy} onRestore={(version) => void put("restore", { version }, "Bringing the version back…", `Version ${version} is the draft now. Publish it to show it to everyone.`)} /> : null}
+                {tab === "zones" ? <ZonesPanel zones={zones} places={places} tree={tree} names={names} canEdit={!busy && (!design || !!design.plan)} mayRemove={mayRemove} onEdit={() => setZoning(true)} /> : null}
+                {tab === "check" ? <CheckPanel model={model} zones={zones} view={view} busy={busy} mayRead={mayRemove || !!view.error} onReadAgain={() => void readAgain()} onPicture={(file) => void addPicture(file)} /> : null}
+                {tab === "history" ? <HistoryPanel view={view} busy={busy} mayRestore={mayRemove} onRestore={(version) => void put("restore", { version }, "Bringing the version back…", `Version ${version} is the draft now. Publish it to show it to everyone.`)} /> : null}
               </div>
             </aside>
           </div>

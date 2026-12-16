@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getSession } from "@/auth/session";
 import { LocationsPage } from "@/components/locations/LocationsPage";
 import { isSecurityModeOn } from "@/security/mode";
-import { viewerInfo, viewerOf } from "@/security/viewer";
+import { accessMark, viewerInfo, viewerOf } from "@/security/viewer";
 import { locationsOverview } from "@/services/dashboard/locationOverview";
 import { HOME_LOCATION, locationHref } from "@/services/dashboard/locations";
 
@@ -20,8 +20,8 @@ async function Locations({ searchParams }: { searchParams: Search }) {
   const anonymous = viewer === null && !isSecurityModeOn();
   const locations = viewer?.kind === "blocked" ? [] : locationsOverview(anonymous ? undefined : session?.organisation, viewer);
   return (
-    // The mark the watch of Security Mode reads (security/SecurityWatch.tsx): what this page was made for.
-    <div data-security={isSecurityModeOn() ? "on" : "off"} className="contents">
+    // The marks the watch reads (security/SecurityWatch.tsx): the setting of Security Mode and the access this page was made for.
+    <div data-security={isSecurityModeOn() ? "on" : "off"} data-grants={accessMark(viewer)} className="contents">
       {/* Nobody signed in (Security Mode OFF): the cards carry the names of the locations and nothing saved for them. */}
       <LocationsPage
         locations={locations}

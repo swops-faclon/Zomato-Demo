@@ -1428,3 +1428,29 @@ IOsense calls (read only; no cluster, device or sensor is made or changed):
 - **Refused, with the reason:** parameters of different units; Sum of levels or of meters that count up; Consumption of levels, power, current and flow; Summation of levels.
 - **Address:** `GET /api/floors/<id>/cluster-outputs?element=&cluster=&parameter=&operator=&name=<parameter>…` with `period=<own period>` or `start=&end=` (the Global Time Picker): `{ period, unit, each: [{ device, parameter, value, time }], final: { value, time, note } }`. It is the same calculation as the card's own figure; nothing is saved. 401 signed out, 404 for an element or cluster that is not there.
 - **Test:** `frontend/src/tests/bangalorePanel.spec.ts` (each Cluster Operator checked against the individual outputs, for temperatures and meters of the account).
+
+## Sub-users: View, Edit and Delete as three separate rights (2026-12-16)
+
+No new IOsense call. The user's rule: each right is given by itself for each location and each floor, none gives another, a button without its right is not on the page, and the server refuses the same request made without the page.
+
+| Right | What it lets a sub-user do on the floor | What it does not |
+|---|---|---|
+| View | The floor's dashboard, pop-ups and charts; its 3D view when the location's 3D View is ticked | Change anything: no EDIT, EDIT LAYOUT, EDIT FLOOR LAYOUT, EDIT DESIGN, time picker Edit, Floor settings, set point or Automation switch |
+| Edit | Add and change: layout, plan, design, device / cluster / image mapping, Parameter and Cluster Operators, pop-ups, time settings, the floor's name, the 3D model | Take a saved element away. A save that leaves a card, zone, reading box, piece of equipment, pop-up area with a value or 3D part out answers 403 with its name, and nothing is saved |
+| Delete | Delete Dashboard, Delete Floor; the floor's picture, pop-ups and their settings. With Edit as well: single elements in the editors | Edit anything, or reach another floor |
+
+- **The one rule** (`frontend/src/security/grants.ts`, `allows`): a right works when it is ticked, View is ticked, and Dashboard or 3D View of the location is open. Edit or Delete without View is kept as it was ticked and does nothing. A floor has one dashboard, so a floor's row is its dashboard's row; the UPS pages and `/api/ups`, `/api/dashboard` … are the Gurgaon 5th floor's.
+- **3D View is given by its own tick** (left out: no). Dashboard is open unless its tick is taken away. Entries saved before keep the value they have.
+- **Two locks on the server.** `frontend/src/proxy.ts` with `apiRule` (`security/viewer.ts`): every API address has a rule; `DELETE` needs Delete, every other change needs Edit, what only the editors read needs Edit; an address with an encoded letter, a backslash or `//` is refused (400). Then each handler asks again at the data (`services/dashboard/floorScope.ts`: `getFloorSession(need)` …). Adding a floor, starting a dashboard again, locations, people and `/api/iosense/<function>` (all but `getLastDataPoints` for an editor) are the master user's.
+- **Edit does not delete** is checked where the floor is saved (`services/dashboard/keptElements.ts`, used by the layout, plan, design, 5th-floor, pop-up and 3D model stores).
+- A sub-user is sent only the floors, settings and locations they may see; a floor that was not given is not named to them. A browser whose session cookie names another organisation than the signed identity has no session.
+- **A change holds from the next request.** An open page asks `GET /api/security-mode` every 15 seconds (and when its tab is shown again); its `access` is a mark of the person's rights, and when it is not the page's own (`data-grants`) the server draws the page again. A page that may not be opened any more is left.
+- **Administration → User management:** one tick changes one right; a row says when its ticks do nothing (no View, or neither Dashboard nor 3D View); "Assigned" lists what is saved for the person, for each location and floor.
+
+| This app's API | Change |
+|---|---|
+| `GET /api/security-mode` | also `access`, the mark of what this browser's person may do now |
+| every `PUT` of a floor's layout, plan, places, design, zones, pop-up, 3D model | 403 for a person without Delete when an element would be gone |
+| `PUT /api/floors/<id>/model` with `discard`, `POST …/model` (read the picture again) | need Delete as well, as they drop the draft |
+
+Tests: `frontend/src/tests/subUserPermissions.spec.ts` (every combination on the page and by direct request, other floors and locations, addresses written another way, the built-in floors, the 3D editor, a change while the page is open, the Admin unchanged). It records nothing.

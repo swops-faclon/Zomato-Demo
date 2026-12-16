@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { HOME_LOCATION, locationOf } from "@/services/dashboard/locations";
 import { ACCESS_COOKIE, readAccessToken, readToken, signToken } from "./access";
-import { grantOf, opensSurface, seesLocation, type Access, type Need, type Surface, type ViewerInfo } from "./grants";
+import { allows, allowsSomewhere, opensSurface, seesLocation, type Access, type Need, type Surface, type ViewerInfo } from "./grants";
 import { resolveIosensePerson } from "./subUsers";
 
 /**
@@ -76,11 +77,18 @@ export function viewerOf(cookie: Jar): Viewer {
 /** What a page may know of the viewer. */
 export const viewerInfo = (viewer: Viewer): ViewerInfo => (viewer === null ? { kind: "open", name: "" } : viewer.kind === "sub" ? { kind: "sub", name: viewer.name, signIn: viewer.signIn, access: viewer.access, ...(viewer.email ? { email: viewer.email } : {}) } : viewer.kind === "master" ? { kind: "master", name: viewer.name, signIn: viewer.signIn, ...(viewer.email ? { email: viewer.email } : {}) } : { kind: viewer.kind, name: viewer.name });
 
+/**
+ * A short mark of who is using the browser and what they may do. Each page carries the mark it was made for
+ * (data-grants), and the watch (security/SecurityWatch.tsx) asks for the mark of now: when it differs, the master
+ * user changed the person's access, and the page is drawn again by the server. The mark says nothing by itself.
+ */
+export const accessMark = (viewer: Viewer): string => createHash("sha256").update(JSON.stringify(viewer === null ? null : [viewer.kind, viewer.kind === "sub" ? [viewer.id, viewer.organisation, viewer.access] : viewer.name])).digest("hex").slice(0, 16);
+
 /** May the viewer do this on a floor (floor null: on the location as a whole)? Nobody identified: the other rules decide, so yes here. */
 export function can(viewer: Viewer, location: string, floor: string | null, need: Need): boolean {
   if (viewer === null || viewer.kind === "master") return true;
   if (viewer.kind === "blocked") return false;
-  return grantOf(viewer.access, location, floor)[need];
+  return allows(viewer.access, location, floor, need);
 }
 /** May the viewer see anything of the location? */
 export const seesAny = (viewer: Viewer, location: string): boolean => viewer === null || viewer.kind === "master" || (viewer.kind === "sub" && seesLocation(viewer.access, location));
@@ -109,15 +117,25 @@ export function locationOfAddedFloor(organisation: string, floorId: string): str
  * left out: an address that is not named here is the 5th floor's (the first dashboard's data).
  * - open: no grant is needed (sign-in, sign-out, who am I, the Security Mode setting).
  * - master: the master user only.
- * - any: a sub-user with any grant; the handler gives only what the sub-user may see.
- * - floor: the grant `need` on that floor.
+ * - any: a sub-user who may view anything; the handler gives only what the sub-user may see.
+ * - anyEdit: a sub-user who may edit a floor, whichever it is: the account's lists of devices and clusters, for the editors.
+ * - floor: the right `need` on that floor. A read needs View, and what only the editors read needs Edit; a DELETE
+ *   needs Delete, whatever it takes away; every other change needs Edit. (A change that would take an element away
+ *   is refused without Delete by the floor's own service: services/dashboard/keptElements.ts.)
  */
 export type ApiRule = { rule: "open" } | { rule: "master" } | { rule: "any" } | { rule: "anyEdit" } | { rule: "floor"; floor: string; added: boolean; need: Need };
+
+/** What a floor of the 4th floor's kind answers to its editors only: no dashboard and no 3D view shows it. */
+const EDITORS_READ = new Set(["options", "cluster", "cluster-outputs", "detect", "design"]);
+/** The same on the 5th floor (/api/floor5/…). Its picture is drawn on the dashboard. */
+const EDITORS_READ_5 = new Set(["mapping", "layout", "plan"]);
+/** The functions of the generic reader of IOsense data that the editors use; the others are the master user's. */
+const EDITOR_FUNCTIONS = new Set(["getLastDataPoints"]);
 
 export function apiRule(pathname: string, method: string): ApiRule {
   const parts = pathname.split("/").filter(Boolean).slice(1); // after "api"
   const read = method === "GET" || method === "HEAD";
-  const need: Need = read ? "view" : "edit";
+  const need: Need = read ? "view" : method === "DELETE" ? "delete" : "edit";
   const [first, second, third] = parts;
   if (first === "auth" || first === "access" || first === "security-mode") return { rule: "open" };
   if (first === "admin") return { rule: "master" };
@@ -125,18 +143,21 @@ export function apiRule(pathname: string, method: string): ApiRule {
   if (first === "locations") return read && (parts.length === 1 || third === "image") ? { rule: "any" } : { rule: "master" };
   if (first === "floors") {
     if (!second) return read ? { rule: "any" } : { rule: "master" };
-    if (!third) return { rule: "floor", floor: second, added: true, need: read ? "view" : method === "DELETE" ? "delete" : "edit" };
-    return { rule: "floor", floor: second, added: true, need };
+    return { rule: "floor", floor: second, added: true, need: read && third && EDITORS_READ.has(third) ? "edit" : need };
   }
   if (first === "floor-settings") {
     if (!second) return read ? { rule: "any" } : { rule: "master" };
-    const added = second !== "4" && second !== "5";
-    if (third === "dashboard") return { rule: "floor", floor: second, added, need: method === "DELETE" ? "delete" : read ? "view" : "edit" };
-    return { rule: "floor", floor: second, added, need };
+    // Starting a dashboard on a floor without one adds a dashboard: the master user's, as adding a floor is.
+    if (third === "dashboard" && !read && method !== "DELETE") return { rule: "master" };
+    return { rule: "floor", floor: second, added: second !== "4" && second !== "5", need };
   }
-  if (first === "floor4") return { rule: "floor", floor: "4", added: false, need };
-  // The generic reader of IOsense data serves the editors: a sub-user who may edit a floor.
-  if (first === "iosense") return { rule: "anyEdit" };
+  if (first === "floor4") {
+    // The same lists for every floor (the 5th floor's EDIT reads them here too).
+    if (read && (second === "options" || second === "cluster")) return { rule: "anyEdit" };
+    return { rule: "floor", floor: "4", added: false, need: read && second && EDITORS_READ.has(second) ? "edit" : need };
+  }
+  if (first === "floor5") return { rule: "floor", floor: "5", added: false, need: read && second && EDITORS_READ_5.has(second) ? "edit" : need };
+  if (first === "iosense") return second && EDITOR_FUNCTIONS.has(second) ? { rule: "anyEdit" } : { rule: "master" };
   return { rule: "floor", floor: "5", added: false, need };
 }
 
@@ -144,9 +165,8 @@ export function apiRule(pathname: string, method: string): ApiRule {
 export function passes(viewer: Extract<Viewer, { kind: "sub" }>, rule: ApiRule): boolean {
   if (rule.rule === "open") return true;
   if (rule.rule === "master") return false;
-  const places = Object.values(viewer.access);
-  if (rule.rule === "any") return places.some((p) => p.all.view || Object.values(p.floors).some((g) => g.view));
-  if (rule.rule === "anyEdit") return places.some((p) => p.all.edit || Object.values(p.floors).some((g) => g.edit));
+  if (rule.rule === "any") return allowsSomewhere(viewer.access, "view");
+  if (rule.rule === "anyEdit") return allowsSomewhere(viewer.access, "edit");
   const location = rule.added ? locationOfAddedFloor(viewer.organisation, rule.floor) : HOME_LOCATION;
-  return location !== null && grantOf(viewer.access, location, rule.floor)[rule.need];
+  return location !== null && allows(viewer.access, location, rule.floor, rule.need);
 }

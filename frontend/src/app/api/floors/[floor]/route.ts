@@ -1,34 +1,26 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
-import { can, viewerOf } from "@/security/viewer";
-import { findFloor, FloorError, readFloors, removeFloor, renameFloor } from "@/services/dashboard/floorStore";
-import { locationOf } from "@/services/dashboard/locations";
+import { getSessionFor, seenFloors } from "@/services/dashboard/floorScope";
+import { findFloor, FloorError, removeFloor, renameFloor } from "@/services/dashboard/floorStore";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const signedOut = () => NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
 const unknown = () => NextResponse.json({ success: false, error: "This floor is not in your list of floors." }, { status: 404 });
-/** The list of floors as this person may see it (a sub-user: the floors they were given). */
-async function seenFloors(organisation: string | undefined) {
-  const store = await cookies();
-  const viewer = viewerOf((name) => store.get(name)?.value);
-  return readFloors(organisation).filter((f) => can(viewer, locationOf(f), f.id, "view"));
-}
 type Context = { params: Promise<{ floor: string }> };
 
 /** GET /api/floors/<id>: one added floor of the signed-in user's organisation. */
 export async function GET(_request: Request, { params }: Context) {
-  const session = await getSession();
+  const { floor: id } = await params;
+  const session = await getSessionFor(id, "view");
   if (!session) return signedOut();
-  const floor = findFloor(session.organisation, (await params).floor);
+  const floor = findFloor(session.organisation, id);
   return floor ? NextResponse.json({ success: true, data: { floor } }, noStore) : unknown();
 }
 
 /** PATCH /api/floors/<id> { name }: gives the floor another name. */
 export async function PATCH(request: Request, { params }: Context) {
-  const session = await getSession();
-  if (!session) return signedOut();
   const { floor: id } = await params;
+  const session = await getSessionFor(id, "edit");
+  if (!session) return signedOut();
   if (!findFloor(session.organisation, id)) return unknown();
   try {
     const body = (await request.json().catch(() => null)) as { name?: unknown } | null;
@@ -43,9 +35,9 @@ export async function PATCH(request: Request, { params }: Context) {
 
 /** DELETE /api/floors/<id>: takes the floor away, with its own configuration. No other floor is changed. */
 export async function DELETE(_request: Request, { params }: Context) {
-  const session = await getSession();
-  if (!session) return signedOut();
   const { floor: id } = await params;
+  const session = await getSessionFor(id, "delete");
+  if (!session) return signedOut();
   if (!findFloor(session.organisation, id)) return unknown();
   try {
     removeFloor(session, id);

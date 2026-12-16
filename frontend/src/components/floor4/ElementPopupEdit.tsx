@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { sameDraft } from "@/components/editing/sameDraft";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { OPERATOR_INPUTS_MAX, POPUP_AREAS_MAX, POPUP_LABEL_MAX, type ElementPopup, type PopupArea } from "@/services/dashboard/elementConfig";
 import { InputRows, OperationsBlock, type DeviceOptions } from "./ElementControls";
 
@@ -29,6 +30,9 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
   const [current, setCurrent] = useState<ElementPopup | undefined>(popup);
   const [areas, setAreas] = useState<PopupArea[]>(popup?.areas ?? []);
   const [selected, setSelected] = useState<string | null>(null);
+  // Edit does not delete: the pop-up, and an area of it that shows a value, are taken away by a person with the Delete right only.
+  const { remove: mayRemove } = useMayHere();
+  const keeps = (id: string) => !mayRemove && !!current?.areas.find((a) => a.id === id)?.operator;
   const [busy, setBusy] = useState<"" | "reading" | "saving" | "removing">("");
   const [error, setError] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
@@ -208,7 +212,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
                   <div className="flex items-center gap-2">
                     <span className="rounded bg-[#1F2933] px-1.5 text-[11px] font-bold text-white">{n + 1}</span>
                     <input value={a.label} maxLength={POPUP_LABEL_MAX} aria-label={`Name of area ${n + 1}`} data-testid={`pe-label-${a.id}`} onChange={(e) => change(a.id, { label: e.target.value })} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2 py-1 text-[13px] outline-none focus:border-[#2F55D4]" />
-                    <button type="button" aria-label={`Take area ${n + 1} away`} data-testid={`pe-remove-${a.id}`} onClick={(e) => { e.stopPropagation(); setAreas((all) => all.filter((x) => x.id !== a.id)); }} className="cursor-pointer rounded px-1.5 py-0.5 text-[13px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
+                    {keeps(a.id) ? null : <button type="button" aria-label={`Take area ${n + 1} away`} data-testid={`pe-remove-${a.id}`} onClick={(e) => { e.stopPropagation(); setAreas((all) => all.filter((x) => x.id !== a.id)); }} className="cursor-pointer rounded px-1.5 py-0.5 text-[13px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>}
                   </div>
                   {a.operator ? (
                     <div className="mt-1.5">
@@ -234,7 +238,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
           {current?.image ? (
             <>
               <button type="button" data-testid="pe-change" disabled={!!busy} onClick={() => file.current?.click()} className={button}>{busy === "reading" ? "Reading the image…" : "Change image"}</button>
-              <button type="button" data-testid="pe-delete" disabled={!!busy} onClick={remove} className={button}>Remove pop-up</button>
+              {mayRemove ? <button type="button" data-testid="pe-delete" disabled={!!busy} onClick={remove} className={button}>Remove pop-up</button> : null}
             </>
           ) : null}
           <button type="button" data-testid="pe-cancel" onClick={close} className={button}>Cancel</button>

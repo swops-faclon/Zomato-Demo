@@ -8,7 +8,7 @@ import { getSession } from "@/auth/session";
 import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
-import { can, opens, viewerInfo, viewerOf } from "@/security/viewer";
+import { accessMark, can, opens, viewerInfo, viewerOf } from "@/security/viewer";
 import { HOME_LOCATION } from "@/services/dashboard/locations";
 import { findLocationFor } from "@/services/dashboard/locationStore";
 import { isSecurityModeOn } from "@/security/mode";
@@ -56,7 +56,7 @@ async function TestLoader({ searchParams }: { searchParams: Promise<{ location?:
   // The key starts the page afresh when the setting changes, so nothing of a floor stays on screen.
   // Another location has no 5th floor: its floors read their own values, so the page is live when the user is signed in.
   const isLive = location.builtIn ? !!live : !!session && !locked;
-  return <TestDashboard key={`${security ? "secured" : "open"}-${location.id}`} initialData={live ?? (await getDashboardData(null))} live={isLive} security={security} modeOn={modeOn} access={access} accounts={security ? defaultAccounts() : null} location={location} viewer={viewerInfo(viewer)} />;
+  return <div data-grants={accessMark(viewer)} className="contents"><TestDashboard key={`${security ? "secured" : "open"}-${location.id}`} initialData={live ?? (await getDashboardData(null))} live={isLive} security={security} modeOn={modeOn} access={access} accounts={security ? defaultAccounts() : null} location={location} viewer={viewerInfo(viewer)} /></div>;
 }
 
 /** /test: the 3D floor of the BMS, apart from the main dashboard. New layout work is done here. */

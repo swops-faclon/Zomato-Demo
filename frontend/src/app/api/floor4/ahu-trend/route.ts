@@ -12,7 +12,7 @@ import { IOsenseError } from "@/services/iosense";
  * GET /api/floor4/ahu-trend?unit=<unit id>&start=<epoch ms>&end=<epoch ms>[&metric=temperature|co2|valve|flow]
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const unit = params.get("unit") ?? "";

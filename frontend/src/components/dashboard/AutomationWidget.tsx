@@ -7,7 +7,7 @@ import { useState } from "react";
  * sensor, calls nothing, and its switch only changes its own picture on this
  * screen. Nothing is sent to IOsense or to any equipment.
  */
-export function AutomationWidget({ setPoint = 22 }: { /** The unit's set point as edited on the page's VRV card; the Action shows it. */ setPoint?: number }) {
+export function AutomationWidget({ setPoint = 22, readOnly = false }: { /** The unit's set point as edited on the page's VRV card; the Action shows it. */ setPoint?: number; /** No switch (a person who may not edit the floor). */ readOnly?: boolean }) {
   const [enabled, setEnabled] = useState(true);
   const rows = [
     ["Trigger", "Every day, 09:00"],
@@ -21,7 +21,7 @@ export function AutomationWidget({ setPoint = 22 }: { /** The unit's set point a
           <h3 className="text-[16px] font-semibold leading-none text-[#2B2B2B]">Automation</h3>
           <span className="rounded bg-[#F3F4F5] px-1.5 py-0.5 text-[12px] leading-none text-[#646465]">Demo</span>
         </div>
-        <button
+        {readOnly ? null : <button
           type="button"
           role="switch"
           aria-checked={enabled}
@@ -31,7 +31,7 @@ export function AutomationWidget({ setPoint = 22 }: { /** The unit's set point a
           className={`relative h-[20px] w-[36px] shrink-0 cursor-pointer rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#2E3B4B]/40 ${enabled ? "bg-[#00A251]" : "bg-[#B8BDBB]"}`}
         >
           <span className={`absolute top-[2px] h-[16px] w-[16px] rounded-full bg-white transition-[left] ${enabled ? "left-[18px]" : "left-[2px]"}`} />
-        </button>
+        </button>}
       </div>
       <dl className="grid gap-2 sm:grid-cols-3">
         {rows.map(([name, text]) => (

@@ -17,7 +17,7 @@ import { IOsenseError } from "@/services/iosense";
  * own card. Nothing is saved here, and nothing is made or changed in IOsense.
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const bad = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status });
   const q = new URL(request.url).searchParams;

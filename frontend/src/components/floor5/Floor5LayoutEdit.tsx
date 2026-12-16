@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
+import { useMayHere } from "@/components/floors/useMayHere";
 import { sameDraft } from "@/components/editing/sameDraft";
 import { FLOOR5_GROUPS, FLOOR5_LABEL_MAX, type Floor5Group, type Floor5Item } from "@/services/dashboard/floor5Config";
 
@@ -27,6 +28,8 @@ const small = "cursor-pointer rounded border border-[#CFD3D8] bg-white px-1.5 py
  * added reads nothing until it is mapped in EDIT. Saving writes this app's own settings only.
  */
 export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; onClose: () => void }) {
+  // Without the Delete right only an element added in this window, not saved yet, can be taken out again.
+  const { remove: mayRemove } = useMayHere("5");
   const [drafts, setDrafts] = useState<Record<Floor5Group, Draft[]>>(NONE);
   // The lists as they are saved now.
   const [kept, setKept] = useState<Record<Floor5Group, Draft[]>>(NONE);
@@ -126,9 +129,11 @@ export function Floor5LayoutEdit({ onSaved, onClose }: { onSaved: () => void; on
               className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2.5 py-1.5 outline-none focus:border-[#2F55D4] focus:shadow-[0_0_0_3px_rgba(47,85,212,0.15)]"
             />
             {d.id ? null : <span className="shrink-0 rounded-full bg-[#E8F7EE] px-2 py-0.5 text-[11.5px] font-bold text-[#15803D]">NEW</span>}
-            <button type="button" data-testid={`f5-layout-remove-${key}-${i}`} disabled={list.length <= 1} title={list.length <= 1 ? `Keep at least one ${group.one}` : undefined} onClick={() => change(key, (old) => old.filter((o) => o.key !== d.key))} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">
-              Remove
-            </button>
+            {mayRemove || !d.id ? (
+              <button type="button" data-testid={`f5-layout-remove-${key}-${i}`} disabled={list.length <= 1} title={list.length <= 1 ? `Keep at least one ${group.one}` : undefined} onClick={() => change(key, (old) => old.filter((o) => o.key !== d.key))} className="shrink-0 cursor-pointer rounded border border-[#F3C4BF] bg-white px-2 py-1 text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-40">
+                Remove
+              </button>
+            ) : null}
           </div>
         ))}
       </div>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getSessionFor } from "@/services/dashboard/floorScope";
 import { FloorSettingsError } from "@/services/dashboard/floorSettings";
 import { readFloorSettings, saveTimePicker, settingsFloor } from "@/services/dashboard/floorSettingsStore";
 
@@ -10,18 +10,20 @@ type Context = { params: Promise<{ floor: string }> };
 
 /** GET /api/floor-settings/<4 | 5 | added floor's id>: that floor's settings. */
 export async function GET(_request: Request, { params }: Context) {
-  const session = await getSession();
+  const { floor: asked } = await params;
+  const session = await getSessionFor(asked, "view");
   if (!session) return signedOut();
-  const floor = settingsFloor(session.organisation, (await params).floor);
+  const floor = settingsFloor(session.organisation, asked);
   if (!floor) return unknown();
   return NextResponse.json({ success: true, data: readFloorSettings(session.organisation, floor) }, noStore);
 }
 
 /** PUT /api/floor-settings/<floor> { timePicker }: saves how that floor's global time picker opens. */
 export async function PUT(request: Request, { params }: Context) {
-  const session = await getSession();
+  const { floor: asked } = await params;
+  const session = await getSessionFor(asked, "edit");
   if (!session) return signedOut();
-  const floor = settingsFloor(session.organisation, (await params).floor);
+  const floor = settingsFloor(session.organisation, asked);
   if (!floor) return unknown();
   try {
     if (readFloorSettings(session.organisation, floor).dashboardDeleted) throw new FloorSettingsError("This floor has no dashboard.");

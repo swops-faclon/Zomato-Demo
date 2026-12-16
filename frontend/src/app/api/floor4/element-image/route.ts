@@ -3,11 +3,11 @@ import { getFloorSession } from "@/services/dashboard/floorScope";
 import { ElementError, readElementImage, saveElementImage } from "@/services/dashboard/elementStore";
 import { FLOOR4_IMAGE_MAX } from "@/services/dashboard/floor4Layout";
 
-const bad = (error: string) => NextResponse.json({ success: false, error }, { status: 400 });
+const bad = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status });
 
 /** GET /api/floor4/element-image?file=<name>: an image of this floor's elements in Image mode (its own floor's only). */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const image = readElementImage(session.organisation, new URL(request.url).searchParams.get("file") ?? "");
   if (!image) return NextResponse.json({ success: false, error: "No image is saved." }, { status: 404 });
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
  * the element's Image mode and gives its name. The element shows it once EDIT is saved with it.
  */
 export async function POST(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   try {
     if (Number(request.headers.get("content-length") ?? 0) > FLOOR4_IMAGE_MAX + 64 * 1024) throw new ElementError("The image is larger than 5 MB.");
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const file = saveElementImage(session, new URL(request.url).searchParams.get("element") ?? "", Buffer.from(await sent.arrayBuffer()));
     return NextResponse.json({ success: true, data: { file } }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    if (e instanceof ElementError) return bad(e.message);
+    if (e instanceof ElementError) return bad(e.message, e.status);
     console.error("[elements] could not keep an image:", (e as Error)?.message);
     return NextResponse.json({ success: false, error: "The image could not be saved." }, { status: 500 });
   }

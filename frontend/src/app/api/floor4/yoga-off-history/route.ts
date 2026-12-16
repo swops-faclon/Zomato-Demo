@@ -14,7 +14,7 @@ import { IOsenseError } from "@/services/iosense";
  * GET /api/floor4/yoga-off-history?location=<slug of its name>&start=<epoch ms>&end=<epoch ms>[&sensor=<sensor id>]
  */
 export async function GET(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("view");
   if (!session) return NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const slug = params.get("location") ?? "";

@@ -50,6 +50,7 @@ export function Floor4VrvCard({
   onOpen,
   setPoints,
   onSetPoint,
+  readOnly = false,
 }: {
   layout: Floor4Layout;
   /** The units in the 5th floor's shape, in the layout's order. */
@@ -58,6 +59,8 @@ export function Floor4VrvCard({
   /** The set points edited on screen, by the tile's test id, kept by the page for the unit's pop-up. */
   setPoints: Record<string, number>;
   onSetPoint: (key: string, value: number) => void;
+  /** The person may not edit this floor: the set points are shown only. */
+  readOnly?: boolean;
 }) {
   return (
     <VrvCard
@@ -67,6 +70,7 @@ export function Floor4VrvCard({
       tileTestId={(index) => `f4-${layout.vrv[index]?.id ?? index}`}
       setPoints={setPoints}
       onSetPoint={onSetPoint}
+      readOnly={readOnly}
       onUnitClick={(_, index) => {
         const unit = layout.vrv[index];
         if (unit) onOpen(unit.id);

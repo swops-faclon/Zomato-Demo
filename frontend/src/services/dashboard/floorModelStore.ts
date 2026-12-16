@@ -8,6 +8,7 @@ import type { Floor4Layout, Floor4Place } from "./floor4";
 import { floor4ImageVersion, LayoutError, readFloor4Image, readFloor4Layout, saveFloor4Places } from "./floor4Layout";
 import { areaOf, blankModel, boundsOf, countModel, MODEL_MAX, MODEL_W, ROOM_KINDS, ROOM_NAME_MAX, TABLE_KINDS, type FloorModel, type FloorModelView, type ModelBox, type ModelPlace, type ModelReport, type ModelVersion, type Pt } from "./floorModel";
 import { floorOfKey } from "./floors";
+import { NO_DELETE, NO_DELETE_STATUS, refusedDeletion, type Elements, type Saver } from "./keptElements";
 import { floorTree, modelZones, planMap } from "./floorTree";
 import { findPlan, joinModels, lanesOf, READ_W, readPlanModel } from "./planModel";
 
@@ -355,9 +356,23 @@ const known = (session: { organisation?: string }): string => {
   return session.organisation;
 };
 
-/** Reads the floor's picture again. What is published stays; the new reading is a draft to check. */
-export async function readFloorModelAgain(session: { organisation?: string }): Promise<void> {
+/** The parts of a model, by kind and id, for the rule that Edit does not delete (keptElements.ts). */
+const PARTS: [keyof FloorModel, string][] = [["rooms", "a room"], ["walls", "a wall"], ["doors", "a door"], ["columns", "a column"], ["stairs", "stairs"], ["lifts", "a lift"], ["tables", "a table"], ["seats", "a chair"], ["people", "a person"]];
+const partsOf = (model: FloorModel): Elements => new Map(PARTS.flatMap(([kind, name]) => (model[kind] as { id: string; name?: string }[]).map((p): [string, string] => [`${kind}:${p.id}`, p.name || name])));
+/** Refuses a draft or a version that would take a part off the model when the person has not the Delete right. */
+function keep(session: Saver, before: FloorModel | null, after: FloorModel) {
+  const why = before ? refusedDeletion(session, partsOf(before), partsOf(after)) : null;
+  if (why) throw new ModelError(why, NO_DELETE_STATUS);
+}
+
+/**
+ * Reads the floor's picture again. What is published stays; the new reading is a draft to check, in the place of the
+ * draft (and of every part drawn by hand), so it needs the Delete right unless the reading before failed.
+ */
+export async function readFloorModelAgain(session: Saver): Promise<void> {
   const key = known(session);
+  const had = load(key);
+  if (session.mayDelete === false && had && !had.error && nowOf(readFloor4Layout(key), had)) throw new ModelError(NO_DELETE, NO_DELETE_STATUS);
   if (!pictureOf(key, readFloor4Layout(key))) throw new ModelError("This floor has no picture of its plan. Upload one first.");
   await read(key, Boolean(load(key)?.published) || floorOfKey(key) === null);
   const saved = load(key);
@@ -388,7 +403,7 @@ export async function addFloorPicture(session: { organisation?: string }, bytes:
 }
 
 /** What an administrator does with the model: keeps a draft, publishes, goes back to an earlier version, or drops the draft. */
-export function changeFloorModel(session: { organisation?: string }, sent: unknown, by: string): void {
+export function changeFloorModel(session: Saver, sent: unknown, by: string): void {
   const key = known(session);
   const body = (typeof sent === "object" && sent !== null ? sent : {}) as { action?: unknown; model?: unknown; version?: unknown; stamp?: unknown };
   const saved = load(key);
@@ -399,6 +414,7 @@ export function changeFloorModel(session: { organisation?: string }, sent: unkno
   if (body.stamp !== saved.stamp) throw new ModelError("The 3D model was changed in the meantime. Close the editor and open it again.", 409);
   const { stamp, ...rest } = saved;
   if (body.action === "discard") {
+    if (session.mayDelete === false) throw new ModelError(NO_DELETE, NO_DELETE_STATUS);
     if (!saved.published) throw new ModelError("This draft is the only model of the floor, so it stays. Read the picture again to start anew.");
     store(key, { ...rest, draft: null }, stamp);
     return;
@@ -406,6 +422,7 @@ export function changeFloorModel(session: { organisation?: string }, sent: unkno
   if (body.action === "restore") {
     const version = saved.history.find((h) => h.version === body.version && h.image === image);
     if (!version) throw new ModelError("This version is not kept, or it is of an earlier picture.");
+    keep(session, nowOf(layout, saved), version.model);
     // The places of the equipment are the floor's of now: only the drawing goes back.
     store(key, { ...rest, draft: drafted(layout, { ...version.model, equipment: nowOf(layout, saved)?.equipment ?? version.model.equipment }) }, stamp);
     return;
@@ -413,6 +430,7 @@ export function changeFloorModel(session: { organisation?: string }, sent: unkno
   if (body.action !== "draft" && body.action !== "publish") throw new ModelError("Send what to do with the model: draft, publish, restore or discard.");
   const model = body.model === undefined ? draftOf(layout, saved) : cleanModel(body.model, layout, saved);
   if (!model) throw new ModelError("There is no draft to publish.");
+  if (body.model !== undefined) keep(session, nowOf(layout, saved), model);
   if (body.action === "draft") {
     store(key, { ...rest, error: undefined, draft: drafted(layout, model) }, stamp);
     return;
@@ -431,7 +449,7 @@ export function changeFloorModel(session: { organisation?: string }, sent: unkno
     try {
       if (!same) saveFloor4Places(session, { places });
     } catch (e) {
-      if (e instanceof LayoutError) throw new ModelError(e.message);
+      if (e instanceof LayoutError) throw new ModelError(e.message, e.status);
       throw e;
     }
   }

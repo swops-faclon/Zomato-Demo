@@ -62,12 +62,15 @@ export function UnitDetail({
   live,
   onClose,
   setPoint,
+  readOnly = false,
 }: {
   unit: VrvUnit;
   live: boolean;
   onClose: () => void;
   /** The unit's set point as edited on the page's VRV card (on screen only); the Automation widget shows it. */
   setPoint?: number;
+  /** The person may only look: the Automation widget has no switch. */
+  readOnly?: boolean;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
 
@@ -135,7 +138,7 @@ export function UnitDetail({
           </Card>
         </div>
 
-        {unit.automation ? <AutomationWidget setPoint={setPoint} /> : null}
+        {unit.automation ? <AutomationWidget setPoint={setPoint} readOnly={readOnly} /> : null}
       </div>
     </div>
   );

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { NO_GRANT, unionAccess, type Access, type Grant, type Need } from "@/security/grants";
+import { NO_GRANT, surfaceTicked, unionAccess, type Access, type Grant, type LocationAccess, type Need } from "@/security/grants";
 import type { SubUser } from "@/security/subUsers";
 import type { LocationOverview } from "@/services/dashboard/locationOverview";
-import { sendAdmin, type IOsenseRole } from "./adminClient";
+import { assigned, sendAdmin, type IOsenseRole } from "./adminClient";
 import { accent, bad, chip, eyebrow, good, plain, primary, quiet } from "./styles";
 
 const NEEDS: { need: Need; label: string }[] = [
@@ -17,13 +17,15 @@ export const kindChip = (kind: SubUser["kind"]) => (
   <span className={`${chip} ${kind === "iosense" ? accent : quiet}`}>{kind === "iosense" ? "IOsense login" : "App account · cannot sign in"}</span>
 );
 
-/** Ticking Edit or Delete ticks View with it; unticking View clears the other two. */
-function toggled(grant: Grant, need: Need): Grant {
-  const next = { ...grant, [need]: !grant[need] };
-  if (need === "view" && !next.view) return { ...NO_GRANT };
-  if (next.edit || next.delete) next.view = true;
-  return next;
+/** One tick changes one right: none of the three gives or takes another. */
+const toggled = (grant: Grant, need: Need): Grant => ({ ...grant, [need]: !grant[need] });
+
+/** Why ticks of a row do nothing as they are, or null when they work (security/grants.ts: `allows`). */
+function idle(place: LocationAccess, grant: Grant): string | null {
+  if (!grant.view) return grant.edit || grant.delete ? `${grant.edit && grant.delete ? "Edit and Delete work" : grant.edit ? "Edit works" : "Delete works"} only with View` : null;
+  return surfaceTicked(place, "dashboard") || surfaceTicked(place, "threeD") ? null : "Tick Dashboard or 3D View to open it";
 }
+const Idle = ({ why, id }: { why: string | null; id: string }) => (why ? <span data-testid={`${id}-idle`} className="ml-1.5 text-[12px] font-semibold text-[#F5C451]">{why}</span> : null);
 
 /** The grants of one sub-user or one IOsense role: a row for each location, and under it a row for each of its floors. Read only: shown, not changed. */
 export function AccessTable({ locations, draft, onChange, readOnly = false }: { locations: LocationOverview[]; draft: Access; onChange: (next: Access) => void; readOnly?: boolean }) {
@@ -33,7 +35,7 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
     const p = place(id);
     onChange({ ...draft, [id]: { ...p, floors: { ...p.floors, [key]: toggled(p.floors[key] ?? p.all, need) } } });
   };
-  const setSurface = (id: string, surface: "dashboard" | "threeD") => onChange({ ...draft, [id]: { ...place(id), [surface]: place(id)[surface] === false } });
+  const setSurface = (id: string, surface: "dashboard" | "threeD") => onChange({ ...draft, [id]: { ...place(id), [surface]: !surfaceTicked(place(id), surface) } });
   const follow = (id: string, key: string) => {
     const p = place(id);
     const floors = { ...p.floors };
@@ -68,7 +70,7 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
                     {/* The two ways into the location, given one by one. */}
                     <span className="ml-2 inline-flex flex-wrap items-center gap-2 text-[12.5px] font-semibold">
                       {([["dashboard", "Dashboard"], ["threeD", "3D View"]] as const).map(([surface, text]) => {
-                        const on = p[surface] !== false;
+                        const on = surfaceTicked(p, surface);
                         return (
                           <label key={surface} className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 pl-2 ${on ? "border-[rgba(109,139,255,0.45)] text-[#DCE3FF]" : "border-[#1D2942] text-[#95A3BB]"} bg-[#0B1221] ${readOnly ? "cursor-default" : "cursor-pointer"}`}>
                             <input type="checkbox" checked={on} disabled={readOnly} data-testid={`access-${location.id}-${surface}`} onChange={() => setSurface(location.id, surface)} className="h-4 w-4 cursor-pointer accent-[#6D8BFF] disabled:cursor-default" />
@@ -77,6 +79,7 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
                         );
                       })}
                     </span>
+                    <Idle why={idle(p, p.all)} id={`access-${location.id}-all`} />
                   </span>
                 </td>
                 {NEEDS.map((n) => box(p.all[n.need], `access-${location.id}-all-${n.need}`, `${location.name}: ${n.label}`, () => setAll(location.id, n.need), "border-t border-[#1D2942]"))}
@@ -95,6 +98,7 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
                       ) : (
                         <span className={`ml-1.5 text-[12px] font-semibold ${own ? "text-[#A9BAFF]" : "text-[#66758F]"}`}>{own ? "set for this floor" : "same as location"}</span>
                       )}
+                      {own ? <Idle why={idle(p, own)} id={`access-${location.id}-${floor.key}`} /> : null}
                     </td>
                     {NEEDS.map((n) => box(grant[n.need], `access-${location.id}-${floor.key}-${n.need}`, `${location.name}, ${floor.name}: ${n.label}`, () => setFloor(location.id, floor.key, n.need), "border-t border-[#18223A]"))}
                   </tr>
@@ -115,9 +119,27 @@ export function AccessTable({ locations, draft, onChange, readOnly = false }: { 
 
 const EXPLAIN = (
   <p className="rounded-xl border border-[#18223A] bg-[#0D1527] px-4 py-3 text-[12.5px] leading-relaxed text-[#95A3BB]">
-    <b className="text-[#E8EDF7]">Dashboard</b> and <b className="text-[#E8EDF7]">3D View</b> open that view of the location, each on its own. <b className="text-[#E8EDF7]">View</b> shows the floor in the views that are open. <b className="text-[#E8EDF7]">Edit</b> changes layout, equipment, device mapping and time settings. <b className="text-[#E8EDF7]">Delete</b> removes a dashboard. No box ticked means the location or floor is not shown at all.
+    <b className="text-[#E8EDF7]">Dashboard</b> and <b className="text-[#E8EDF7]">3D View</b> open that view of the location, each on its own. Each right is given by itself. <b className="text-[#E8EDF7]">View</b> shows the floor in the views that are open, and changes nothing. <b className="text-[#E8EDF7]">Edit</b> adds and changes: layout, equipment, device and cluster mapping, operators, pop-ups and time settings. It deletes nothing. <b className="text-[#E8EDF7]">Delete</b> deletes the floor or its dashboard; together with Edit it also removes single cards, zones and equipment. Edit and Delete work only on a floor with View. A floor has one dashboard, so a floor’s row is its dashboard’s row. No View means the location or floor is not shown at all.
   </p>
 );
+
+/** The access a person has now, in words: what is saved, not what is being ticked. */
+function Assigned({ access, locations, suspended }: { access: Access; locations: LocationOverview[]; suspended: boolean }) {
+  const places = assigned(access, locations);
+  return (
+    <div data-testid="access-assigned" className="flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-[#18223A] px-5 pb-4 pt-3.5 text-[13px]">
+      <span className={`${eyebrow} w-[70px] shrink-0 pt-[3px]`}>Assigned</span>
+      <div className="flex min-w-0 flex-1 basis-[420px] flex-col gap-2">
+        {suspended ? <p className="text-[#F97066]">Suspended: nothing can be opened until Resume. Kept for then:</p> : null}
+        {places.length ? places.map((l) => (
+          <p key={l.id} data-testid={`access-assigned-${l.id}`} className="leading-relaxed text-[#95A3BB]">
+            <b className="font-semibold text-[#E8EDF7]">{l.name}</b> ({l.ways}): {l.floors.map((f, i) => <span key={f.key}>{i ? " · " : ""}<span className="text-[#D5DDEC]">{f.name}</span> – {f.rights}</span>)}
+          </p>
+        )) : <p className="text-[#95A3BB]">No access yet: no location is shown to this person.</p>}
+      </div>
+    </div>
+  );
+}
 
 /** One row of the sub-user list: a person of the master account's IOsense list, or a person set up here that IOsense no longer lists. */
 export interface PersonRow {
@@ -222,6 +244,7 @@ export function PersonPanel({ person, roles, locations, ensureRecord, onChanged 
             </label>
           </span>
         </fieldset>
+        <Assigned access={person.access} locations={locations} suspended={!!record?.suspended} />
       </div>
       {removing && record ? (
         <div role="alertdialog" aria-label="Remove sub-user" data-testid="subuser-remove-confirm" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[rgba(249,112,102,0.5)] bg-[rgba(249,112,102,0.08)] px-5 py-4 text-[14px]">

@@ -5,6 +5,7 @@ import path from "node:path";
 import { applyFloor5Changes, BUILT_IN_CLUSTERS, BUILT_IN_LISTS, FLOOR5_GROUPS, FLOOR5_LABEL_MAX, floor5Lists, floor5Units, NO_CHANGES, withFloor5Layout, type ClusterKey, type Floor5Changes, type Floor5Config, type Floor5Group, type Floor5Item, type Floor5Layout, type Floor5Unit } from "./floor5Config";
 import { BUILT_IN_ZONES, FLOOR5_AREA_MAX, FLOOR5_ZONE_BOX, FLOOR5_ZONE_MAX, FLOOR5_ZONE_NAME_MAX, sameArea, VIEW, type Floor5Zone } from "./floor5Plan";
 import { planImageKind, PLAN_IMAGE_KINDS, FLOOR4_IMAGE_MAX } from "./floor4Layout";
+import { NO_DELETE_STATUS, refusedDeletion, type Saver } from "./keptElements";
 import { runSlug } from "./runStatus";
 import { yogaSlug } from "./yoga";
 import { floor4Options, MappingError } from "./floor4Mapping";
@@ -32,7 +33,15 @@ function readAll(): Record<string, unknown> {
   }
 }
 
-export class Floor5LayoutError extends Error {}
+export class Floor5LayoutError extends Error {
+  constructor(
+    message: string,
+    /** The status of the answer: 403 when the person may not delete (keptElements.ts). */
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 const ITEM_ID = /^[a-z0-9-]{1,80}$/;
 /** A name as typed: one line of plain text. */
@@ -197,6 +206,13 @@ export function floor5ConfigFor(organisation: string | undefined): Floor5Config 
 const imageUrl = (changes: Floor5Changes) => (changes.image ? `/api/floor5/image?v=${changes.image.at}` : null);
 
 /** What the EDIT table of the 5th floor shows. */
+/** Refuses a save that would take an element off the floor when the person has not the Delete right. */
+function keep(session: Saver, before: { id: string; name: string }[], after: { id: string }[]) {
+  const why = refusedDeletion(session, new Map(before.map((e) => [e.id, e.name])), new Set(after.map((e) => e.id)));
+  if (why) throw new Floor5LayoutError(why, NO_DELETE_STATUS);
+}
+const listed = (layout: Floor5Layout) => Object.values(floor5Lists(withFloor5Layout(layout))).flatMap((list) => list.map((i) => ({ id: i.id, name: i.label })));
+
 export interface Floor5View {
   units: Floor5Unit[];
   clusters: { key: ClusterKey; label: string; id: string; builtIn: { id: string; name: string } }[];
@@ -285,11 +301,12 @@ function write(organisation: string, changes: Floor5Changes) {
  * element that stays keeps its id, and so its mapping; the saved mapping of an element that was
  * removed is taken away with it. It writes this app's own settings; nothing is sent to a device.
  */
-export function saveFloor5Layout(session: { organisation?: string }, sent: unknown): Floor5View {
+export function saveFloor5Layout(session: Saver, sent: unknown): Floor5View {
   if (!session.organisation) throw new Floor5LayoutError("Your organisation is not known, so the layout cannot be saved. Sign in again with a new SSO token.");
   const old = readFloor5Changes(session.organisation);
   const layout = cleanLayout(sent, floor5Lists(withFloor5Layout(old.layout)), true);
   checkSlugs(withFloor5Layout(layout));
+  keep(session, listed(old.layout), listed(layout));
   // The mapping is kept for the units that are still on the floor.
   write(session.organisation, clean({ units: old.units, clusters: old.clusters, image: old.image }, { layout, zones: old.zones ?? null }));
   return floor5View(session.organisation);
@@ -300,10 +317,11 @@ export function saveFloor5Layout(session: { organisation?: string }, sent: unkno
  * stays keeps its id, and so what it reads; the saved mapping of a zone that was removed is taken
  * away with it. Zones equal to the built-in ones are not kept.
  */
-export function saveFloor5Zones(session: { organisation?: string }, sent: unknown): Floor5View {
+export function saveFloor5Zones(session: Saver, sent: unknown): Floor5View {
   if (!session.organisation) throw new Floor5LayoutError("Your organisation is not known, so the floor plan cannot be saved. Sign in again with a new SSO token.");
   const old = readFloor5Changes(session.organisation);
   const zones = cleanZones(sent, old.zones ?? BUILT_IN_ZONES, true) as Floor5Zone[];
+  keep(session, (old.zones ?? BUILT_IN_ZONES).map((z) => ({ id: z.id, name: z.title })), zones);
   write(session.organisation, clean({ units: old.units, clusters: old.clusters, image: old.image }, { layout: old.layout, zones }));
   return floor5View(session.organisation);
 }

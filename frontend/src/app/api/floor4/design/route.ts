@@ -9,14 +9,14 @@ import { floorOfKey } from "@/services/dashboard/floors";
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const signedOut = () => NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
 const failed = (e: unknown, what: string) => {
-  if (e instanceof LayoutError || e instanceof DesignReadError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+  if (e instanceof LayoutError || e instanceof DesignReadError) return NextResponse.json({ success: false, error: e.message }, { status: e instanceof LayoutError ? e.status : 400 });
   console.error(`[design] could not ${what}:`, (e as Error)?.message);
   return NextResponse.json({ success: false, error: `The design could not be ${what === "read the design" ? "read" : "saved"}.` }, { status: 500 });
 };
 
 /** GET /api/floors/<id>/design: the floor's design (null when its page is not drawn from one) and its picture. */
 export async function GET() {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   return NextResponse.json({ success: true, data: { design: readFloorDesign(session.organisation), image: floor4ImageUrl(session.organisation) } }, noStore);
 }
@@ -28,7 +28,7 @@ export async function GET() {
  * longer there goes. It writes this app's own settings only; nothing is sent to a device.
  */
 export async function POST(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     if (!floorOfKey(session.organisation)) throw new LayoutError("Only a floor that was added can be drawn from a design.");
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
  * the names and kinds as the user checked them; a card, tile or name left out is taken away, with its mapping.
  */
 export async function PUT(request: Request) {
-  const session = await getFloorSession();
+  const session = await getFloorSession("edit");
   if (!session) return signedOut();
   try {
     const layout = editFloorDesign(session, await request.json().catch(() => null));
@@ -73,7 +73,7 @@ export async function PUT(request: Request) {
  * The mapping of the design's elements goes with it.
  */
 export async function DELETE() {
-  const session = await getFloorSession();
+  const session = await getFloorSession("delete");
   if (!session) return signedOut();
   try {
     const layout = dropFloorDesign(session);

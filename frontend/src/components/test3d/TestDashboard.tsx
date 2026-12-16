@@ -34,6 +34,7 @@ import { FLOORS, LAYOUT_FLOOR, LIVE_FLOOR, RECEPTION_FLOOR, setAddedLevels, setB
 import { mayOn, mayOpen as mayOpenView, type ViewerInfo } from "@/security/grants";
 import { floorsOf, homeLocation, locationHref, type LocationInfo } from "@/services/dashboard/locations";
 import { floorInfo, FloorProvider } from "@/components/floors/FloorContext";
+import { LocationProvider } from "@/components/locations/LocationContext";
 import { useFloors } from "@/components/floors/useFloors";
 import { useFloorSettings } from "@/components/floors/useFloorSettings";
 import { keepSelection, openSelection } from "@/components/dashboard/useFloorSelection";
@@ -218,12 +219,13 @@ export function TestDashboard({
   // The floors added from the main dashboard (the + button) in this location: each is a floor with a BMS view, at its own level of the building.
   const { floors: allAdded } = useFloors(!noData);
   const everyAdded = useMemo(() => floorsOf(allAdded, place.id), [allAdded, place.id]);
-  // A sub-user opens the floors they were given. A level with no dashboard has nothing of a floor to keep shut.
+  // A sub-user opens the floors they were given. A level with no floor they know of is open only when the whole location was given:
+  // the server does not name a floor to a person who may not see it, so this page cannot tell it from an empty level.
   const subMay = useCallback(
     (n: number) => {
       if (viewer?.kind !== "sub" && viewer?.kind !== "blocked") return true;
       const key = n === LIVE_FLOOR ? "5" : n === LAYOUT_FLOOR ? "4" : everyAdded.find((f) => f.number === n)?.id;
-      return key ? mayOn(viewer, place.id, key, "view") : viewer.kind === "sub";
+      return mayOn(viewer, place.id, key ?? null, "view");
     },
     [viewer, everyAdded, place.id],
   );
@@ -335,6 +337,8 @@ export function TestDashboard({
     setNoDashboardLevels(levels);
     return levels;
   }, [floorSettings, everyAdded]);
+  /** The levels listed on the page: a sub-user is shown theirs only, not the others as "Restricted". */
+  const listedLevels = FLOORS.filter((n) => !goneLevels.includes(n) && subMay(n));
   const addedFloors = useMemo(() => everyAdded.filter((f) => !floorSettings[f.id]?.dashboardDeleted), [everyAdded, floorSettings]);
   // Another location has no 5th floor: nothing of it is read.
   const gone5 = !place.builtIn || goneLevels.includes(LIVE_FLOOR);
@@ -672,7 +676,10 @@ export function TestDashboard({
   const fLive = live && (!four || f4Mapped > 0);
   // The floor's 3D model, read from its own picture (floorModel.ts). One is shown while it is being corrected
   // (preview), else the published one; a draft that waits for its check is seen by who may edit the floor.
-  const { view: modelView, keep: keepModel, reload: reloadModel } = useFloorModel(api, live && four && !guest, floor ?? LAYOUT_FLOOR);
+  const { view: readModel, keep: keepModel, reload: reloadModel } = useFloorModel(api, live && four && !guest, floor ?? LAYOUT_FLOOR);
+  // Who may edit: as the server said with the model, and as this page's rights are now (they may be taken back while it is open).
+  const mayEdit = mayOn(viewer, place.id, floor === LIVE_FLOOR ? "5" : (here.record?.id ?? "4"), "edit");
+  const modelView = useMemo(() => (readModel?.mayEdit && !mayEdit ? { ...readModel, mayEdit: false } : readModel), [readModel, mayEdit]);
   const model = four ? (preview ?? modelView?.model ?? (modelView?.mayEdit && modelView.state !== "failed" ? modelView.draft : null) ?? null) : null;
   const tall = usePictureHeight(four && !model ? f4.image : null);
   const design = four ? f4.layout.design : undefined;
@@ -889,7 +896,7 @@ export function TestDashboard({
           Floor:{" "}
           <select data-testid="t3-floor" value={floor ?? 0} disabled={moving || walking} onChange={(e) => goTo(Number(e.target.value) || null)} className="t3-select">
             <option value={0}>Building Overview</option>
-            {FLOORS.filter((n) => !goneLevels.includes(n)).map((n) => (
+            {listedLevels.map((n) => (
               <option key={n} value={n} disabled={guest && !mayOpen(n)}>Floor {n}</option>
             ))}
           </select>
@@ -989,7 +996,7 @@ export function TestDashboard({
       ) : (
       <aside className="t3-panel t3-left" data-testid="t3-floors">
         <div className="t3-h"><span>Building · {FLOORS.length} {FLOORS.length === 1 ? "floor" : "floors"}</span></div>
-        {[...FLOORS].reverse().filter((n) => !goneLevels.includes(n)).map((n) => (
+        {[...listedLevels].reverse().map((n) => (
           <button key={n} type="button" className="t3-li" aria-current={floor === n} disabled={moving} data-testid={`t3-floor-${n}`} onClick={() => goTo(n)}>
             <i className="t3-dot" style={{ background: !mayOpen(n) ? "#8A96A3" : floorKind(n, addedLevels.includes(n), goneLevels.includes(n)).color }} />
             <span>Floor {n}</span>
@@ -1136,14 +1143,15 @@ export function TestDashboard({
       {/* The same pop-ups as the main dashboard. */}
       <div className="t3-dark" style={{ position: "relative", zIndex: 100 }}>
         {/* The pop-ups of a layout floor read through the open floor's own address. */}
+        <LocationProvider location={place} locations={[place]} viewer={viewer}>
         <FloorProvider value={here}>
         {popup?.type === "zone" ? <ZoneDetail key={popup.id} zone={popup.id} config={view.zoneDetails?.[popup.id]} live={live} onClose={closePopup} /> : null}
         {zone4 ? <ZoneDetail key={`f4-${zone4.id}`} zone={zone4.id} config={floor4ZoneConfig(zone4, f4.mapping, f4.values)} source={`${api}/zone-trend`} live={live} onClose={closePopup} /> : null}
         {area4 ? <ZoneDetail key={`f4-${area4.id}`} zone={area4.id as CalloutId} config={designAreaZoneConfig(area4, f4.mapping, f4.values)} source={`${api}/zone-trend`} live={live} onClose={closePopup} /> : null}
         {popup?.type === "custom4" && custom4?.image ? <ElementPopupView key={popup.id} element={{ id: popup.id, name: widgets4.find((w) => w.id === popup.id)?.name ?? popup.id }} popup={custom4} selection={selection} live={live} onClose={closePopup} /> : null}
-        {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} onClose={closePopup} /> : null}
+        {vrvUnit ? <UnitDetail unit={vrvUnit} live={live} readOnly={!mayEdit} onClose={closePopup} /> : null}
         {/* The 4th floor: the same pop-ups as its page of the main dashboard, reading through the 4th floor's own API. */}
-        {popup?.type === "vrv4" && vrv4 ? <UnitDetail key={`f4-${popup.id}`} unit={vrv4} live={live} onClose={closePopup} /> : null}
+        {popup?.type === "vrv4" && vrv4 ? <UnitDetail key={`f4-${popup.id}`} unit={vrv4} live={live} readOnly={!mayEdit} onClose={closePopup} /> : null}
         {popup?.type === "ahu4" && ahu4 ? (
           <AhuDetail key={`f4-${ahu4.id}`} title={ahu4.label} place={here.name} item={{ label: ahu4.label, state: null, tone: "neutral" }} run={f4.equipment.runs[ahu4.id]} live={live} trendApi={`${api}/ahu-trend`} unitId={ahu4.id} onClose={closePopup} />
         ) : null}
@@ -1178,6 +1186,7 @@ export function TestDashboard({
         ) : null}
         {editing && four && modelView?.mayEdit ? <ModelEditor key={api} api={api} floor={floor ?? LAYOUT_FLOOR} layout={f4.layout} mapping={f4.mapping} image={f4.image} view={modelView} onView={keepModel} onPreview={setPreview} onFloorSaved={() => { reloadModel(); void loadFloor4.current?.(); }} onClose={closeEditor} /> : null}
         </FloorProvider>
+        </LocationProvider>
       </div>
       <JourneyUI journey={journey} />
       {upsOpen ? <UpsOverlay open={upsOpen} details={ups} live={live} onOpen={setUpsOpen} onClose={closeUps} /> : null}

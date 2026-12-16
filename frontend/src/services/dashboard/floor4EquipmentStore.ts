@@ -6,6 +6,7 @@ import { YOGA_ON_ABOVE, YOGA_REALTIME_MS } from "./config";
 import { CSU_BTU_FIELDS, floor4Run, floor4Yoga, POPUP_FIELDS, POPUP_NAME, popupPairs, popupUnits, YOGA_NAME_MAX, YOGA_PURIFIER_MAX, type Floor4Equipment, type Floor4PopupConfig, type PopupField, type PopupKind, type PopupRead } from "./floor4Equipment";
 import { readFloor4Layout } from "./floor4Layout";
 import { floor4Options, MappingError, readFloor4Mapping } from "./floor4Mapping";
+import { NO_DELETE, NO_DELETE_STATUS, type Saver } from "./keptElements";
 import type { RunStatusItem, YogaLocation } from "./types";
 
 /**
@@ -91,17 +92,19 @@ export function readFloor4Equipment(organisation: string | undefined): Floor4Equ
 }
 
 /**
- * Saves the pop-up settings of one unit (null: takes them away). Only a unit of the layout, and only
+ * Saves the pop-up settings of one unit (null: takes them away, which needs the Delete right). Only a unit of the layout, and only
  * devices and sensors that are in the user's own IOsense lists: nothing of another organisation can
  * be mapped. It writes this app's own settings; nothing is sent to a device.
  */
-export async function saveFloor4Popup(session: { token: string; organisation?: string }, unitId: unknown, sent: unknown): Promise<Floor4Equipment> {
+export async function saveFloor4Popup(session: Saver & { token: string }, unitId: unknown, sent: unknown): Promise<Floor4Equipment> {
   if (!session.organisation) throw new MappingError("Your organisation is not known, so the settings cannot be saved. Sign in again with a new SSO token.");
   const unit = unitsOf(session.organisation).find((u) => u.id === unitId);
   if (!unit) throw new MappingError("Unknown unit.");
   const equipment = readFloor4Equipment(session.organisation);
-  if (sent === null || sent === undefined) delete equipment[unit.id];
-  else {
+  if (sent === null || sent === undefined) {
+    if (equipment[unit.id] && session.mayDelete === false) throw new MappingError(NO_DELETE, NO_DELETE_STATUS);
+    delete equipment[unit.id];
+  } else {
     const config = clean(sent, unit.kinds);
     if (!config) throw new MappingError(`${unit.label}: the settings sent cannot be used.`);
     const { devices } = await floor4Options(session.token);

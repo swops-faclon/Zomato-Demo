@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/auth/session";
+import { getFloor5Session } from "@/services/dashboard/floorScope";
 import { FLOOR4_IMAGE_MAX } from "@/services/dashboard/floor4Layout";
 import { Floor5LayoutError, readFloor5Image, resetFloor5Image, saveFloor5Image } from "@/services/dashboard/floor5Store";
 
@@ -7,7 +7,7 @@ const signedOut = () => NextResponse.json({ success: false, error: "Not signed i
 
 /** GET /api/floor5/image: the signed-in user's organisation's own picture of the 5th-floor plan. */
 export async function GET() {
-  const session = await getSession();
+  const session = await getFloor5Session("view");
   if (!session) return signedOut();
   const image = readFloor5Image(session.organisation);
   if (!image) return NextResponse.json({ success: false, error: "No image is saved." }, { status: 404 });
@@ -25,7 +25,7 @@ export async function GET() {
 
 /** POST /api/floor5/image (form field "file"): saves a PNG, JPG or SVG of at most 5 MB as the organisation's picture. */
 export async function POST(request: Request) {
-  const session = await getSession();
+  const session = await getFloor5Session("edit");
   if (!session) return signedOut();
   try {
     if (Number(request.headers.get("content-length") ?? 0) > FLOOR4_IMAGE_MAX + 64 * 1024) throw new Floor5LayoutError("The image is larger than 5 MB.");
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const image = saveFloor5Image(session, Buffer.from(await sent.arrayBuffer()));
     return NextResponse.json({ success: true, data: { image } }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    if (e instanceof Floor5LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    if (e instanceof Floor5LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: e.status });
     console.error("[floor5] could not save the layout image:", (e as Error)?.message);
     return NextResponse.json({ success: false, error: "The image could not be saved." }, { status: 500 });
   }
@@ -44,13 +44,13 @@ export async function POST(request: Request) {
 
 /** DELETE /api/floor5/image: back to the built-in picture. */
 export async function DELETE() {
-  const session = await getSession();
+  const session = await getFloor5Session("delete");
   if (!session) return signedOut();
   try {
     resetFloor5Image(session);
     return NextResponse.json({ success: true, data: { image: null } }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    if (e instanceof Floor5LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    if (e instanceof Floor5LayoutError) return NextResponse.json({ success: false, error: e.message }, { status: e.status });
     console.error("[floor5] could not reset the layout image:", (e as Error)?.message);
     return NextResponse.json({ success: false, error: "The image could not be changed." }, { status: 500 });
   }

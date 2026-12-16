@@ -1,10 +1,8 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getSession } from "@/auth/session";
 import { FLOOR4_IMAGE_MAX } from "@/services/dashboard/floor4Layout";
-import { can, viewerOf } from "@/security/viewer";
+import { seenFloors } from "@/services/dashboard/floorScope";
 import { createFloor, FloorError, readFloors } from "@/services/dashboard/floorStore";
-import { locationOf } from "@/services/dashboard/locations";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const signedOut = () => NextResponse.json({ success: false, error: "Not signed in" }, { status: 401 });
@@ -16,9 +14,7 @@ const signedOut = () => NextResponse.json({ success: false, error: "Not signed i
 export async function GET() {
   const session = await getSession();
   if (!session) return signedOut();
-  const store = await cookies();
-  const viewer = viewerOf((name) => store.get(name)?.value);
-  return NextResponse.json({ success: true, data: { floors: readFloors(session.organisation).filter((f) => can(viewer, locationOf(f), f.id, "view")) } }, noStore);
+  return NextResponse.json({ success: true, data: { floors: await seenFloors(session.organisation) } }, noStore);
 }
 
 /**
