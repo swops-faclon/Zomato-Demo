@@ -14,7 +14,7 @@ const { parameterOperator, operators } = PANELS.outputs;
  * Operator that combines these outputs. The outputs and the final figure are shown before the mapping is saved, for the
  * element's own time period or the page's.
  */
-export function ClusterOutputFields({ id, api, d, clusters, state, time, onCluster, onChange }: { id: string; api: string; d: Draft; clusters: { id: string; name: string }[] | null; state: ClusterState | undefined; time: OutputsTime; onCluster: (clusterID: string) => void; onChange: (change: Partial<Draft>) => void }) {
+export function ClusterOutputFields({ id, element = id, api, d, clusters, state, time, onCluster, onChange }: { id: string; /** The element the outputs are worked out for, when `id` is an area of its pop-up. */ element?: string; api: string; d: Draft; clusters: { id: string; name: string }[] | null; state: ClusterState | undefined; time: OutputsTime; onCluster: (clusterID: string) => void; onChange: (change: Partial<Draft>) => void }) {
   const missing = state?.state === "missing";
   const view = state?.state === "ready" ? state.view : undefined;
   const savedName = d.saved?.clusterID === d.clusterID ? d.saved.name : "";
@@ -40,7 +40,7 @@ export function ClusterOutputFields({ id, api, d, clusters, state, time, onClust
       ) : problem ? (
         <Warning testId={`f4-cluster-warning-${id}`}>{problem.text}</Warning>
       ) : view && d.parameter && d.operation && d.operation !== "instant" ? (
-        <ClusterOutputsBox id={id} api={api} clusterID={d.clusterID} parameter={d.parameter} operation={d.operation} time={time} startOpen={!clusterUnchanged(d)} />
+        <ClusterOutputsBox id={id} element={element} api={api} clusterID={d.clusterID} parameter={d.parameter} operation={d.operation} time={time} startOpen={!clusterUnchanged(d)} />
       ) : d.clusterID && view ? (
         <p className="mt-2 text-[12px] leading-snug text-[#646465]">The {parameterOperator} works out each parameter over the time period. The Cluster Operator then combines these outputs into the final one.</p>
       ) : null}

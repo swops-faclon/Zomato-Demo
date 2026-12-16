@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useFloor } from "@/components/floors/FloorContext";
 import { formatNumber } from "@/components/dashboard/format";
+import { ElementPicture } from "@/components/dashboard/ElementPicture";
 import type { TimeSelection } from "@/components/dashboard/TimePicker";
-import { OPERATIONS, OWN_PRESETS, type ElementPopup } from "@/services/dashboard/elementConfig";
+import { areaMapped, areaReads, OWN_PRESETS, type ElementPopup } from "@/services/dashboard/elementConfig";
 import type { PopupValues } from "@/services/dashboard/elementValues";
 import { describePeriod, presetPeriod, siteParts } from "@/services/dashboard/period";
 
@@ -28,7 +29,8 @@ async function fetchPopup(api: string, element: string, selection: TimeSelection
 
 /**
  * The pop-up an element opens with when Configure Pop-up is on: its dashboard layout image, as large as the window
- * holds and never stretched, with each mapped area showing its figure worked out on IOsense (read again every minute).
+ * holds and never stretched, with each mapped area showing its figure worked out on IOsense, or its image (read again
+ * every minute).
  * The figures are for the page's period when the element is connected to the Global Time Picker, for its own otherwise.
  */
 export function ElementPopupView({ element, popup, selection, live, onClose }: { element: { id: string; name: string }; popup: ElementPopup; selection: TimeSelection; live: boolean; onClose: () => void }) {
@@ -119,10 +121,12 @@ export function ElementPopupView({ element, popup, selection, live, onClose }: {
               <img src={popup.image} alt={`Layout of ${element.name}`} draggable={false} className="block h-full w-full select-none" />
               {popup.areas.map((a) => {
                 const v = data?.areas[a.id];
-                const op = a.operator ? OPERATIONS.find((o) => o.id === a.operator!.operation) : undefined;
+                const picture = a.image ? (v?.image ?? null) : undefined;
+                // A low area has no room for its name beside an image.
+                const named = !picture || a.box.h * k >= 34;
                 const shown = !a.operator ? "" : loading && !v ? "…" : v && v.value !== null ? `${formatNumber(v.value, 2)}${v.unit ? ` ${v.unit}` : ""}` : "--";
                 const at = v?.time && (a.operator?.operation === "min" || a.operator?.operation === "max") ? when(v.time) : "";
-                const tip = [a.label, op ? op.label : "Not mapped yet", at ? `at ${at}` : "", v?.note ?? ""].filter(Boolean).join(" · ");
+                const tip = [a.label, areaMapped(a) ? areaReads(a) : "Not mapped yet", at ? `at ${at}` : "", v?.note ?? ""].filter(Boolean).join(" · ");
                 const font = Math.max(10, Math.min(22, a.box.h * k * 0.3));
                 return (
                   <div
@@ -135,7 +139,8 @@ export function ElementPopupView({ element, popup, selection, live, onClose }: {
                     className="absolute flex flex-col items-center justify-center overflow-hidden rounded border border-[#2F55D4]/50 bg-white/85 px-1 text-center leading-tight"
                     style={{ left: a.box.x * k, top: a.box.y * k, width: a.box.w * k, height: a.box.h * k }}
                   >
-                    <span className="max-w-full truncate text-[#646465]" style={{ fontSize: Math.max(9, font * 0.55) }}>{a.label}</span>
+                    {named ? <span className={`max-w-full truncate text-[#646465] ${picture ? "shrink-0" : ""}`} style={{ fontSize: Math.max(9, font * 0.55) }}>{a.label}</span> : null}
+                    <ElementPicture image={picture} label={a.label} className="min-h-0 w-full flex-1">{null}</ElementPicture>
                     {a.operator ? <span className="max-w-full truncate font-semibold" style={{ fontSize: font }}>{shown}</span> : null}
                     {at ? <span className="max-w-full truncate text-[#646465]" style={{ fontSize: Math.max(9, font * 0.45) }}>{at}</span> : null}
                   </div>

@@ -24,13 +24,13 @@ type Answer = { key: string; data: ClusterOutputs } | { key: string; why: string
  * What the picked cluster and operators give now: the output of each reading of the cluster, and the final
  * one. Worked out by the server as the element's own card is, when it is asked for; it is read again when a pick changes.
  */
-export function ClusterOutputsBox({ id, api, clusterID, parameter, operation, time, startOpen }: { id: string; api: string; clusterID: string; parameter: ParameterOperator; operation: Operation; time: OutputsTime; /** The picks were just made: their outputs are shown at once. */ startOpen: boolean }) {
+export function ClusterOutputsBox({ id, element, api, clusterID, parameter, operation, time, startOpen }: { id: string; element: string; api: string; clusterID: string; parameter: ParameterOperator; operation: Operation; time: OutputsTime; /** The picks were just made: their outputs are shown at once. */ startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [again, setAgain] = useState(0);
   const custom = time.global && time.selection.preset === "custom" ? time.selection.period : null;
   const preset = time.global ? time.selection.preset : time.period;
-  const query = new URLSearchParams([["element", id], ["cluster", clusterID], ["parameter", parameter], ["operator", operation]]).toString();
+  const query = new URLSearchParams([["element", element], ["cluster", clusterID], ["parameter", parameter], ["operator", operation]]).toString();
   const key = `${again} ${query} ${time.global} ${preset} ${custom ? `${custom.startTime}/${custom.endTime}` : ""}`;
   const [start, end] = [custom?.startTime, custom?.endTime];
   const { global } = time;

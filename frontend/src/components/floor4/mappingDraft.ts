@@ -29,17 +29,19 @@ export interface Draft {
 /** The Operator Parameter of a cluster that was saved with none: the one that gives the figure its card shows. */
 const PARAMETER_OF: Record<Operation, ParameterOperator> = { instant: "last", average: "mean", consumption: "consumption", sum: "consumption", min: "min", max: "max", median: "mean", mode: "mean" };
 
+/** A row with nothing mapped to it. */
+export const NO_DRAFT: Draft = { on: false, kind: "cluster", devID: "", sensor: "", clusterID: "", operation: "", parameter: "", image: null, conditions: [], saved: null };
+
 export function draftOf(w: Floor4Widget, source: Floor4Source | undefined, setting: ElementSetting | undefined): Draft {
-  const empty: Draft = { on: false, kind: "cluster", devID: "", sensor: "", clusterID: "", operation: "", parameter: "", image: null, conditions: [], saved: null };
-  if (setting?.image) return { ...empty, on: true, kind: "image", image: setting.image.image, conditions: setting.image.conditions };
-  if (source?.mode === "sensor") return { ...empty, devID: source.devID, sensor: source.sensor };
-  if (source?.mode !== "cluster") return empty;
+  if (setting?.image) return { ...NO_DRAFT, on: true, kind: "image", image: setting.image.image, conditions: setting.image.conditions };
+  if (source?.mode === "sensor") return { ...NO_DRAFT, devID: source.devID, sensor: source.sensor };
+  if (source?.mode !== "cluster") return NO_DRAFT;
   const operator = setting?.operator && !setting.operator.inputs.length ? setting.operator : undefined;
   // A cluster saved with no operator of its own is read as its card reads it: energy added up, or the average.
   const own = operator?.operation ?? w.cluster?.read ?? "";
   const operation: Draft["operation"] = own === "consumption" ? "sum" : own;
   const parameter = operator?.parameter ?? (own ? PARAMETER_OF[own] : "");
-  return { ...empty, on: true, clusterID: source.clusterID, operation, parameter, saved: { clusterID: source.clusterID, name: source.name ?? "", operation, parameter, operator } };
+  return { ...NO_DRAFT, on: true, clusterID: source.clusterID, operation, parameter, saved: { clusterID: source.clusterID, name: source.name ?? "", operation, parameter, operator } };
 }
 
 /** What is known of the clusters the rows use: being read, read, not in the account, or why one could not be read. */
@@ -58,9 +60,18 @@ export interface RowStatus {
   /** Something was begun and is not finished: it cannot be saved as it is. */
   open: boolean;
 }
-const status = (text: string, tone: RowStatus["tone"], open = false): RowStatus => ({ text, tone, open });
+export const status = (text: string, tone: RowStatus["tone"], open = false): RowStatus => ({ text, tone, open });
 
-const NOT_MAPPED = status("Not mapped", "none");
+export const NOT_MAPPED = status("Not mapped", "none");
+
+/** What to do about a row that is not finished, where its status does not say it. */
+const ASK: Record<string, string> = { "Cluster missing": "Select another cluster" };
+/** What the rows that were begun and not finished need, each with the names of its rows; "": there is none, all can be saved. */
+export function unfinished(rows: { name: string; status: RowStatus }[]): string {
+  const open = new Map<string, string[]>();
+  for (const { name, status: { text, open: begun } } of rows) if (begun) open.set(ASK[text] ?? text, [...(open.get(ASK[text] ?? text) ?? []), name]);
+  return [...open].map(([what, names]) => `${what} for: ${names.join(", ")}.`).join(" ");
+}
 
 /** What each field is called where a row's status names it. */
 const FIELDS: Record<ClusterPanel, Record<ClusterProblem["field"], string>> = {

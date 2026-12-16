@@ -136,34 +136,38 @@ function ImagePick({ testId, api, element, image, label, small, onPicked, onErro
   );
 }
 
-type ImageProps = { id: string; api: string; d: Draft; onChange: (change: (d: Draft) => Partial<Draft>) => void; onError: (why: string) => void };
+type ImageProps = { id: string; /** The element an image is kept for, when `id` is an area of its pop-up. */ element?: string; api: string; d: Draft; onChange: (change: (d: Draft) => Partial<Draft>) => void; onError: (why: string) => void };
 
 /** Image: the Default Image of the element. */
-export function DefaultImageField({ id, api, d, onChange, onError }: ImageProps) {
+export function DefaultImageField({ id, element = id, api, d, onChange, onError }: ImageProps) {
   return (
     <Field label="Default Image">
       <div className="flex items-center gap-2">
-        <ImagePick testId={`f4-image-default-${id}`} api={api} element={id} image={d.image} label="Default Image" onPicked={(image) => onChange(() => ({ image }))} onError={onError} />
+        <ImagePick testId={`f4-image-default-${id}`} api={api} element={element} image={d.image} label="Default Image" onPicked={(image) => onChange(() => ({ image }))} onError={onError} />
         {d.image ? <button type="button" data-testid={`f4-image-default-remove-${id}`} onClick={() => onChange(() => ({ image: null }))} className="cursor-pointer rounded-md px-1.5 py-1 text-[12.5px] text-[#5B6673] hover:bg-[#F3F4F5]">Remove</button> : null}
       </div>
     </Field>
   );
 }
 
+/** In a narrow place a condition has two lines, each box under its name; else one line under the names of all. */
+const NARROW = "grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1.2fr)_24px] gap-2";
 const CONDITION = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_70px_120px_minmax(0,1fr)_24px] items-center gap-2";
 
 /**
  * Image: the images that conditions give the element: while the latest reading of a device's sensor meets a condition, its
- * image is shown. The first condition that is met counts. Drawn under the row, over the width of its other columns.
+ * image is shown. The first condition that is met counts. Drawn under the row, over the width of its other columns, or
+ * `narrow` in an area of a pop-up.
  */
-export function ImageConditions({ id, api, d, options, onChange, onError }: ImageProps & { options: DeviceOptions | null }) {
+export function ImageConditions({ id, element = id, api, d, options, narrow, onChange, onError }: ImageProps & { options: DeviceOptions | null; narrow?: boolean }) {
   const set = (i: number, change: Partial<ConditionDraft>) => onChange((now) => ({ conditions: now.conditions.map((c, n) => (n === i ? { ...c, ...change } : c)) }));
   const devices = useMemo(() => deviceChoicesOf(options), [options]);
   const field = "h-[30px] w-full min-w-0 rounded-md border border-[#CBD2DA] bg-white px-2 text-[12.5px] outline-none focus:border-[#2F55D4]";
+  const box = (label: string, node: React.ReactNode, className?: string) => (narrow ? <div className={className}><Field label={label}>{node}</Field></div> : node);
   return (
     <div data-testid={`f4-image-panel-${id}`} data-conditions={d.conditions.length} className="rounded-lg border border-[#DFE5EE] bg-[#F7F9FC] px-3 py-2.5">
       <p className="text-[12.5px] font-semibold text-[#192839]">Condition-Based Image Mapping</p>
-      {d.conditions.length ? (
+      {d.conditions.length && !narrow ? (
         <div className={`${CONDITION} mb-[3px] mt-2 text-[11.5px] font-semibold text-[#5B6673]`} aria-hidden="true">
           <span>Device ID</span>
           <span>Sensor ID</span>
@@ -173,19 +177,22 @@ export function ImageConditions({ id, api, d, options, onChange, onError }: Imag
           <span />
         </div>
       ) : null}
-      <div className="flex flex-col gap-1.5">
+      <div className={`flex flex-col ${narrow && d.conditions.length ? "mt-2 gap-2.5 [&>*+*]:border-t [&>*+*]:border-[#DFE5EE] [&>*+*]:pt-2" : "gap-1.5"}`}>
         {d.conditions.map((c, i) => (
-          <div key={i} data-testid={`f4-condition-${id}-${i}`} className={CONDITION}>
-            <SearchSelect look="table" testId={`f4-condition-dev-${id}-${i}`} label="Device ID" placeholder="Select Device" choices={devices} value={c.devID} onChange={(devID) => set(i, { devID, sensor: "" })} disabled={!options} />
-            <SearchSelect look="table" testId={`f4-condition-sen-${id}-${i}`} label="Sensor ID" placeholder="Select Sensor" choices={sensorChoicesOf(options, c.devID)} value={c.sensor} onChange={(sensor) => set(i, { sensor })} disabled={!options || !c.devID} />
-            <select aria-label="Operator" data-testid={`f4-condition-op-${id}-${i}`} value={c.operator} onChange={(e) => set(i, { operator: e.target.value as ImageCondition["operator"] })} className={field}>
-              {COMPARISONS.map((o) => (
-                <option key={o.id} value={o.id} title={o.name}>{o.label}</option>
-              ))}
-            </select>
-            <input type="text" aria-label="Condition Value" data-testid={`f4-condition-value-${id}-${i}`} value={c.value} maxLength={40} placeholder="Value" onChange={(e) => set(i, { value: e.target.value })} className={field} />
-            <ImagePick testId={`f4-condition-image-${id}-${i}`} api={api} element={id} image={c.image || null} label="Associated Image" small onPicked={(image) => set(i, { image })} onError={onError} />
-            <button type="button" aria-label="Take this condition away" data-testid={`f4-condition-remove-${id}-${i}`} onClick={() => onChange((now) => ({ conditions: now.conditions.filter((_, n) => n !== i) }))} className="cursor-pointer rounded-md px-1.5 py-0.5 text-[13px] text-[#5B6673] hover:bg-[#ECEEF0]">✕</button>
+          <div key={i} data-testid={`f4-condition-${id}-${i}`} className={narrow ? NARROW : CONDITION}>
+            {box("Device ID", <SearchSelect look="table" testId={`f4-condition-dev-${id}-${i}`} label="Device ID" placeholder="Select Device" choices={devices} value={c.devID} onChange={(devID) => set(i, { devID, sensor: "" })} disabled={!options} />, "col-span-2")}
+            {box("Sensor ID", <SearchSelect look="table" testId={`f4-condition-sen-${id}-${i}`} label="Sensor ID" placeholder="Select Sensor" choices={sensorChoicesOf(options, c.devID)} value={c.sensor} onChange={(sensor) => set(i, { sensor })} disabled={!options || !c.devID} />)}
+            {box(
+              "Operator",
+              <select aria-label="Operator" data-testid={`f4-condition-op-${id}-${i}`} value={c.operator} onChange={(e) => set(i, { operator: e.target.value as ImageCondition["operator"] })} className={field}>
+                {COMPARISONS.map((o) => (
+                  <option key={o.id} value={o.id} title={o.name}>{o.label}</option>
+                ))}
+              </select>,
+            )}
+            {box("Condition Value", <input type="text" aria-label="Condition Value" data-testid={`f4-condition-value-${id}-${i}`} value={c.value} maxLength={40} placeholder="Value" onChange={(e) => set(i, { value: e.target.value })} className={field} />)}
+            {box("Associated Image", <ImagePick testId={`f4-condition-image-${id}-${i}`} api={api} element={element} image={c.image || null} label="Associated Image" small onPicked={(image) => set(i, { image })} onError={onError} />)}
+            <button type="button" aria-label="Take this condition away" data-testid={`f4-condition-remove-${id}-${i}`} onClick={() => onChange((now) => ({ conditions: now.conditions.filter((_, n) => n !== i) }))} className={`cursor-pointer rounded-md px-1.5 py-0.5 text-[13px] text-[#5B6673] hover:bg-[#ECEEF0] ${narrow ? "col-start-4 row-start-1 mb-[4px] self-end" : ""}`}>✕</button>
           </div>
         ))}
       </div>

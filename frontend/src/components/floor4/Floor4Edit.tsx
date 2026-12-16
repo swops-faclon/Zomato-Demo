@@ -11,7 +11,7 @@ import { popupUnits } from "@/services/dashboard/floor4Equipment";
 import { Floor4PopupForm } from "./Floor4PopupForm";
 import { Floor4Info } from "./Floor4Info";
 import { Floor4ImageEdit } from "./Floor4ImageEdit";
-import { draftOf, mappingSetting, rowStatus, sourceOfDraft, type ClusterState, type ClusterStates, type Draft } from "./mappingDraft";
+import { draftOf, mappingSetting, rowStatus, sourceOfDraft, unfinished, type ClusterState, type ClusterStates, type Draft } from "./mappingDraft";
 import { COLUMNS, DIRECT_FIELDS } from "./MappingFields";
 import { MappingRow, type MappingOptions, type Setting } from "./MappingRow";
 import type { TimeSelection } from "@/components/dashboard/TimePicker";
@@ -51,9 +51,6 @@ async function readCluster(api: string, id: string, signal?: AbortSignal): Promi
     return { state: "failed", why: "The cluster could not be read." };
   }
 }
-
-/** What to do about a row that is not finished, by its status. */
-const ASK: Record<string, string> = { "Cluster missing": "Select another cluster" };
 
 /**
  * The EDIT table of a floor with a layout (every floor but the Gurgaon 5th), in the window all floors share
@@ -114,16 +111,25 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, picked, 
   }, [widgets, api]);
 
   const set = (id: string, change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => setDrafts((all) => ({ ...all, [id]: { ...all[id], ...(typeof change === "function" ? change(all[id]) : change) } }));
-  // Another cluster: what it holds is read. The Operator Parameter and the Cluster Operator stay as they are picked.
-  const pickCluster = useCallback(
-    (id: string, clusterID: string) => {
-      setDrafts((all) => ({ ...all, [id]: { ...all[id], clusterID } }));
+  /** What a cluster that was picked holds is read. */
+  const needCluster = useCallback(
+    (clusterID: string) => {
       if (!clusterID) return;
       setClusters((all) => (all[clusterID]?.state === "ready" ? all : { ...all, [clusterID]: { state: "reading" } }));
       void readCluster(api, clusterID).then((state) => setClusters((all) => ({ ...all, [clusterID]: state })));
     },
     [api],
   );
+  // Another cluster: the Operator Parameter and the Cluster Operator stay as they are picked.
+  const pickCluster = (id: string, clusterID: string) => {
+    set(id, { clusterID });
+    needCluster(clusterID);
+  };
+  /** The setup of an element's pop-up is opened: the clusters its areas show are read. */
+  const openPopupEdit = (id: string) => {
+    for (const clusterID of new Set((view?.settings[id]?.popup?.areas ?? []).flatMap((a) => a.cluster?.clusterID ?? []))) needCluster(clusterID);
+    setPopupEdit(id);
+  };
   const setSetting = (id: string, change: Partial<Setting>) => setSettings((all) => ({ ...all, [id]: { ...all[id], ...change } }));
   /** The several devices and sensors a direct mapping was saved with before, while the row is not changed. */
   const inputsOf = (id: string) => (drafts[id].on ? null : (settings[id]?.inputs ?? null));
@@ -135,15 +141,8 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, picked, 
 
   const save = async () => {
     // Rows that were begun and not finished are named, by what each of them needs.
-    const open: Record<string, string[]> = {};
-    for (const w of widgets) {
-      const row = rowStatus(drafts[w.id], clusters, panel);
-      if (row.open) (open[ASK[row.text] ?? row.text] ??= []).push(w.name);
-    }
-    if (Object.keys(open).length) {
-      setError(Object.entries(open).map(([what, names]) => `${what} for: ${names.join(", ")}.`).join(" "));
-      return;
-    }
+    const open = unfinished(widgets.map((w) => ({ name: w.name, status: rowStatus(drafts[w.id], clusters, panel) })));
+    if (open) return setError(open);
     const next: Floor4Mapping = {};
     for (const w of widgets) {
       const source = sourceOfDraft(drafts[w.id]);
@@ -221,6 +220,10 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, picked, 
               element={{ id: popupEdit, name: widgets.find((w) => w.id === popupEdit)?.name ?? popupEdit }}
               popup={view.settings[popupEdit]?.popup}
               options={options}
+              panel={panel}
+              clusters={clusters}
+              time={settings[popupEdit].global ? { global: true, selection: picked } : { global: false, period: settings[popupEdit].period }}
+              onCluster={needCluster}
               onUploaded={(uploaded) => {
                 setView((v) => (v ? { ...v, settings: { ...v.settings, [popupEdit]: { ...v.settings[popupEdit], popup: uploaded } } } : v));
                 onElements?.({ ...view, settings: { ...view.settings, [popupEdit]: { ...view.settings[popupEdit], popup: uploaded } } });
@@ -306,7 +309,7 @@ export function Floor4Edit({ start = "mapping", layout, mapping, image, picked, 
                           onSetting: (change) => setSetting(w.id, change),
                           onError: setError,
                           onUnitPopup: () => setPopup(unit ?? null),
-                          onPopupSetup: () => setPopupEdit(w.id),
+                          onPopupSetup: () => openPopupEdit(w.id),
                         }}
                       />
                     );

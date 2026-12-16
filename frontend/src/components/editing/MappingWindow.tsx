@@ -12,7 +12,7 @@ import { EditClose } from "./EditPanel";
  * Its sizes are those of the chosen design, in px. The dashboard's own spaces grow and shrink with the screen (globals.css);
  * in here they do not: SIZES gives the spaces and the corners of the window, and of the lists opened in it, their px.
  */
-const SIZES = "[--radius-lg:8px] [--radius-md:6px] [--spacing:4px] [text-rendering:geometricPrecision]";
+export const SIZES = "[--radius-lg:8px] [--radius-md:6px] [--spacing:4px] [text-rendering:geometricPrecision]";
 /** The scroll bar of the table, slim, beside the rows and not over them. */
 export const MAPPING_SCROLL = "min-h-0 flex-1 overflow-auto [&::-webkit-scrollbar-corner]:bg-white [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-[3px] [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[#B4BCC6] [&::-webkit-scrollbar-thumb]:bg-clip-padding [&::-webkit-scrollbar]:h-[14px] [&::-webkit-scrollbar]:w-[14px]";
 

@@ -165,9 +165,22 @@ export interface PopupArea {
   box: { x: number; y: number; w: number; h: number };
   /** The colour of the tile it was read from; none: white. */
   fill?: string;
-  /** What the area shows; null: nothing mapped yet. */
+  /** What the area shows: its inputs (Direct) or the readings of `cluster`, worked out; null: nothing mapped yet, or an image. */
   operator: ElementOperator | null;
+  /** Cluster: the cluster of the account that `operator` (its Operator Parameter and Cluster Operator) works out. */
+  cluster?: { clusterID: string; name?: string };
+  /** Image: the area shows an image in place of a value. */
+  image?: ElementImage;
 }
+/** How the figure of an area is worked out, in words. */
+export function areaReads({ operator, cluster }: Pick<PopupArea, "operator" | "cluster">): string {
+  if (!operator) return "";
+  if (!cluster) return OPERATIONS.find((o) => o.id === operator.operation)?.label ?? "";
+  const [last, first] = [[...OUTPUT_OPERATORS, LATEST_OPERATOR].find((o) => o.id === operator.operation)?.label, PARAMETER_OPERATORS.find((o) => o.id === operator.parameter)?.label];
+  return `${last} of ${first}${cluster.name ? `, ${cluster.name}` : ""}`;
+}
+/** Whether an area shows something (an area nothing was mapped to is no more than a place on the image). */
+export const areaMapped = (a: Pick<PopupArea, "operator" | "image">): boolean => !!a.operator || !!a.image;
 export const POPUP_AREAS_MAX = 40;
 export const POPUP_LABEL_MAX = 60;
 

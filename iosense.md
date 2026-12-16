@@ -1398,7 +1398,7 @@ IOsense calls (read only; no cluster is made or changed):
   - `GET /cluster?id=<cluster id>` (its name, number of devices, units, and whether its energy meters count up; 404 when the account has no such cluster)
   - `GET /element-image?file=<name>` (an image of this floor, sandboxed), `POST /element-image?element=<id>` (multipart `file`: PNG, JPG or SVG, at most 5 MB)
 - **Page:** an Image element shows its image in the place of its value, fitted and never stretched. A press on a zone or a meter that is mapped to a cluster opens the trend of its readings.
-- **Direct mapping has no Cluster Operator switch any more.** What was saved with it (several devices and sensors) is still read, and is kept until the device or sensor of the row is picked again. The areas of a pop-up have their own inputs and Operations, as before.
+- **Direct mapping has no Cluster Operator switch any more.** What was saved with it (several devices and sensors) is still read, and is kept until the device or sensor of the row is picked again. The areas of a pop-up have their own inputs and Operations (since 2026-12-16 also Cluster and Image, see below).
 - **Test:** `frontend/src/tests/clusterMapping.spec.ts`.
 
 ## A whole dashboard design read as it is drawn (2026-12-15)
@@ -1428,6 +1428,17 @@ IOsense calls (read only; no cluster, device or sensor is made or changed):
 - **Refused, with the reason:** a cluster whose readings have different units (another cluster has to be selected); Sum of levels or of meters that count up; Consumption of levels, power, current and flow; Summation of levels.
 - **Address:** `GET /api/floors/<id>/cluster-outputs?element=&cluster=&parameter=&operator=` with `period=<own period>` or `start=&end=` (the Global Time Picker): `{ period, unit, each: [{ device, parameter, value, time }], final: { value, time, note } }`. It is the same calculation as the card's own figure; nothing is saved. 401 signed out, 404 for an element or cluster that is not there.
 - **Test:** `frontend/src/tests/bangalorePanel.spec.ts` (each Cluster Operator checked against the individual outputs, for temperatures and meters of the account).
+
+## Configure Pop-up: Direct, Cluster or Image for each area (2026-12-16)
+
+No new IOsense call. Each area of a pop-up's layout image is mapped as a row of EDIT is, with the same fields (`PopupAreaCard.tsx`, `areaDraft.ts`), on every floor that has Configure Pop-up (all but the Gurgaon 5th floor).
+
+- **Direct:** one or more devices and sensors with an operation (Instantaneous, Average, Consumption, MIN, MAX), as before. Areas mapped before are read and saved unchanged.
+- **Cluster:** a cluster of the account with Operator Parameter and Cluster Operator; on Bangalore floors that location's panel (Parameter Operator, Cluster Operator and the outputs). The same calculation as a card's (`operateClusterFigures`), over the time the element reads: the Global Time Picker's or its own.
+- **Image:** a Default Image and images given by conditions, fitted in the area. The first condition the latest reading meets counts.
+- **Saved** in `floor-elements.json`, `popup.areas[]`: `operator: { operation, inputs }` (Direct); `operator: { operation, inputs: [], parameter }` with `cluster: { clusterID, name }` (Cluster; the name is the account's own); `image: { image, conditions }` (Image). Images are kept for the element the pop-up is of (`POST /element-image?element=<id>`) and stay while an area uses them.
+- **Address:** `PUT /element-popup { element, areas }` refuses (400) a cluster that is not in the account, a cluster with no Operator Parameter, two ways in one area, and an image of another element. `GET /element-popup?element=&start=&end=` gives each area's figure, or its image now.
+- **Test:** `frontend/src/tests/popupMapping.spec.ts`. It records nothing.
 
 ## Sub-users: View, Edit and Delete as three separate rights (2026-12-16)
 

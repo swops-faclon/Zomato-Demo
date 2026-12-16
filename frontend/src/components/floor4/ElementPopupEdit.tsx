@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { sameDraft } from "@/components/editing/sameDraft";
 import { useMayHere } from "@/components/floors/useMayHere";
-import { OPERATOR_INPUTS_MAX, POPUP_AREAS_MAX, POPUP_LABEL_MAX, type ElementPopup, type PopupArea } from "@/services/dashboard/elementConfig";
-import { InputRows, OperationsBlock, type DeviceOptions } from "./ElementControls";
+import { areaMapped, POPUP_AREAS_MAX, type ClusterPanel, type ElementPopup, type PopupArea } from "@/services/dashboard/elementConfig";
+import { areaDraftOf, areaOf, areaStatus, type AreaDraft } from "./areaDraft";
+import type { OutputsTime } from "./ClusterOutputsBox";
+import { NO_DRAFT, unfinished, type ClusterStates, type Draft } from "./mappingDraft";
+import type { MappingOptions } from "./MappingRow";
+import { PopupAreaCard } from "./PopupAreaCard";
 
 async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init });
@@ -23,16 +27,16 @@ type Drag = { kind: "draw"; x: number; y: number } | { kind: "move"; id: string;
 /**
  * Configure Pop-up of one element: the dashboard layout image of its pop-up, uploaded here, with the areas read on it
  * (its cards, tiles and names, on this server). Each area is named, placed and sized on the image (drawn by hand when
- * none was read), and shows one or more inputs (devices and sensors) worked out by an operation. Saved for the element
- * of this floor only.
+ * none was read), and shows what it is mapped to as a row of the EDIT table is: Direct (one or more devices and sensors
+ * worked out by an operation), Cluster or Image. Saved for the element of this floor only.
  */
-export function ElementPopupEdit({ api, element, popup, options, onUploaded, onSaved, onRemoved, onClose }: { api: string; element: { id: string; name: string }; popup: ElementPopup | undefined; options: DeviceOptions; /** A new image was saved (with the areas read on it); the window stays open. */ onUploaded?: (popup: ElementPopup) => void; onSaved: (popup: ElementPopup) => void; onRemoved: () => void; onClose: () => void }) {
+export function ElementPopupEdit({ api, element, popup, options, panel, clusters, time, onCluster, onUploaded, onSaved, onRemoved, onClose }: { api: string; element: { id: string; name: string }; popup: ElementPopup | undefined; options: MappingOptions; /** How a cluster is set up on this floor. */ panel: ClusterPanel; /** The clusters read so far. */ clusters: ClusterStates; /** The time the element reads over. */ time: OutputsTime; /** A cluster was picked: what it holds is read. */ onCluster: (clusterID: string) => void; /** A new image was saved (with the areas read on it); the window stays open. */ onUploaded?: (popup: ElementPopup) => void; onSaved: (popup: ElementPopup) => void; onRemoved: () => void; onClose: () => void }) {
   const [current, setCurrent] = useState<ElementPopup | undefined>(popup);
-  const [areas, setAreas] = useState<PopupArea[]>(popup?.areas ?? []);
+  const [areas, setAreas] = useState<AreaDraft[]>(() => (popup?.areas ?? []).map(areaDraftOf));
   const [selected, setSelected] = useState<string | null>(null);
   // Edit does not delete: the pop-up, and an area of it that shows a value, are taken away by a person with the Delete right only.
   const { remove: mayRemove } = useMayHere();
-  const keeps = (id: string) => !mayRemove && !!current?.areas.find((a) => a.id === id)?.operator;
+  const keeps = (id: string) => !mayRemove && !!current?.areas.some((a) => a.id === id && areaMapped(a));
   const [busy, setBusy] = useState<"" | "reading" | "saving" | "removing">("");
   const [error, setError] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
@@ -64,7 +68,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
       form.set("file", picked);
       const data = await readJson<{ popup: ElementPopup; notes: string[] }>(`${api}/element-popup?${new URLSearchParams({ element: element.id })}`, { method: "POST", body: form });
       setCurrent(data.popup);
-      setAreas(data.popup.areas);
+      setAreas(data.popup.areas.map(areaDraftOf));
       setNotes(data.notes);
       setSelected(null);
       onUploaded?.(data.popup);
@@ -76,7 +80,9 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
     }
   };
 
-  const change = (id: string, next: Partial<PopupArea>) => setAreas((all) => all.map((a) => (a.id === id ? { ...a, ...next } : a)));
+  const change = (id: string, next: Partial<AreaDraft>) => setAreas((all) => all.map((a) => (a.id === id ? { ...a, ...next } : a)));
+  const map = (id: string, next: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => setAreas((all) => all.map((a) => (a.id === id ? { ...a, map: { ...a.map, ...(typeof next === "function" ? next(a.map) : next) } } : a)));
+  const statusOf = (a: AreaDraft) => areaStatus(a, clusters, panel);
   const at = (e: React.PointerEvent) => {
     const r = frame.current!.querySelector<HTMLDivElement>("[data-canvas]")!.getBoundingClientRect();
     return { x: Math.max(0, Math.min(size!.w, (e.clientX - r.left) / k)), y: Math.max(0, Math.min(size!.h, (e.clientY - r.top) / k)) };
@@ -111,7 +117,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
   const up = () => {
     if (drag?.kind === "draw" && draft && draft.w >= 8 && draft.h >= 8) {
       const id = newId();
-      setAreas((all) => [...all, { id, label: `Area ${all.length + 1}`, box: draft, operator: null }]);
+      setAreas((all) => [...all, { id, label: `Area ${all.length + 1}`, box: draft, direct: null, map: NO_DRAFT }]);
       setSelected(id);
     }
     setDrag(null);
@@ -119,15 +125,12 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
   };
 
   const save = async () => {
-    const unfinished = areas.filter((a) => a.operator && (a.operator.inputs.length === 0 || a.operator.inputs.some((x) => !x.devID || !x.sensor)));
-    if (unfinished.length) {
-      setError(`Pick a device and a sensor for every input of: ${unfinished.map((a) => a.label).join(", ")}.`);
-      return;
-    }
+    const open = unfinished(areas.map((a) => ({ name: a.label, status: statusOf(a) })));
+    if (open) return setError(open);
     setBusy("saving");
     setError("");
     try {
-      const data = await readJson<{ popup: ElementPopup }>(`${api}/element-popup`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ element: element.id, areas }) });
+      const data = await readJson<{ popup: ElementPopup }>(`${api}/element-popup`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ element: element.id, areas: areas.map(areaOf) }) });
       onSaved(data.popup);
     } catch (e) {
       setError((e as Error)?.message || "The pop-up could not be saved.");
@@ -148,7 +151,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
   };
 
   // The image is saved when it is uploaded; the areas are not, until Save.
-  const { close, question } = useEditPanel({ dirty: !sameDraft(areas, current?.areas ?? []), busy: busy === "saving" || busy === "removing", onSave: save, onClose });
+  const { close, question } = useEditPanel({ dirty: !sameDraft(areas, (current?.areas ?? []).map(areaDraftOf)), busy: busy === "saving" || busy === "removing", onSave: save, onClose });
 
   const button = "cursor-pointer rounded border border-[#CFD3D8] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#2B2B2B] hover:bg-[#F3F4F5] disabled:cursor-not-allowed disabled:opacity-50";
   return (
@@ -157,7 +160,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
         <header className="flex shrink-0 items-center gap-3 border-b border-[#E5E5E5] px-5 py-3">
           <div className="min-w-0 flex-1">
             <h2 id="pe-title" className="text-[17px] font-semibold leading-tight">Configure Pop-up · {element.name}</h2>
-            <p className="text-[12.5px] text-[#646465]">The pop-up that opens on a press on the element, drawn on a dashboard layout image: each area shows the data you map to it.</p>
+            <p className="text-[12.5px] text-[#646465]">The pop-up that opens on a press on the element, drawn on a dashboard layout image: each area shows the data or the image you map to it.</p>
           </div>
           <EditClose testId="pe-close" onClose={close} disabled={busy === "saving" || busy === "removing"} />
         </header>
@@ -194,7 +197,7 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
                       data-area={a.id}
                       data-testid={`pe-box-${a.id}`}
                       title={a.label}
-                      className={`absolute cursor-move border-2 ${selected === a.id ? "border-[#2F55D4] bg-[#2F55D4]/15" : a.operator ? "border-[#15803D] bg-[#15803D]/10" : "border-[#F59E0B] bg-[#F59E0B]/10"}`}
+                      className={`absolute cursor-move border-2 ${selected === a.id ? "border-[#2F55D4] bg-[#2F55D4]/15" : statusOf(a).tone !== "none" ? "border-[#15803D] bg-[#15803D]/10" : "border-[#F59E0B] bg-[#F59E0B]/10"}`}
                       style={{ left: a.box.x * k, top: a.box.y * k, width: a.box.w * k, height: a.box.h * k }}
                     >
                       <span className="pointer-events-none absolute left-0 top-0 rounded-br bg-[#1F2933] px-1 text-[10px] font-bold leading-[14px] text-white">{n + 1}</span>
@@ -208,23 +211,29 @@ export function ElementPopupEdit({ api, element, popup, options, onUploaded, onS
             <div className="flex w-full shrink-0 flex-col gap-2 lg:w-[470px] lg:overflow-y-auto" data-testid="pe-areas">
               <p className="text-[12.5px] font-semibold text-[#40566D]">{areas.length ? `${areas.length} area${areas.length === 1 ? "" : "s"} on the image` : "No area yet: draw one on the image."}</p>
               {areas.map((a, n) => (
-                <div key={a.id} data-testid={`pe-area-${a.id}`} data-mapped={!!a.operator} onClick={() => setSelected(a.id)} className={`rounded border px-2.5 py-2 ${selected === a.id ? "border-[#2F55D4] bg-[#F3F6FD]" : "border-[#E3E8EF] bg-white"}`}>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#1F2933] px-1.5 text-[11px] font-bold text-white">{n + 1}</span>
-                    <input value={a.label} maxLength={POPUP_LABEL_MAX} aria-label={`Name of area ${n + 1}`} data-testid={`pe-label-${a.id}`} onChange={(e) => change(a.id, { label: e.target.value })} className="min-w-0 flex-1 rounded border border-[#CFD3D8] px-2 py-1 text-[13px] outline-none focus:border-[#2F55D4]" />
-                    {keeps(a.id) ? null : <button type="button" aria-label={`Take area ${n + 1} away`} data-testid={`pe-remove-${a.id}`} onClick={(e) => { e.stopPropagation(); setAreas((all) => all.filter((x) => x.id !== a.id)); }} className="cursor-pointer rounded px-1.5 py-0.5 text-[13px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>}
-                  </div>
-                  {a.operator ? (
-                    <div className="mt-1.5">
-                      <InputRows testId={`pe-in-${a.id}`} inputs={a.operator.inputs} onChange={(inputs) => change(a.id, { operator: inputs.length ? { ...a.operator!, inputs } : null })} options={options} max={OPERATOR_INPUTS_MAX} />
-                      <OperationsBlock testId={`pe-op-${a.id}`} value={a.operator.operation} onChange={(operation) => change(a.id, { operator: { ...a.operator!, operation } })} />
-                    </div>
-                  ) : (
-                    <button type="button" data-testid={`pe-map-${a.id}`} onClick={() => change(a.id, { operator: { inputs: [{ devID: "", sensor: "" }], operation: "instant" } })} className="mt-1.5 cursor-pointer rounded border border-dashed border-[#9DB0D8] bg-white px-2 py-0.5 text-[11.5px] font-semibold text-[#2F55D4] hover:bg-[#F3F6FD]">
-                      + Map data to this area
-                    </button>
-                  )}
-                </div>
+                <PopupAreaCard
+                  key={a.id}
+                  n={n + 1}
+                  area={a}
+                  element={element.id}
+                  api={api}
+                  options={options}
+                  clusters={clusters}
+                  panel={panel}
+                  time={time}
+                  status={statusOf(a)}
+                  selected={selected === a.id}
+                  removable={!keeps(a.id)}
+                  onSelect={() => setSelected(a.id)}
+                  onChange={(next) => change(a.id, next)}
+                  onMap={(next) => map(a.id, next)}
+                  onCluster={(clusterID) => {
+                    map(a.id, { clusterID });
+                    onCluster(clusterID);
+                  }}
+                  onRemove={() => setAreas((all) => all.filter((x) => x.id !== a.id))}
+                  onError={setError}
+                />
               ))}
             </div>
           </div>

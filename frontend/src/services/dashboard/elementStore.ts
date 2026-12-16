@@ -8,6 +8,7 @@ import { floorOfKey } from "./floors";
 import { NO_DELETE_STATUS, refusedDeletion, type Saver } from "./keptElements";
 import { readFloorSettings } from "./floorSettingsStore";
 import {
+  areaMapped,
   CONDITION_VALUE_MAX,
   IMAGE_CONDITIONS_MAX,
   isClusterOperator,
@@ -101,16 +102,24 @@ function cleanOperator(raw: unknown): ElementOperator | null {
   if (!inputs || !isOperation(sent.operation)) return null;
   return { inputs, operation: sent.operation };
 }
-function cleanArea(raw: unknown, size: { w: number; h: number }): PopupArea | null {
+/** An area of the pop-up of an element as it may be kept; null when it cannot be used. */
+function cleanArea(raw: unknown, size: { w: number; h: number }, key: string, element: string): PopupArea | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const a = raw as { id?: unknown; label?: unknown; box?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown }; fill?: unknown; operator?: unknown };
+  const a = raw as { id?: unknown; label?: unknown; box?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown }; fill?: unknown; operator?: unknown; cluster?: { clusterID?: unknown; name?: unknown } | null; image?: unknown };
   if (typeof a.id !== "string" || !AREA_ID.test(a.id)) return null;
   const [x, y, w, h] = [a.box?.x, a.box?.y, a.box?.w, a.box?.h].map(Number);
   if (![x, y, w, h].every(Number.isFinite) || w < 4 || h < 4 || x < -1 || y < -1 || x + w > size.w + 1 || y + h > size.h + 1) return null;
   const operator = a.operator === null || a.operator === undefined ? null : cleanOperator(a.operator);
   if (a.operator && !operator) return null;
+  // An area shows an image, a cluster worked out by its two operators, or inputs: one of them.
+  const image = a.image ? cleanImage(a.image, key, element) : null;
+  if (a.image && (!image || operator)) return null;
+  if (a.cluster && !isId(a.cluster.clusterID)) return null;
+  if (!!a.cluster !== (operator?.parameter !== undefined)) return null;
+  const name = plainText(a.cluster?.name, 200);
+  const cluster = a.cluster ? { clusterID: a.cluster.clusterID as string, ...(name ? { name } : {}) } : null;
   const r = (n: number) => Math.round(n * 10) / 10;
-  return { id: a.id, label: plainText(a.label, POPUP_LABEL_MAX) || "Area", box: { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(Math.min(w, size.w)), h: r(Math.min(h, size.h)) }, ...(typeof a.fill === "string" && COLOR.test(a.fill) ? { fill: a.fill.toUpperCase() } : {}), operator };
+  return { id: a.id, label: plainText(a.label, POPUP_LABEL_MAX) || "Area", box: { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(Math.min(w, size.w)), h: r(Math.min(h, size.h)) }, ...(typeof a.fill === "string" && COLOR.test(a.fill) ? { fill: a.fill.toUpperCase() } : {}), operator, ...(cluster ? { cluster } : {}), ...(image ? { image } : {}) };
 }
 
 const hashOf = (text: string, length: number) => createHash("sha256").update(text).digest("hex").slice(0, length);
@@ -136,6 +145,13 @@ function cleanImage(raw: unknown, key: string, element: string): ElementImage | 
   return image || conditions.length ? { image, conditions } : null;
 }
 
+/** The files of an image and its conditions. */
+const filesOf = (image: ElementImage | undefined) => (image ? [image.image, ...image.conditions.map((c) => c.image)].filter((f): f is string => !!f) : []);
+/** Refuses a save with an image that is no longer on the server. */
+function needImages(image: ElementImage) {
+  if (filesOf(image).some((f) => !existsSync(/* turbopackIgnore: true */ path.join(imageDir(), f)))) throw new ElementError("An uploaded image is no longer on the server. Upload it again and save.");
+}
+
 /** Where a floor's element pop-up image is served. */
 const popupBase = (key: string) => {
   const floorId = floorOfKey(key);
@@ -150,7 +166,7 @@ function popupOf(key: string, element: string, raw: unknown): ElementPopup | und
   const p = raw as { on?: unknown; image?: { file?: unknown; at?: unknown; w?: unknown; h?: unknown }; areas?: unknown };
   const size = p.image && Number(p.image.w) > 0 && Number(p.image.h) > 0 ? { w: Number(p.image.w), h: Number(p.image.h) } : null;
   const image = size && typeof p.image?.file === "string" && IMAGE_FILE.test(p.image.file) ? `${popupBase(key)}/element-popup?${new URLSearchParams({ element, image: "1", v: String(p.image.at ?? 0) })}` : null;
-  const areas = size && Array.isArray(p.areas) ? (p.areas as unknown[]).flatMap((a) => cleanArea(a, size) ?? []).slice(0, POPUP_AREAS_MAX) : [];
+  const areas = size && Array.isArray(p.areas) ? (p.areas as unknown[]).flatMap((a) => cleanArea(a, size, key, element) ?? []).slice(0, POPUP_AREAS_MAX) : [];
   return { on: p.on === true, image, size: image ? size : null, areas };
 }
 
@@ -226,8 +242,7 @@ export function saveElementSettings(session: { organisation?: string }, sent: un
     if (r.image !== undefined && r.image !== null) {
       const image = cleanImage(r.image, key, element);
       if (!image) throw new ElementError("Image mapping needs a default image or a condition; each condition needs a device, a sensor, an operator, a value and an image.");
-      const missing = [image.image, ...image.conditions.map((c) => c.image)].some((f) => f && !existsSync(/* turbopackIgnore: true */ path.join(imageDir(), f)));
-      if (missing) throw new ElementError("An uploaded image is no longer on the server. Upload it again and save.");
+      needImages(image);
       kept.image = image;
     }
     if (r.popup !== undefined && r.popup !== null && typeof r.popup !== "boolean") throw new ElementError("Configure Pop-up is on or off.");
@@ -258,7 +273,7 @@ export const elementImageUrl = (key: string, file: string) => `${popupBase(key)}
 
 /** Images of a floor that no element uses any more are taken away. A new one can still be waiting for its Save: it stays for a day. */
 function sweepElementImages(key: string, settings: ElementSettings) {
-  const used = new Set(Object.values(settings).flatMap((s) => (s.image ? [s.image.image, ...s.image.conditions.map((c) => c.image)] : [])));
+  const used = new Set(Object.values(settings).flatMap((s) => [s.image, ...(s.popup?.areas ?? []).map((a) => a.image)].flatMap(filesOf)));
   const stem = `${hashOf(key, 24)}-`;
   try {
     for (const name of existsSync(/* turbopackIgnore: true */ imageDir()) ? readdirSync(/* turbopackIgnore: true */ imageDir()) : []) {
@@ -271,7 +286,7 @@ function sweepElementImages(key: string, settings: ElementSettings) {
   }
 }
 
-/** Keeps an uploaded image for an element's Image mode and returns its name. It is used once the element's settings are saved with it. */
+/** Keeps an uploaded image for the Image mode of an element, or of an area of its pop-up, and returns its name. It is used once that is saved with it. */
 export function saveElementImage(session: { organisation?: string }, element: string, bytes: Buffer): string {
   const key = known(session);
   if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
@@ -318,7 +333,7 @@ const savedPopup = (key: string, element: string) => (readAll()[key]?.[element] 
  * right. An area nothing was mapped to yet (as it was read from the picture) is no more than a suggestion.
  */
 function keepAreas(session: Saver, key: string, element: string, after: PopupArea[]) {
-  const before = (readElementSettings(key)[element]?.popup?.areas ?? []).filter((a) => a.operator);
+  const before = (readElementSettings(key)[element]?.popup?.areas ?? []).filter(areaMapped);
   const why = refusedDeletion(session, new Map(before.map((a) => [a.id, a.label])), new Set(after.map((a) => a.id)));
   if (why) throw new ElementError(why, NO_DELETE_STATUS);
 }
@@ -335,7 +350,7 @@ export function savePopupImage(session: Saver, element: string, bytes: Buffer, s
   const kind = planImageKind(bytes);
   if (!kind) throw new ElementError("Use a PNG, JPG or SVG image.");
   if (!(size.w > 0 && size.h > 0)) throw new ElementError("The picture has no size that could be read.");
-  const kept = areas.flatMap((a) => cleanArea(a, size) ?? []).slice(0, POPUP_AREAS_MAX);
+  const kept = areas.flatMap((a) => cleanArea(a, size, key, element) ?? []).slice(0, POPUP_AREAS_MAX);
   keepAreas(session, key, element, kept);
   const dir = imageDir();
   mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
@@ -349,19 +364,33 @@ export function savePopupImage(session: Saver, element: string, bytes: Buffer, s
   return readElementSettings(key)[element].popup as ElementPopup;
 }
 
-/** Saves the areas of an element's pop-up (and that Configure Pop-up is on). Returns the element's pop-up. */
-export function savePopupAreas(session: Saver, element: string, sent: unknown): ElementPopup {
+/**
+ * Saves the areas of an element's pop-up (and that Configure Pop-up is on). `clusters`: the clusters of the signed-in
+ * account, by their ids; an area can be mapped to no other. One that was saved and is no longer in the account stays as
+ * it was saved, so the other areas can still be saved. Returns the element's pop-up.
+ */
+export function savePopupAreas(session: Saver, element: string, sent: unknown, clusters: Map<string, string>): ElementPopup {
   const key = known(session);
   if (!elementsOf(key).has(element)) throw new ElementError("This element is not on this floor's page.");
   const popup = savedPopup(key, element) as { image?: { w?: number; h?: number; file?: string } } | undefined;
   const size = popup?.image && Number(popup.image.w) > 0 ? { w: Number(popup.image.w), h: Number(popup.image.h) } : null;
   if (!size) throw new ElementError("Upload the dashboard layout image of the pop-up first.");
   if (!Array.isArray(sent) || sent.length > POPUP_AREAS_MAX) throw new ElementError(`Send the areas of the pop-up (at most ${POPUP_AREAS_MAX}).`);
+  const before = new Map((readElementSettings(key)[element]?.popup?.areas ?? []).map((a) => [a.id, a]));
   const areas: PopupArea[] = [];
   for (const raw of sent) {
-    const area = cleanArea(raw, size);
-    if (!area) throw new ElementError("An area of the pop-up could not be used: each needs a box inside the image, and inputs of a device and a sensor with an operation.");
+    const area = cleanArea(raw, size, key, element);
+    if (!area) throw new ElementError("An area of the pop-up could not be used: each needs a box inside the image, and shows inputs of a device and a sensor with an operation, a cluster with its two operators, or an image.");
     if (areas.some((a) => a.id === area.id)) throw new ElementError("Two areas of the pop-up have the same id.");
+    if (area.image) needImages(area.image);
+    if (area.cluster) {
+      const { clusterID } = area.cluster;
+      const old = before.get(area.id)?.cluster;
+      if (!clusters.has(clusterID) && old?.clusterID !== clusterID) throw new ElementError(`${area.label}: that cluster is not in your IOsense account.`);
+      // The name is the account's own, never the one sent.
+      const name = clusters.get(clusterID) ?? old?.name;
+      area.cluster = { clusterID, ...(name ? { name } : {}) };
+    }
     areas.push(area);
   }
   keepAreas(session, key, element, areas);

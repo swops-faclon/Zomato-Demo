@@ -28,8 +28,8 @@ export function InputRows({ testId, inputs, onChange, options, max }: { testId: 
     <div data-testid={`${testId}-inputs`} data-count={inputs.length} className="flex flex-col gap-1.5">
       {inputs.map((x, i) => (
         <div key={i} data-testid={`${testId}-input-${i}`} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-          <SearchSelect testId={`${testId}-dev-${i}`} placeholder="Select Device" choices={devices} value={x.devID} onChange={(devID) => set(i, { devID, sensor: "" })} disabled={!options} />
-          <SearchSelect testId={`${testId}-sen-${i}`} placeholder="Select Sensor" choices={sensorChoicesOf(options, x.devID)} value={x.sensor} onChange={(sensor) => set(i, { sensor })} disabled={!options || !x.devID} />
+          <SearchSelect look="table" testId={`${testId}-dev-${i}`} label="Device ID" placeholder="Select Device" choices={devices} value={x.devID} onChange={(devID) => set(i, { devID, sensor: "" })} disabled={!options} />
+          <SearchSelect look="table" testId={`${testId}-sen-${i}`} label="Sensor ID" placeholder="Select Sensor" choices={sensorChoicesOf(options, x.devID)} value={x.sensor} onChange={(sensor) => set(i, { sensor })} disabled={!options || !x.devID} />
           <button type="button" aria-label="Take this input away" data-testid={`${testId}-remove-${i}`} onClick={() => onChange(inputs.filter((_, j) => j !== i))} className="cursor-pointer rounded px-1.5 py-0.5 text-[13px] text-[#646465] hover:bg-[#F3F4F5]">✕</button>
         </div>
       ))}

@@ -2,7 +2,7 @@ import "server-only";
 import { getLastDataPoints } from "@/services/iosense";
 import { PeriodError } from "./data";
 import { operateClusterFigures, type ClusterSource } from "./clusterFigures";
-import { clusterPanelOf, conditionMet, elementChanged, elementEffective, inputOperation, type ClusterPanel, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
+import { clusterPanelOf, conditionMet, elementChanged, elementEffective, inputOperation, type ClusterPanel, type ElementImage, type ElementSetting, type Operation, type OwnPreset } from "./elementConfig";
 import { elementImageUrl, elementSettingsView } from "./elementStore";
 import { floor4Daily, floor4Widgets, type Floor4Source, type Floor4Value, type Floor4Values, type Floor4Widget } from "./floor4";
 import { readFloor4Layout } from "./floor4Layout";
@@ -85,12 +85,13 @@ async function settingValue(token: string, w: Floor4Widget, setting: ElementSett
 }
 
 /**
- * The images of the elements in Image mode: the image of the first condition the latest reading of its sensor meets,
- * else the Default Image. Read in one request; with no reading from IOsense, the Default Image is shown.
+ * The images of what is in Image mode (elements, or areas of a pop-up), by its id: the image of the first condition the
+ * latest reading of its sensor meets, else the Default Image. Read in one request; with no reading from IOsense, the
+ * Default Image is shown.
  */
-async function elementImages(session: { token: string; organisation?: string }, settings: Record<string, ElementSetting>, ids: string[]): Promise<Floor4Values> {
+async function imagesNow(session: { token: string; organisation?: string }, images: [string, ElementImage][]): Promise<Floor4Values> {
   const pairs = new Map<string, { devID: string; sensor: string }>();
-  for (const id of ids) for (const c of settings[id].image!.conditions) pairs.set(`${c.devID}/${c.sensor}`, { devID: c.devID, sensor: c.sensor });
+  for (const [, image] of images) for (const c of image.conditions) pairs.set(`${c.devID}/${c.sensor}`, { devID: c.devID, sensor: c.sensor });
   let latest: Awaited<ReturnType<typeof getLastDataPoints>> = [];
   try {
     if (pairs.size) latest = await getLastDataPoints(session.token, [...pairs.values()]);
@@ -100,8 +101,7 @@ async function elementImages(session: { token: string; organisation?: string }, 
   }
   const byPair = new Map(latest.map((p) => [`${p.devID}/${p.sensor}`, p]));
   return Object.fromEntries(
-    ids.map((id): [string, Floor4Value] => {
-      const { image, conditions } = settings[id].image!;
+    images.map(([id, { image, conditions }]): [string, Floor4Value] => {
       const met = conditions.find((c) => {
         const point = byPair.get(`${c.devID}/${c.sensor}`);
         return !!point && point.time !== "N/A" && conditionMet(point.value, c.operator, c.value);
@@ -126,19 +126,20 @@ export async function getFloorValues(session: { token: string; organisation?: st
   const widgets = floor4Widgets(readFloor4Layout(session.organisation));
   const panel = panelOfKey(session.organisation);
   // An element in Image mode has an image and no value.
-  const imaged = widgets.filter((w) => settings[w.id]?.image).map((w) => w.id);
+  const images = widgets.flatMap((w): [string, ElementImage][] => (settings[w.id]?.image ? [[w.id, settings[w.id].image!]] : []));
+  const imaged = images.map(([id]) => id);
   const changed = widgets.filter((w) => !imaged.includes(w.id) && (mapping[w.id] || settings[w.id]?.operator?.inputs.length) && elementChanged(w, settings[w.id], floorPreset));
   const ids = new Set([...changed.map((w) => w.id), ...imaged]);
   const rest = Object.fromEntries(Object.entries(mapping).filter(([id]) => !ids.has(id)));
-  const [plain, own, images] = await Promise.all([
+  const [plain, own, shown] = await Promise.all([
     Object.keys(rest).length ? getFloor4Values(session, picked, rest, rows) : Promise.resolve({} as Floor4Values),
     Promise.all(changed.map(async (w): Promise<[string, Floor4Value]> => [w.id, await settingValue(session.token, w, settings[w.id], mapping[w.id], floorPreset, picked, now, panel)])),
-    imaged.length ? elementImages(session, settings, imaged) : Promise.resolve({} as Floor4Values),
+    images.length ? imagesNow(session, images) : Promise.resolve({} as Floor4Values),
   ]);
-  return { ...plain, ...Object.fromEntries(own), ...images };
+  return { ...plain, ...Object.fromEntries(own), ...shown };
 }
 
-/** The figures of an element's pop-up: each area's operation over the element's period. */
+/** What the areas of an element's pop-up show: each area's figure over the element's period, or its image now. */
 export interface PopupValues {
   period: Period;
   /** Connected to the Global Time Picker (else the element's own period). */
@@ -157,11 +158,17 @@ export async function getPopupValues(session: { token: string; organisation?: st
   if (!w || !popup?.image) return null;
   const e = elementEffective(w, settings[element], floorPreset);
   const period = elementPeriod(e, picked, now);
+  const panel = panelOfKey(session.organisation);
+  const images = await imagesNow(session, popup.areas.flatMap((a): [string, ElementImage][] => (a.image ? [[a.id, a.image]] : [])));
   const areas = await Promise.all(
     popup.areas.map(async (a): Promise<[string, Floor4Value]> => {
-      if (!a.operator?.inputs.length) return [a.id, { value: null, unit: "", time: null, note: "Not mapped yet." }];
+      if (a.image) return [a.id, images[a.id]];
+      const { operator, cluster } = a;
+      if (!operator || (!cluster && !operator.inputs.length)) return [a.id, { value: null, unit: "", time: null, note: "Not mapped yet." }];
+      const { operation, parameter } = operator;
       try {
-        return [a.id, asValue(await operate(session.token, { inputs: a.operator.inputs }, inputOperation(a.operator.operation), period, now), a.operator.operation)];
+        const shown = cluster && parameter ? await operateClusterFigures(session.token, { ...cluster, parameter, panel, energy: showsEnergy(w) }, operation === "consumption" ? "sum" : operation, period, now) : await operate(session.token, { inputs: operator.inputs }, inputOperation(operation), period, now);
+        return [a.id, asValue(shown, operation)];
       } catch (err) {
         if ((err as { isAuthError?: boolean })?.isAuthError) throw err;
         console.error(`[elements] pop-up area of ${element}:`, (err as Error)?.message);

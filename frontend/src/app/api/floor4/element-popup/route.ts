@@ -4,6 +4,7 @@ import { PeriodError } from "@/services/dashboard/data";
 import { deletePopup, ElementError, readPopupImage, savePopupAreas, savePopupImage } from "@/services/dashboard/elementStore";
 import { getPopupValues } from "@/services/dashboard/elementValues";
 import { FLOOR4_IMAGE_MAX, planImageKind } from "@/services/dashboard/floor4Layout";
+import { floor4Options } from "@/services/dashboard/floor4Mapping";
 import { mixedUnits } from "@/services/dashboard/operations";
 import { readPopupLayout } from "@/services/dashboard/popupReader";
 import { IOsenseError } from "@/services/iosense";
@@ -82,7 +83,10 @@ export async function POST(request: Request) {
   }
 }
 
-/** PUT /api/floor4/element-popup { element, areas }: saves the areas of the element's pop-up and what each shows. */
+/**
+ * PUT /api/floor4/element-popup { element, areas }: saves the areas of the element's pop-up and what each shows: inputs
+ * worked out by an operation, a cluster of the account worked out by its two operators, or an image.
+ */
 export async function PUT(request: Request) {
   const session = await getFloorSession("edit");
   if (!session) return signedOut();
@@ -96,7 +100,10 @@ export async function PUT(request: Request) {
         if (mixed.length) throw new ElementError(`The inputs of “${a?.label ?? "an area"}” have different units (${mixed.join(", ")}): pick inputs of one kind.`);
       }
     }
-    const popup = savePopupAreas(session, body.element, body.areas);
+    // The account's clusters are asked for only when an area shows one.
+    const some = Array.isArray(body.areas) && body.areas.some((a: { cluster?: unknown } | null) => !!a?.cluster);
+    const clusters = some ? (await floor4Options(session.token)).clusters : [];
+    const popup = savePopupAreas(session, body.element, body.areas, new Map(clusters.map((c) => [c.id, c.name.trim()])));
     return NextResponse.json({ success: true, data: { popup } }, noStore);
   } catch (e) {
     return failed(e, "areas");
