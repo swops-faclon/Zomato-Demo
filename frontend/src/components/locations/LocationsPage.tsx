@@ -30,7 +30,7 @@ const FILTERS: [StatusFilter, string][] = [["all", "All"], ["live", "Live"], ["n
  * reading is asked of IOsense here.
  */
 export function LocationsPage({ locations, viewer, signedIn, anonymous = false, denied = false }: { locations: LocationOverview[]; viewer: ViewerInfo; signedIn: boolean; /** Nobody is signed in to the application: a press on a card asks for the sign-in first. */ anonymous?: boolean; /** The server has just refused a page this person asked for. */ denied?: boolean }) {
-  // Adding and changing a location: the master user, signed in to IOsense (the organisation the locations are kept for).
+  // Adding, changing and deleting a location: the master user, signed in to IOsense (the organisation the locations are kept for).
   const edit = viewer.kind === "master" && signedIn;
   const [selection, setSelection] = useState<Selection | null>(null);
   const [query, setQuery] = useState("");
@@ -106,6 +106,10 @@ export function LocationsPage({ locations, viewer, signedIn, anonymous = false, 
         ) : null}
         {viewer.kind === "sub" && locations.length === 0 ? (
           <p role="status" data-testid="locations-none" className={NOTICE.info}>No location was given to you yet. Ask your IOsense master account.</p>
+        ) : null}
+
+        {edit && locations.length === 0 ? (
+          <p role="status" data-testid="locations-empty" className={NOTICE.info}>There is no location. Add one with Add location.</p>
         ) : null}
 
         {locations.length || edit ? (

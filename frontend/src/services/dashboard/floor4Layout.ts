@@ -600,9 +600,12 @@ export function forgetFloor4Lists(key: string) {
   });
 }
 
-/** Takes away everything kept for an added floor: its lists, zones and picture. `key` is the floor's own key. */
-export function forgetFloor4Layout(key: string) {
-  if (!added(key)) return;
+/**
+ * Takes away everything kept for an added floor: its lists, zones and picture. `key` is the floor's own key.
+ * The 4th floor's (`key` is then the organisation) go only when its building is deleted, which `builtIn` says.
+ */
+export function forgetFloor4Layout(key: string, builtIn = false) {
+  if (!builtIn && !added(key)) return;
   const all = readAll();
   const image = all[key]?.image;
   if (!(key in all)) return;

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getSession } from "@/auth/session";
+import { forgetLocationAccess } from "@/security/subUsers";
 import { viewerOf } from "@/security/viewer";
 import { locationsOverview } from "@/services/dashboard/locationOverview";
 import { addLocation, LocationError } from "@/services/dashboard/locationStore";
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
     const form = await request.formData().catch(() => null);
     if (!form) throw new LocationError("Send the location as a form with its name and its number of floors.");
     const location = addLocation(session, { name: form.get("name"), storeys: form.get("storeys") }, await imageOf(form));
+    // It starts with nobody's access, also when its address was a deleted location's (an Administration page left open can have saved that one again).
+    if (session.organisation) forgetLocationAccess(session.organisation, location.id);
     return NextResponse.json({ success: true, data: { location } }, noStore);
   } catch (e) {
     if (e instanceof LocationError) return NextResponse.json({ success: false, error: e.message }, { status: 400 });

@@ -1188,6 +1188,19 @@ No new IOsense call: a location is this application's own setting. The user's ru
 - Code: `frontend/src/services/dashboard/locations.ts` (model), `locationStore.ts` (saved list and pictures), `frontend/src/components/locations/LocationsPage.tsx` (cards), `LocationEditor.tsx` (Add location, pencil, dialog).
 - Tests: `frontend/src/tests/locationCards.spec.ts` (with `E2E_SESSION_COOKIE`: same height of the counts and buttons on every card; Add location on the right; add with 14 floors and a picture, the drawing scrolls; the pencil renames, lowers to 6 floors and takes the picture away; Gurgaon refused below 5 floors; a floor of the drawing opens its dashboard; phone width; only the master user may add or change).
 
+### Delete location (2026-12-17)
+
+No IOsense call: no device, sensor, tag or cluster is changed or removed in IOsense. The user's rule: a delete option for every location, in its edit window.
+
+- **Delete location** stands in the foot of the edit window (pencil) of every location, Gurgaon, Mumbai and Bangalore too. A question names the location and its floors with a dashboard; nothing is deleted before **Confirm Delete**. It cannot be undone.
+- `DELETE /api/locations/<id>`: the master user only, in their own organisation (`proxy.ts` and the handler; a sub-user is refused also with Delete ticked on the location). A location that is not in the list gives 404.
+- What goes (`frontend/src/services/dashboard/locationRemoval.ts`): every floor of the location as Delete Floor removes it (dashboard, layout, pictures, zones, device mapping, pop-ups, 3D model, time settings), the location's picture, and the access of sub-users and roles to it. The location goes last, so a deletion that failed part-way can be done again. Other locations and other organisations are not touched.
+- The deletion is written down in `data/locations.json` (`deleted: true`, with the location's id, name and number of floors): Gurgaon, Mumbai and Bangalore are the start of every organisation's list, and the old address of any deleted location leads to the locations page. An address that never was a location still says that it could not be found.
+- A new location of the same name starts empty, with nobody's access. It gets the same address, except Gurgaon's: `/gurgaon` is the building with the built-in 4th and 5th floor, so a new Gurgaon is `/gurgaon-2`, a building with every level free.
+- The addresses of a deleted location (its pages, 3D view, and the UPS pages for Gurgaon) lead to the locations page. With Security Mode ON the reception page stays, also without Gurgaon.
+- Code: `LocationDelete.tsx` (button and question), `LocationEditor.tsx`, `locationStore.ts` (`forgetLocation`), `security/subUsers.ts` (`forgetLocationAccess`).
+- Tests: `frontend/src/tests/locationDelete.spec.ts`, no screenshots.
+
 ## User management: the IOsense sub-user table and the Master user card taken away (2026-12-10)
 
 The user's rule: remove the "Sub-user management · Sub-users of <account>" table and the "Master user" card. User management now holds the Administration configuration only. A sub-user is added with **+ Add sub-user**, which still offers only the master account's sub-users read live from IOsense (`GET /api/admin/iosense-sub-users`: `getSubUsers`, `fetchRole`, `child`); the server checks the person against IOsense again when they are added (`POST /api/admin/iosense-sub-users`).

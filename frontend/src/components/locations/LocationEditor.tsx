@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { EditClose, useEditPanel } from "@/components/editing/EditPanel";
 import { LOCATION_IMAGE_MAX, LOCATION_NAME_MAX, STOREYS_MAX } from "@/services/dashboard/locations";
+import { DeleteLocation } from "./LocationDelete";
 
 /** What the dialog needs of a location that is changed. */
 export interface EditedLocation {
@@ -14,6 +15,8 @@ export interface EditedLocation {
   minStoreys: number;
   image: string | null;
   builtIn: boolean;
+  /** The names of its floors that have a dashboard: they go with it when it is deleted. */
+  floors: string[];
 }
 
 const TYPES = /\.(png|jpe?g|webp)$/i;
@@ -36,6 +39,7 @@ export function NoPicture({ small = false }: { small?: boolean }) {
 /**
  * Add a location, or change one: its name, the total number of floors of its building and (not
  * required) its picture, with a preview before it is saved. Saved on the server for the organisation.
+ * A location that is changed can be deleted here too (LocationDelete.tsx asks first).
  */
 function LocationDialog({ location, onClose }: { location: EditedLocation | null; onClose: () => void }) {
   const router = useRouter();
@@ -188,6 +192,7 @@ function LocationDialog({ location, onClose }: { location: EditedLocation | null
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[#CBD5E2] px-5 py-3 text-[12.5px] text-[#40566D]">
+          {editing ? <DeleteLocation location={location} disabled={busy} onDeleted={onClose} /> : null}
           {error ? <p role="alert" data-testid="location-form-error" className="min-w-0 flex-1 text-[#B42318]">{error}</p> : <p className="min-w-0 flex-1">Saved on the server for your organisation.</p>}
           <button type="button" data-testid="location-form-cancel" onClick={close} disabled={busy} className="cursor-pointer rounded border border-[#CBD5E2] bg-white px-3.5 py-1.5 text-[14px] font-semibold text-[#192839] hover:bg-[#F1F5FA]">Cancel</button>
           <button type="button" data-testid="location-form-save" disabled={busy} onClick={() => void save()} className="cursor-pointer rounded border border-[#2F55D4] bg-[#2F55D4] px-3.5 py-1.5 text-[14px] font-semibold text-white hover:bg-[#3E56F1] disabled:cursor-not-allowed disabled:opacity-50">

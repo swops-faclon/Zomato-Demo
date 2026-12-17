@@ -5,7 +5,7 @@ import { viewerOf } from "@/security/viewer";
 import { LocationError } from "@/services/dashboard/locationStore";
 import { LOCATION_IMAGE_MAX } from "@/services/dashboard/locations";
 
-/** Adding and changing a location is the master user's only (proxy.ts says the same before the handler is reached). */
+/** Adding, changing and deleting a location is the master user's only (proxy.ts says the same before the handler is reached). */
 export async function onlyMaster(): Promise<NextResponse | null> {
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);

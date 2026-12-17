@@ -14,7 +14,7 @@ import { readFloorSettings } from "@/services/dashboard/floorSettingsStore";
 import { findFloor, readLocationFloors } from "@/services/dashboard/floorStore";
 import { FLOOR_ID, floorHref } from "@/services/dashboard/floors";
 import { locationHref, locationOf } from "@/services/dashboard/locations";
-import { findLocationFor, readLocations } from "@/services/dashboard/locationStore";
+import { findLocationFor, readLocations, wasDeleted } from "@/services/dashboard/locationStore";
 
 type Search = Promise<{ floor?: string | string[] }>;
 
@@ -29,8 +29,13 @@ type Search = Promise<{ floor?: string | string[] }>;
  */
 async function FloorPage({ location: asked, searchParams }: { location: Promise<string>; searchParams: Search }) {
   const organisation = (await getSession())?.organisation;
-  const location = findLocationFor(organisation, await asked);
-  if (!location) notFound();
+  const id = await asked;
+  const location = findLocationFor(organisation, id);
+  if (!location) {
+    // Deleted since this address was opened or kept: the locations there are.
+    if (wasDeleted(organisation, id)) redirect("/");
+    notFound();
+  }
   const { floor } = await searchParams;
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);

@@ -377,3 +377,10 @@ export function resetFloor5Image(session: { organisation?: string }) {
   write(session.organisation, { ...old, image: undefined });
   rmSync(/* turbopackIgnore: true */ path.join(imageDir(), old.image.file), { force: true });
 }
+
+/** Takes away everything kept for the 5th floor, its zones and picture too: its building is deleted. */
+export function forgetFloor5(organisation: string) {
+  if (!(organisation in readAll())) return;
+  resetFloor5Image({ organisation });
+  write(organisation, clean({}, { layout: {}, zones: null }));
+}

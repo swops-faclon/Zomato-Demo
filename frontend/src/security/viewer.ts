@@ -139,7 +139,7 @@ export function apiRule(pathname: string, method: string): ApiRule {
   const [first, second, third] = parts;
   if (first === "auth" || first === "access" || first === "security-mode") return { rule: "open" };
   if (first === "admin") return { rule: "master" };
-  // The list and a location's picture are read by anyone signed in (the handler gives a sub-user only their own locations); adding and changing a location is the master user's.
+  // The list and a location's picture are read by anyone signed in (the handler gives a sub-user only their own locations); adding, changing and deleting a location is the master user's.
   if (first === "locations") return read && (parts.length === 1 || third === "image") ? { rule: "any" } : { rule: "master" };
   if (first === "floors") {
     if (!second) return read ? { rule: "any" } : { rule: "master" };

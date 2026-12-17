@@ -289,6 +289,25 @@ export function setRoleAccess(organisation: string | undefined, roleId: unknown,
   return { id: role.id, name: role.name, access: clean };
 }
 
+/**
+ * Takes a location that is deleted out of every sub-user's and every role's access, so a new location that gets
+ * the same address starts with nobody's access. Nothing else of anybody's access changes.
+ */
+export function forgetLocationAccess(organisation: string, location: string) {
+  const org = readAll()[organisation];
+  if (!org) return;
+  const given = (access: unknown) => Object.hasOwn((access ?? {}) as Access, location);
+  const roles = Object.entries(org.roleAccess ?? {});
+  if (!org.users.some((u) => given(u.access)) && !roles.some(([, role]) => given(role?.access))) return;
+  const without = (access: Access): Access => Object.fromEntries(Object.entries(access).filter(([id]) => id !== location));
+  write(organisation, (old) => ({
+    ...old,
+    // Where the access comes from is written down with it: own ticks that end up empty must not become the role's access.
+    users: old.users.map((u) => (given(u.access) ? { ...u, accessFrom: accessFromOf(u.accessFrom, cleanAccess(u.access)), access: without(u.access) } : u)),
+    ...(old.roleAccess ? { roleAccess: Object.fromEntries(Object.entries(old.roleAccess).map(([id, role]) => [id, given(role?.access) ? { ...role, access: without(role.access) } : role])) } : {}),
+  }));
+}
+
 const sameLogin = (who: { userId?: string; email?: string }) => (p: { userId?: string; email?: string; iosenseUserId?: string }) => (!!who.userId && (p.userId === who.userId || p.iosenseUserId === who.userId)) || (!!who.email && lower(p.email) === lower(who.email));
 
 /**

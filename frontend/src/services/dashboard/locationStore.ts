@@ -14,7 +14,15 @@ import { DEFAULT_LOCATIONS, HOME_LOCATION, HOME_STOREYS_MIN, levelsOf, LOCATION_
 const file = () => process.env.LOCATIONS_FILE || path.join(process.cwd(), "data", "locations.json");
 const imageDir = () => path.join(path.dirname(file()), "location-images");
 
-export class LocationError extends Error {}
+export class LocationError extends Error {
+  constructor(
+    message: string,
+    /** The status of the answer. */
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 interface StoredImage {
   file: string;
@@ -27,10 +35,15 @@ interface Stored {
   name: string;
   storeys: number;
   image?: StoredImage;
+  /** It was deleted: it is in no list, and its address is free again. Kept so that its old address still leads somewhere. */
+  deleted?: true;
 }
 
-/** The addresses of the application's own pages: a new location cannot take one. */
-const RESERVED = new Set(["api", "admin", "signin", "login", "logout", "test", "ups", "locations", "new", "favicon-ico"]);
+/**
+ * The addresses a new location cannot take: the application's own pages, and the home building's. That one has
+ * built-in floors, so a new location named Gurgaon, after Gurgaon was deleted, is a building of its own (/gurgaon-2).
+ */
+const RESERVED = new Set([HOME_LOCATION, "api", "admin", "signin", "login", "logout", "test", "ups", "locations", "new", "favicon-ico"]);
 const IMAGE_FILE = /^[a-f0-9]{32}\.(png|jpg|webp)$/;
 const IMAGE_KINDS = [
   { ext: "png", type: "image/png" },
@@ -56,7 +69,7 @@ function readAll(): Record<string, Stored[]> {
         if (typeof raw.name !== "string" || !raw.name.trim() || raw.name.length > LOCATION_NAME_MAX || !okStoreys(raw.id, raw.storeys)) continue;
         const image = raw.image && typeof raw.image.file === "string" && IMAGE_FILE.test(raw.image.file) && IMAGE_KINDS.some((k) => k.type === raw.image?.type) && Number.isFinite(raw.image.at) ? { file: raw.image.file, type: raw.image.type, at: raw.image.at } : undefined;
         ids.add(raw.id);
-        all[organisation].push({ id: raw.id, name: raw.name, storeys: raw.storeys as number, ...(image ? { image } : {}) });
+        all[organisation].push({ id: raw.id, name: raw.name, storeys: raw.storeys as number, ...(image ? { image } : {}), ...(raw.deleted === true ? { deleted: true } : {}) });
       }
     }
     return all;
@@ -86,19 +99,23 @@ const infoOf = (s: Stored): LocationInfo => ({
 
 /**
  * The locations of an organisation, in the order they were made: Gurgaon, Mumbai and Bangalore
- * first (as the master user changed them), then the added ones. No organisation: the three as they start.
+ * first (as the master user changed them), then the added ones, without the ones that were deleted.
+ * No organisation: the three as they start.
  */
 export function readLocations(organisation: string | undefined): LocationInfo[] {
   const saved = organisation ? (readAll()[organisation] ?? []) : [];
-  const list = DEFAULT_LOCATIONS.map((d) => {
+  const list = DEFAULT_LOCATIONS.flatMap((d) => {
     const own = saved.find((s) => s.id === d.id);
-    return own ? infoOf(own) : d;
+    return own?.deleted ? [] : own ? infoOf(own) : d;
   });
-  for (const own of saved) if (!locationIn(DEFAULT_LOCATIONS, own.id)) list.push(infoOf(own));
+  for (const own of saved) if (!own.deleted && !locationIn(DEFAULT_LOCATIONS, own.id)) list.push(infoOf(own));
   return list;
 }
 
 export const findLocationFor = (organisation: string | undefined, id: unknown): LocationInfo | undefined => locationIn(readLocations(organisation), id);
+
+/** Was this a location of the organisation that has been deleted (and not added again)? */
+export const wasDeleted = (organisation: string | undefined, id: string): boolean => !!organisation && (readAll()[organisation] ?? []).some((s) => s.id === id && s.deleted);
 
 /** Is this the id of a location of any organisation? The route guard's quick check; the page checks the organisation's own list. */
 export function isLocationId(id: string): boolean {
@@ -205,7 +222,8 @@ export function addLocation(session: { organisation?: string }, sent: { name?: u
   const location: Stored = { id, name, storeys };
   if (image) location.image = saveImage(organisation, id, image);
   try {
-    write(organisation, [...saved, location]);
+    // (The address of a location that was deleted is free again.)
+    write(organisation, [...saved.filter((s) => s.id !== id), location]);
   } catch (e) {
     forgetImage(location.image);
     throw e;
@@ -245,4 +263,11 @@ export function editLocation(
   write(organisation, old ? saved.map((s) => (s.id === location.id ? next : s)) : [...saved, next]);
   if (old?.image && !next.image) forgetImage(old.image);
   return infoOf(next);
+}
+
+/** Takes a location out of the organisation's list, with its picture. Its floors and grants go first: locationRemoval.ts. */
+export function forgetLocation(organisation: string, location: LocationInfo) {
+  const saved = readAll()[organisation] ?? [];
+  write(organisation, [...saved.filter((s) => s.id !== location.id), { id: location.id, name: location.name, storeys: location.storeys, deleted: true }]);
+  forgetImage(saved.find((s) => s.id === location.id)?.image);
 }

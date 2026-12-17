@@ -87,7 +87,7 @@ export function LocationCard({ location, signedIn, edit, selection, onSelect }: 
           </span>
           {edit ? (
             <EditLocationButton
-              location={{ id, name: location.name, storeys: location.storeys, minStoreys: location.minStoreys, image: location.image, builtIn: location.builtIn }}
+              location={{ id, name: location.name, storeys: location.storeys, minStoreys: location.minStoreys, image: location.image, builtIn: location.builtIn, floors: floors.map((f) => f.name) }}
               className="grid h-[30px] w-[30px] shrink-0 cursor-pointer place-items-center rounded-full bg-[rgba(7,11,21,.6)] text-[#C9D3E4] backdrop-blur hover:bg-[rgba(7,11,21,.85)] hover:text-white"
             />
           ) : null}

@@ -9,7 +9,7 @@ import { BmsLoadingScreen } from "@/components/loading/BmsLoadingScreen";
 import { TestDashboard } from "@/components/test3d/TestDashboard";
 import { ACCESS_COOKIE, opensPages, readAccessToken, readsData } from "@/security/access";
 import { accessMark, can, opens, viewerInfo, viewerOf } from "@/security/viewer";
-import { HOME_LOCATION } from "@/services/dashboard/locations";
+import { HOME_LOCATION, homeLocation } from "@/services/dashboard/locations";
 import { findLocationFor } from "@/services/dashboard/locationStore";
 import { isSecurityModeOn } from "@/security/mode";
 import { defaultAccounts } from "@/security/users";
@@ -36,7 +36,9 @@ async function TestLoader({ searchParams }: { searchParams: Promise<{ location?:
   // The user verified at reception, if any. Only an Admin or an Employer is given the monitoring data.
   const access = security ? readAccessToken(store.get(ACCESS_COOKIE)?.value) : null;
   const locked = security && !readsData(access);
-  const location = findLocationFor(session?.organisation, typeof asked === "string" ? asked : HOME_LOCATION);
+  // Security Mode ON: reception stands in the home building and this page is the only one there is, so it stays when that
+  // location was deleted. Nothing of the location is in it any more: its floors are gone.
+  const location = findLocationFor(session?.organisation, typeof asked === "string" ? asked : HOME_LOCATION) ?? (security && !opensPages(access) ? homeLocation() : undefined);
   if (viewer?.kind === "blocked" || !location) redirect("/");
   // Nobody signed in (Security Mode OFF): the sign-in first, then this very view (proxy.ts does the same before the page is reached).
   if (viewer === null && !modeOn) redirect(`/signin?${new URLSearchParams({ next: location.id === HOME_LOCATION ? "/test" : `/test?location=${location.id}` })}`);
