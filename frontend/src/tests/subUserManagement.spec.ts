@@ -99,7 +99,7 @@ test.describe("who an SSO sign-in makes", () => {
 test.describe("the account and its sub-users, live from IOsense", () => {
   test.skip(!sessionCookie, "needs E2E_SESSION_COOKIE (the IOsense session of the master account)");
 
-  test("the Administration page shows the account IOsense gives (Overview) and its own sub-users (User management); the locations page shows neither", async ({ page, context, baseURL }) => {
+  test("the Administration page shows the sub-users of the account IOsense gives; the locations page shows none, and the header only the role", async ({ page, context, baseURL }) => {
     test.setTimeout(180_000);
     const errors = consoleErrors(page);
     await context.addCookies([{ name: "iosense_session", value: sessionCookie!, url: baseURL!, httpOnly: true }]);
@@ -139,24 +139,25 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/navigation-locations-1440.png`, fullPage: true });
 
-    // Administration, Overview tab (the first): the account panel, with the numbers IOsense gave, and the locations.
-    await page.getByTestId("admin-link").click();
-    await page.getByTestId("admin-menu-overview").click();
-    await expect(page).toHaveURL(/\/admin$/);
-    await expect(page.getByTestId("admin-tab-overview")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId("account-role")).toHaveText("Master account");
-    await expect(page.getByTestId("account-devices")).toHaveText(String(account.devices));
-    await expect(page.getByTestId("account-email")).toHaveText(account.email);
-    await expect(page.getByTestId("admin-locations")).toBeVisible();
-    await expect(page.getByTestId("subuser-management")).toBeHidden();
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-overview-1440.png`, fullPage: true });
+    // The header: the role alone, with no name and no e-mail address, also not as a hint.
+    const onlyRole = async () => {
+      // (The page a person came from stays in the browser, hidden.)
+      const chip = page.getByTestId("viewer-chip").filter({ visible: true });
+      // (This browser has the IOsense session and no SSO sign-in of its own: "Master user". With one it is "Master account", below.)
+      await expect(chip).toHaveText("Master user");
+      expect(await chip.evaluate((e) => [...e.querySelectorAll("*"), e].some((x) => x.hasAttribute("title")))).toBe(false);
+      await expect(page.locator("body")).not.toContainText(account.email);
+    };
+    await onlyRole();
 
-    // User management tab: access by IOsense role. Every sub-user of the master account is listed, with a search,
-    // and every IOsense role of the account (the IOsense sub-user table and the master user card were taken away on 2026-12-10).
-    await page.getByTestId("admin-tab-users").click();
-    await expect(page).toHaveURL(/\/admin\?tab=users$/);
-    await expect(page.getByTestId("account-panel")).toBeHidden();
+    // Administration: User management and nothing else (the Overview was taken away on 2026-12-17). Access by IOsense role:
+    // every sub-user of the master account is listed, with a search, and every IOsense role of the account.
+    await page.getByTestId("admin-link").click();
+    await page.getByTestId("admin-menu-users").click();
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole("tab")).toHaveText(["User management"]);
+    for (const gone of ["admin-overview", "account-panel", "admin-locations"]) await expect(page.getByTestId(gone)).toHaveCount(0);
+    await onlyRole();
     await expect(page.getByTestId("admin-config")).toBeVisible();
     await expect(page.getByTestId("subuser-management")).toHaveCount(0);
     await expect(page.getByTestId("admin-master")).toHaveCount(0);
@@ -173,7 +174,7 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     expect(options.filter((v) => v && v !== "-")).toEqual(list.roles.map((r) => r.id));
     console.log(`[roles] ${list.roles.length} IOsense roles: ${list.roles.map((r) => `${r.name} (${r.people})`).join(", ")}`);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-user-management-1440.png`, fullPage: true });
-    // A reload keeps the tab.
+    // After a reload it is the same.
     await page.reload();
     await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("role-select")).toBeEnabled({ timeout: 60_000 });
@@ -264,13 +265,18 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     await expect(anon.getByTestId("sso-token")).toBeVisible();
     await expect(anon.getByTestId("locations-page")).toHaveCount(0);
     await expect(anon.locator("body")).not.toContainText(account.name);
-    // Signed in with SSO as the master account: the header names it, its e-mail address and its role.
+    // Signed in with SSO as the master account: the header says that, and not whose name or e-mail address it is.
     await stranger2.addCookies([{ name: "iosense_user", value: signed("iouser", { userId: "e2e0000000000000000000dd", email: account.email, organisation: JSON.parse(sessionCookie!).organisation, role: "master", name: "Admin Account", masters: [] }), url: baseURL!, httpOnly: true }]);
     await anon.goto("/");
     await expect(anon.getByTestId("locations-page")).toBeVisible({ timeout: 30_000 });
-    await expect(anon.getByTestId("viewer-chip")).toContainText("Admin Account");
-    await expect(anon.getByTestId("viewer-email")).toHaveText(` · ${account.email}`);
-    await expect(anon.getByTestId("viewer-chip")).toContainText("Master account");
+    await expect(anon.getByTestId("viewer-chip")).toHaveText("Master account");
+    await expect(anon.locator("body")).not.toContainText("Admin Account");
+    await expect(anon.locator("body")).not.toContainText(account.email);
+    // The same on the Administration page.
+    await anon.goto("/admin");
+    await expect(anon.getByTestId("admin-config")).toBeVisible({ timeout: 60_000 });
+    await expect(anon.getByTestId("viewer-chip")).toHaveText("Master account");
+    await anon.goto("/");
     await anon.setViewportSize({ width: 1280, height: 400 });
     if (SHOTS) await anon.screenshot({ path: `${SHOTS}/header-signed-in-account.png` });
     // Sign out: straight to a fresh SSO-token sign-in, and the IOsense session and identity are gone from the browser.
@@ -289,13 +295,9 @@ test.describe("the account and its sub-users, live from IOsense", () => {
     if (SHOTS) await anon.screenshot({ path: `${SHOTS}/signin-after-signout-1280.png` });
     await stranger2.close();
 
-    // Phone width: nothing runs off the side, on either tab.
+    // Phone width: nothing runs off the side.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/admin");
-    await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-overview-390.png`, fullPage: true });
-    await page.getByTestId("admin-tab-users").click();
     await expect(page.getByTestId("admin-config")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-user-management-390.png`, fullPage: true });
@@ -319,13 +321,10 @@ test.describe("sign-in with a fresh SSO token", () => {
     await expect(page.getByTestId("viewer-chip")).toContainText("Master account");
     await expect(page.getByTestId("location-card-gurgaon")).toBeVisible();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/sso-navigation-page-1440.png`, fullPage: true });
-    // The token was in no address. Administration: the account (Overview) and the sub-users (User management).
+    // The token was in no address. Administration: the sub-users.
     expect(page.url()).not.toContain(ssoToken!);
     await page.getByTestId("admin-link").click();
-    await page.getByTestId("admin-menu-overview").click();
-    await expect(page.getByTestId("account-panel")).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId("account-panel")).toHaveAttribute("data-sign-in", "iosense");
-    await page.getByTestId("admin-tab-users").click();
+    await page.getByTestId("admin-menu-users").click();
     await expect(page.getByTestId("admin-config")).toBeVisible();
     expect(errors).toEqual([]);
     await context.close();

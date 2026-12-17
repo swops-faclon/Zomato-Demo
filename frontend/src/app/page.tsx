@@ -36,8 +36,8 @@ async function Locations({ searchParams }: { searchParams: Search }) {
 
 /**
  * Home page, the navigation page: the locations (Gurgaon, Mumbai, Bangalore). Each location opens its
- * own dashboard page (/gurgaon, /mumbai, /bangalore) and its own 3D view. The IOsense account and the
- * sub-user management are on the Administration page (/admin), behind the master user's Administration button.
+ * own dashboard page (/gurgaon, /mumbai, /bangalore) and its own 3D view. The
+ * sub-user management is on the Administration page (/admin), behind the master user's Administration button.
  * It reads the session, so it streams in.
  */
 export default function HomePage({ searchParams }: { searchParams: Search }) {

@@ -306,7 +306,7 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   // A floor added with its layout picture is changed with EDIT DESIGN.
   await expect(page.getByTestId("f4-design")).toHaveText("EDIT DESIGN");
   await expect(page.getByRole("button", { name: "Delete Dashboard" }).first()).toBeVisible();
-  // The header's Administration button is a drop-down (its chevron turns when open) with Overview and User management.
+  // The header's Administration button is a drop-down (its chevron turns when open) with User management, and nothing of the Overview that was taken away.
   await page.goto("/");
   // The master account's totals: every location and floor.
   const masterTotals = await checkEquipmentTotals(page);
@@ -318,33 +318,27 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await adminButton.click();
   await expect(adminButton).toHaveAttribute("aria-expanded", "true");
   const adminMenu = page.getByTestId("admin-menu");
-  await expect(adminMenu.getByRole("menuitem")).toHaveText([/Overview/, /User management/]);
+  await expect(adminMenu.getByRole("menuitem")).toHaveText([/User management/]);
   await page.keyboard.press("Escape");
   await expect(adminMenu).toHaveCount(0);
   await expect(adminButton).toBeFocused();
-  // The keyboard: ↓ opens it on Overview, ↓ moves to User management; a press outside closes it.
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByTestId("admin-menu-overview")).toBeFocused();
+  // The keyboard: ↓ opens it on User management; a press outside closes it.
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("admin-menu-users")).toBeFocused();
   await page.getByTestId("locations-main").click({ position: { x: 5, y: 5 } });
   await expect(adminMenu).toHaveCount(0);
-  // User management opens that tab of the Administration page; Overview the first tab.
+  // User management opens the Administration page. An address kept from before, with its tab, does too.
   await adminButton.click();
   await page.getByTestId("admin-menu-users").click();
-  await expect(page).toHaveURL(/\/admin\?tab=users$/);
-  await expect(page.getByTestId("admin-tab-users")).toHaveAttribute("aria-selected", "true");
-  await page.getByTestId("admin-back").click();
-  await page.getByTestId("admin-link").click();
-  await page.getByTestId("admin-menu-overview").click();
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByTestId("admin-tab-overview")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveText(["User management"]);
+  await page.goto("/admin?tab=users");
+  await expect(page.getByTestId("admin-config")).toBeVisible();
   // Signed in already: the sign-in page is not shown again.
   await page.goto("/signin?next=%2Fadmin");
   await expect(page.getByTestId("admin-page")).toBeVisible({ timeout: 30_000 });
 
   // User management: the sub-user set up from IOsense is listed in the Administration configuration; an app account with a password is refused.
-  await page.getByTestId("admin-tab-users").click();
   await expect(page.getByTestId("admin-config")).toBeVisible();
   // Nobody is listed until a role is chosen or a search typed: the test's person is found by their e-mail.
   await expect(page.getByTestId("subuser-choose")).toBeVisible({ timeout: 60_000 });
@@ -371,18 +365,6 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   await page.getByTestId("access-save").click();
   await expect(page.getByTestId("access-saved")).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-access.png`, fullPage: true });
-  // The Overview tab gives the locations as information only: floors and devices, no control to add a floor.
-  await page.getByTestId("admin-tab-overview").click();
-  await expect(page.getByTestId("admin-locations")).toBeVisible();
-  for (const id of ["gurgaon", "mumbai", "bangalore"]) await expect(page.getByTestId(`admin-location-${id}`)).toBeVisible();
-  // One table: each location is a group of rows, and its floors sit inside its own group.
-  await expect(page.getByTestId("admin-locations").locator("table")).toHaveCount(1);
-  for (const id of ["gurgaon", "mumbai", "bangalore"]) {
-    const floors = Number(await page.getByTestId(`admin-floors-${id}`).textContent());
-    await expect(page.getByTestId(`admin-location-${id}`).locator('tr[data-testid^="admin-floor-"]')).toHaveCount(floors);
-  }
-  await expect(page.getByTestId("admin-locations").getByRole("button", { name: /add/i })).toHaveCount(0);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-locations.png`, fullPage: true });
 
   // 4. The sub-user signs in with SSO. Only while IOsense names this master account as theirs are they signed in here.
   const sub = await browser.newContext({ baseURL, storageState: NOBODY });
@@ -461,7 +443,6 @@ test("Administration: sign-in is IOsense SSO only, and a sub-user is held to the
   if (SHOTS) await view.screenshot({ path: `${SHOTS}/subuser-bangalore.png`, fullPage: true });
 
   // 8, 9. The master user takes Bangalore's dashboards away and gives Mumbai's 3D view: both hold at the next request.
-  await page.getByTestId("admin-tab-users").click();
   // The test's own person, found by their e-mail.
   await page.getByTestId("subuser-search").fill(SUB_EMAIL);
   await page.getByTestId(`subuser-${SUB_RECORD}`).click();

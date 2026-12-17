@@ -20,8 +20,9 @@ const LOOK = {
 
 /**
  * Who is signed in to the application, with the way in and out: the master user gets the Administration
- * drop-down, with Overview and User management (on that page, the way back to the locations), an identified person can
- * sign out, and nobody identified gets Sign in.
+ * drop-down, with User management (on that page, the way back to the locations), an identified person can
+ * sign out, and nobody identified gets Sign in. The master account is shown by its role alone, with no name and no
+ * e-mail address (the user's rule of 2026-12-17).
  * Signing out ends who the browser is signed in as and its own IOsense session, and opens the fresh SSO token sign-in.
  */
 export function AccessButtons({ viewer, admin = false, tone = "light" }: { viewer: ViewerInfo; /** Shown on the Administration page itself. */ admin?: boolean; /** dark: on the dark locations page. */ tone?: keyof typeof LOOK }) {
@@ -40,14 +41,18 @@ export function AccessButtons({ viewer, admin = false, tone = "light" }: { viewe
   };
   return (
     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-      {viewer.kind !== "open" ? (
+      {viewer.kind === "master" ? (
+        <span data-testid="viewer-chip" data-kind={viewer.kind} className={`flex min-w-0 max-w-full items-center rounded-full border px-3.5 py-1 text-[13px] ${look.chip}`}>
+          <b className={`flex min-h-7 items-center font-semibold ${look.name}`}>{viewer.signIn === "iosense" ? "Master account" : "Master user"}</b>
+        </span>
+      ) : viewer.kind !== "open" ? (
         // The account this browser is signed in with: role, name and (IOsense SSO) the e-mail address of the login.
         <span data-testid="viewer-chip" data-kind={viewer.kind} title={[viewer.name, viewer.email].filter(Boolean).join(" · ")} className={`flex min-w-0 max-w-full items-center gap-2 rounded-full border py-1 pl-1.5 pr-3.5 text-[13px] ${look.chip}`}>
           <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#2F55D4] text-[12px] font-bold text-white">{(viewer.name.trim()[0] ?? "?").toUpperCase()}</span>
           <span className="min-w-0 truncate">
             <b className={`font-semibold ${look.name}`}>{viewer.name}</b>
             {viewer.email ? <span data-testid="viewer-email"> · {viewer.email}</span> : null}
-            <span> · {viewer.kind === "master" ? (viewer.signIn === "iosense" ? "Master account" : "Master user") : viewer.kind === "blocked" ? "Suspended" : "Sub-user"}</span>
+            <span> · {viewer.kind === "blocked" ? "Suspended" : "Sub-user"}</span>
           </span>
         </span>
       ) : null}

@@ -10,17 +10,15 @@ const icon = (paths: ReactNode, size = 18) => (
   </svg>
 );
 const SHIELD = icon(<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3Z" />, 16);
-const GRID = icon(<><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></>);
 const USERS = icon(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18.5 14.8c1.7.8 2.8 2.5 3 5.2" /></>);
 
 const ITEMS = [
-  { href: "/admin", id: "overview", text: "Overview", note: "IOsense account and locations", icon: GRID },
-  { href: "/admin?tab=users", id: "users", text: "User management", note: "Roles and sub-user access", icon: USERS },
+  { href: "/admin", id: "users", text: "User management", note: "Roles and sub-user access", icon: USERS },
 ] as const;
 
 /**
  * The master user's Administration button in the header: a drop-down (the chevron turns when it is open) with
- * its two parts, Overview and User management, each opening that tab of the Administration page.
+ * what the Administration page holds: User management.
  * Keyboard: Enter, Space or ↓ open it on the first item, ↑ on the last; ↑ ↓ Home End move; Escape closes it and
  * gives the focus back to the button; Tab or a press outside closes it.
  */

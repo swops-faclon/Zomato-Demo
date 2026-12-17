@@ -1166,6 +1166,8 @@ No new IOsense call. The user's rules: "show me the account that you have logged
 
 ## Administration page in two tabs: Overview and User management (2026-12-10)
 
+Changed on 2026-12-17, the user's rule: the **Overview** is taken away, with the account panel, the list of locations and floors, and its item in the header's drop-down. `/admin` is User management (an address with `?tab=users` opens it too), and it no longer reads the account's devices and clusters from IOsense. `GET /api/admin/account` is still there, for the master user only. In the header of the navigation page and of `/admin` the master account is shown as "Master account" alone, with no name and no e-mail address; a sub-user's name and address are shown as before. What follows is how it was before.
+
 No new IOsense call. The user's rule: take the account panel and the sub-user management off the locations page and put them on a page with two tabs, Overview and User management, with the Administration configuration in User management.
 
 - The locations page (`/`) shows the locations only. The master user's **Administration** button in the header opens `/admin`.
@@ -1220,6 +1222,8 @@ The user's rule: when the picture of a dashboard design is uploaded, its element
 - Tests: `frontend/src/tests/floorDesign.spec.ts` (signed out: 401 on every call; with `E2E_SESSION_COOKIE`: a designed picture added with Add New Floor gives its 4 cards, 9 tiles, legend and 4 names in their places, no standard card; three elements mapped to a real device sensor show live values; a trend opens; EDIT DESIGN renames and removes, the mapping stays; a new reading keeps the ids; a plain plan is the plan alone and Build it by hand opens the old editors), `floors.spec.ts` and `floorTools.spec.ts` (a floor added with a plain plan).
 
 ## Administration drop-down in the header (2026-12-10)
+
+(Since 2026-12-17 it has one item, User management: see "Administration page in two tabs" above.)
 
 No new IOsense call. The user's rule: the header's Administration button is a drop-down with Overview and User management, with an icon that shows it is a drop-down. The button carries a shield icon and a chevron that turns when the menu is open; the menu's two items (each with its icon and a line on what it holds) open that tab of the Administration page (`/admin`, `/admin?tab=users`). Keyboard: Enter, Space or ↓ open it, ↑ ↓ Home End move, Escape closes it. The Administration page now takes its tab from the address each time it is opened, so the menu always opens the tab chosen.
 
