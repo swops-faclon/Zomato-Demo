@@ -3,6 +3,14 @@
   background: radial-gradient(1200px 800px at 48% 45%, #103444 0%, #081a24 55%, #050f16 100%); }
 .t3-canvas { position: absolute; inset: 0; }
 .t3-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+/* The 3D view's own box (it takes no room), and its notice when the browser gives it no 3D graphics: over the panels, under the bar. */
+.t3-gl { display: contents; }
+.t3-gl-notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 25; width: min(440px, calc(100% - 28px)); display: grid; gap: 10px; padding: 18px 20px;
+  background: rgba(8, 20, 27, 0.97); border: 1px solid #f59e0b; border-radius: 14px; color: #dcedec; }
+.t3-gl-notice h2 { margin: 0; font-size: 16px; font-weight: 700; color: #fff; }
+.t3-gl-notice p { margin: 0; }
+.t3-gl-notice .t3-btn { justify-self: start; }
+.t3-gl-detail, .t3-gl-hint { font-size: 12px; color: #8fb1b6; overflow-wrap: anywhere; }
 .t3-bar { position: absolute; left: 14px; right: 14px; top: 10px; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 6px 12px;
   background: rgba(10, 25, 33, 0.94); border: 1px solid #1c3a46; border-radius: 12px; z-index: 30; }
 .t3-title { font-size: 16px; font-weight: 700; color: #fff; white-space: nowrap; }

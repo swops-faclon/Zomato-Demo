@@ -1521,3 +1521,13 @@ No new IOsense call, and nothing is saved in another way: the window reads and w
 - **Headings**: `group` and `short` of every element come from the floor's own layout (`floor4Widgets`, `designWidgets`): the card's title, "Cards" for cards that are one figure, "Zones" for the plan. The element's full name is still what is saved, searched and named in a message.
 - **The Gurgaon 5th floor keeps its own fields** (device, sensors and clusters against the built-in configuration); it has no Direct / Cluster / Image choice, time picker or pop-up switch.
 - Test: `frontend/src/tests/mappingWindow.spec.ts` (the window measured on the 4th floor, the 5th floor and an added floor of Gurgaon, Mumbai and Bangalore, and on four screen sizes). It records nothing.
+
+## 3D page: no "This page couldn't load" when the browser gives no 3D graphics (2026-12-19)
+
+No new IOsense call. The 3D page reads the same routes as before.
+
+- **Cause found:** the 3D view needs the browser's 3D graphics (WebGL). When the browser refuses them, the 3D library throws "Error creating WebGL context". Chrome on Windows does this for a while after its graphics driver was reset, and when graphics acceleration is off. Nothing on the page caught the error, so the whole page fell to the browser's "This page couldn't load".
+- **Now** (`frontend/src/components/test3d/SceneGuard.tsx`, around the scene in `TestDashboard.tsx`): only the 3D view stops. In its place a notice says what happened and gives the browser's reason, with "Start the 3D view again". The bar, the floors and the panels stay.
+- **Graphics taken back** from a view already drawn: when they come back, the 3D view is built afresh. When they do not come back within 3 seconds, the same notice says so.
+- `/test` waits for the request (`connection()`) before it reads the sign-in, so the server no longer logs "encountered the unstable value `Date.now()`" for it. `/` and `/[location]` still log it; it changes nothing on those pages.
+- Test: `frontend/src/tests/test3dGraphics.spec.ts` (no WebGL; graphics lost and given back; lost for good). It records nothing.

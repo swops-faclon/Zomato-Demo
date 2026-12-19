@@ -23,9 +23,9 @@ import { IOsenseError } from "@/services/iosense";
  */
 async function TestLoader({ searchParams }: { searchParams: Promise<{ location?: string | string[] }> }) {
   const asked = (await searchParams).location;
-  const session = await getSession();
-  // Live values: always read at request time.
+  // Live values: always read at request time. First, so that the sign-in (which checks the time) is read at request time too.
   await connection();
+  const session = await getSession();
   const store = await cookies();
   const viewer = viewerOf((name) => store.get(name)?.value);
   const sub = viewer?.kind === "sub";

@@ -59,6 +59,7 @@ import { groundOf } from "./ground";
 import { buildDesignItems, cardSystem } from "./designItems";
 import { DesignCards, ZoneCard } from "./FloorCards";
 import { ModelNotice } from "./ModelNotice";
+import { SceneGuard } from "./SceneGuard";
 import { ModelEditor } from "./modelEditor/ModelEditor";
 import "./test3d.css";
 import "./test3d-dark.css";
@@ -878,7 +879,10 @@ export function TestDashboard({
   return (
     <div className="t3" data-testid="t3-page" data-floor={floor ?? "overview"} data-security={(modeOn ?? security) ? "on" : "off"} data-location={place.id} data-access={user ? user.role : "none"} data-journey={journey.phase} data-daytime={daytime} data-moving={moving} data-live={live} data-system={system} data-selected={selected ?? ""} data-items={items.length} data-generated-at={data.generatedAt} data-plan-image={(four ? f4.image : view.plan?.image) ?? ""} data-model={!four || !modelView ? "" : model ? (preview ? "preview" : modelView.model ? `v${modelView.version}` : "draft") : modelView.state}>
       <div className="t3-canvas" data-testid="t3-canvas">
-        <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} ground={ground} lines={modelView?.lines} planImage={(floor !== null && goneLevels.includes(floor) && floor !== LIVE_FLOOR ? (bare?.floor === floor ? bare.image : null) : four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
+        {/* Without 3D graphics only the 3D view stops: the rest of the page stays. */}
+        <SceneGuard>
+          <Scene items={items} selected={selected} system={system} onSelect={guest ? ignore : select} onOpen={four && !f4Mapped ? undefined : (key) => { const target = items.find((i) => i.key === key); if (target) openDetails(target); }} resetTick={resetTick} floor={floor} ready={onFloorLive} onFloor={goTo} locked={locked} shut={shut} journey={journey} daytime={daytime} ground={ground} lines={modelView?.lines} planImage={(floor !== null && goneLevels.includes(floor) && floor !== LIVE_FLOOR ? (bare?.floor === floor ? bare.image : null) : four ? f4.image : view.plan?.image) ?? undefined} added={addedLevels} />
+        </SceneGuard>
       </div>
 
       <header className="t3-bar">
